@@ -1,0 +1,10 @@
+test:
+  image: {HOST}/{ORG}/base-image:1
+  services:
+    - postgres:16
+    - name: {HOST}/{ORG}/tilt-app:dev
+  needs:
+    - project: {ORG}/platform-lib
+      job: build
+  script:
+    - git clone http://gitlab-ci-token:${CI_JOB_TOKEN}@{HOST}/{ORG}/proto.git

@@ -45,7 +45,7 @@ except ImportError:  # pragma: no cover - exercised only on 3.10
 SCHEMA = 1
 # What the extractors and select_files read. Bump it whenever either changes: the next build then
 # rescans every repository, so the fix reaches repositories that have not changed since.
-SCANNER = 5
+SCANNER = 6
 # Manifests read per repository. 300 reads all but 3 of open-telemetry's 113 repositories completely
 # (4,032 file reads for the org; reading all of them would take ~4,600, close to GitHub's 5,000 calls
 # an hour). What the cap leaves out is reported as a gap, never dropped silently.
@@ -65,6 +65,10 @@ VIA_KIND = {
     "cabal": "build", "zig": "build", "mix": "build", "rebar": "build",
     "npm-lock": "build", "deno": "build", "gems": "build", "composer": "build", "pub": "build",
     "r-remotes": "build", "cpanfile": "build",
+    # local development environments and CI job environments (dm-local-dev-builds)
+    "compose": "dev", "devcontainer": "dev", "skaffold": "dev", "tilt": "dev", "earthly": "dev", "nix": "dev",
+    "nix-lock": "dev", "script": "dev", "testcontainers": "dev",
+    "ci-image": "ci", "ci-needs": "ci", "ci-checkout": "ci", "ci-script": "ci",
     # a package registry URL (repositories, nuget.config): recorded for dm-registries-static,
     # never matched to a repository yet
     "registry": "build",
@@ -84,6 +88,10 @@ VIA_FAMILY = {
     "cabal": "haskell", "zig": "zig", "mix": "beam", "rebar": "beam",
     "npm-lock": "js", "deno": "js", "gems": "ruby", "composer": "php", "pub": "dart", "r-remotes": "r", "cpanfile": "perl",
 }
+# Edges found by regex in scripts and test code: marked heuristic everywhere (compass shows it).
+HEURISTIC_VIAS = {"script", "ci-script", "testcontainers"}
+# Lockfile evidence: an edge only when it resolves and nothing else links the two repositories.
+LOCK_VIAS = {"npm-lock", "nix-lock"}
 # Code hosts shared by many owners: a Go module path on one is internal only under host/org/.
 SHARED_GO_HOSTS = {"github.com", "gitlab.com", "bitbucket.org", "gitea.com", "codeberg.org", "gopkg.in"}
 CACHE = os.environ.get("DUNGEONMAP_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "dungeon-map")
@@ -1025,6 +1033,401 @@ def x_cpanfile(path, text, ctx):
         g = git_ident(m.group(2))
         if g:
             req.append(("cpanfile", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    return [], req
+
+
+# ---- Local development builds, CI job environments, tool pins ------------------------------------
+def yaml_walk(text):
+    """A forgiving YAML subset walker (stdlib only): [(line, key path, value)] for every `key: value`
+    and every list item. A list item is the path element "-<line>", so the keys of one item (a step's
+    `uses:` and its `with: repository:`) share it. Comments and block-scalar bodies are kept as
+    plain items; anchors, flow maps and multi-document files are read loosely."""
+    out, stack = [], []  # stack: [(indent, key)]
+    for n, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#") or raw.strip() in ("---", "..."):
+            continue
+        line = re.sub(r"\s+#.*$", "", raw.rstrip()) if not re.search(r"""['"][^'"]*#""", raw) else raw.rstrip()
+        indent = len(line) - len(line.lstrip())
+        content = line.strip()
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        if content.startswith("- ") or content == "-":
+            stack.append((indent, f"-{n}"))
+            content = content[1:].strip()
+            indent += 2
+            if not content:
+                continue
+            m = re.match(r"""^(["']?)([\w.\-/@$:{}]+?)\1\s*:(?:\s+(.*))?$""", content)
+            if not m:
+                out.append((n, tuple(k for _, k in stack), content.strip("'\"")))
+                continue
+        else:
+            m = re.match(r"""^(["']?)([\w.\-/@$:{}]+?)\1\s*:(?:\s+(.*))?$""", content)
+            if not m:
+                out.append((n, tuple(k for _, k in stack) + ("-",), content.strip("'\"")))
+                continue
+        key, val = m.group(2), (m.group(3) or "").strip()
+        out.append((n, tuple(k for _, k in stack) + (key,), val.strip("'\"")))
+        stack.append((indent, key))
+    return out
+
+
+def yaml_items(val):
+    """`[a, b]` flow list or a single value -> values."""
+    v = (val or "").strip()
+    if v.startswith("[") and v.endswith("]"):
+        return [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
+    return [v.strip("'\"")] if v and v not in ("|", ">", "|-", ">-") else []
+
+
+def image_ref(v):
+    """An image reference as the map's image identity, or None for variables and empty values."""
+    v = (v or "").strip().strip("'\"")
+    if not v or "$" in v or " " in v:
+        return None
+    return image_path(v)
+
+
+def raw_url_repo(url):
+    """A raw / archive / release URL on a code host -> its repository: raw.githubusercontent.com/O/R/...,
+    github.com/O/R/(raw|archive|releases|blob)/..., GitLab .../-/(raw|archive)/..., Gitea O/R/(raw|archive|media)/..."""
+    u = (url or "").strip().strip("'\"")
+    m = re.match(r"^https?://raw\.githubusercontent\.com/([^/]+)/([^/]+)/", u)
+    if m:
+        return norm_path(f"github.com/{m.group(1)}/{m.group(2)}")
+    m = re.match(r"^[a-z]+://(?:[^@/]+@)?([^/]+)/(.+?)/-/(?:raw|archive|blob)/", u, re.I)
+    if m:
+        return norm_path(f"{m.group(1).split(':')[0]}/{m.group(2)}")
+    m = re.match(r"^[a-z]+://(?:[^@/]+@)?([^/]+)/([^/]+)/([^/]+)/(?:raw|archive|releases/download|blob|media)/", u, re.I)
+    if m:
+        return norm_path(f"{m.group(1).split(':')[0]}/{m.group(2)}/{m.group(3)}")
+    return None
+
+
+SCRIPT_URL = r"""((?:https?|ssh|git)://[^\s'"`;|&)]+|git@[\w.\-]+:[^\s'"`;|&)]+)"""
+
+
+def script_refs(text, via, offset_line=0):
+    """Repositories a script pulls in, found by regex (heuristic): git clone / git submodule add,
+    go install|get module@version, npm|yarn|pnpm install|add of a git URL, pip install git+URL, and
+    curl / wget of a raw or archive URL on a code host. URLs with variables are skipped."""
+    rows = []
+    for n, line in enumerate(text.splitlines(), 1 + offset_line):
+        # credentials in a URL, variables and quotes included (https://bot:"$GITHUB_TOKEN"@host/...),
+        # are dropped before matching; the map never stores them
+        s = re.sub(r"://[^\s/@]*@", "://", line.strip())
+        if s.startswith("#"):
+            continue
+        for m in re.finditer(r"\bgit\s+(?:clone|submodule\s+add)\b[^\n]*?\s" + SCRIPT_URL, s):
+            g = git_ident(m.group(1).rstrip(".,"))
+            if g:
+                rows.append((via, "git", g, n, s[:120]))
+        for m in re.finditer(r"\bgo\s+(?:install|get)\s+(?:-\S+\s+)*((?:[\w.\-]+\.[a-z]{2,}|localhost|[\w\-]+:\d+)(?::\d+)?/[\w.\-/~]+)@", s):
+            rows.append((via, "go", go_ident(m.group(1)), n, s[:120]))
+        for m in re.finditer(r"\b(?:npm|yarn|pnpm)\s+(?:install|i|add)\b[^\n]*?\s(git\+[^\s'\"]+|github:[\w.\-]+/[\w.\-]+|"
+                             r"(?:https?|ssh)://[^\s'\"]+\.git)", s):
+            v = m.group(1)
+            g = norm_path(f"github.com/{v[7:].split('#')[0]}") if v.startswith("github:") else git_ident(v)
+            if g:
+                rows.append((via, "git", g, n, s[:120]))
+        for m in re.finditer(r"\bpip3?\s+install\b[^\n]*?\s(?:-e\s+)?(git\+[^\s'\"]+)", s):
+            g = git_ident(m.group(1))
+            if g:
+                rows.append((via, "git", g, n, s[:120]))
+        if re.search(r"\b(curl|wget)\b", s):
+            for m in re.finditer(SCRIPT_URL, s):
+                if "$" not in m.group(1):
+                    g = raw_url_repo(m.group(1))
+                    if g:
+                        rows.append((via, "git", g, n, s[:120]))
+    return rows
+
+
+def x_scripts(path, text, ctx):
+    """Makefile, Taskfile, justfile and shell scripts in the root or scripts/ (heuristic)."""
+    return [], script_refs(text, "script")
+
+
+def sibling_or_git(path, v, ctx):
+    """A build context / include value: a git URL, or a relative path that leaves the repository."""
+    v = (v or "").strip().strip("'\"")
+    if not v or "$" in v:
+        return None
+    if re.match(r"^(https?|ssh|git)://|^git@", v):
+        return git_ident(v.split("#", 1)[0])
+    return sibling_repo(path, v, ctx)
+
+
+def x_compose(path, text, ctx):
+    """docker-compose*.yml / compose*.yaml: service images, build contexts (git or outside the
+    repository), extends.file, include, env_file outside the repository."""
+    req = []
+    for n, kp, v in yaml_walk(text):
+        key = kp[-1] if kp else ""
+        if key == "image" and "services" in kp:
+            img = image_ref(v)
+            if img:
+                req.append(("compose", "image", img, n, v))
+        elif (key == "context" and "build" in kp) or (key == "build" and v):
+            g = sibling_or_git(path, v, ctx)
+            if g:
+                req.append(("compose", "git", g, n, f"build {v}"))
+        elif (key == "file" and "extends" in kp) or ("include" in kp and (key.startswith("-") or key == "path")) \
+                or ("env_file" in kp and (key.startswith("-") or key == "env_file")):
+            for item in yaml_items(v):
+                g = sibling_or_git(path, item, ctx)
+                if g:
+                    req.append(("compose", "git", g, n, f"{key} {item}"))
+    return [], req
+
+
+def jsonc(text):
+    """JSON with comments and trailing commas (devcontainer.json) -> object, or None."""
+    out, i, q = [], 0, None
+    while i < len(text):
+        ch = text[i]
+        if q:
+            out.append(ch)
+            if ch == "\\":
+                out.append(text[i + 1] if i + 1 < len(text) else "")
+                i += 1
+            elif ch == q:
+                q = None
+        elif ch == '"':
+            q = ch
+            out.append(ch)
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = len(text) if j < 0 else j
+            continue
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            out.append("\n" * text.count("\n", i, j if j >= 0 else len(text)))
+            i = len(text) if j < 0 else j + 2
+            continue
+        else:
+            out.append(ch)
+        i += 1
+    try:
+        return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+    except ValueError:
+        return None
+
+
+def x_devcontainer(path, text, ctx):
+    """devcontainer.json: image, features (OCI references), dockerComposeFile and build.dockerfile /
+    context outside the repository. devcontainer-feature.json: the repository provides the feature
+    images published under its path (ghcr.io/OWNER/REPO/<feature>)."""
+    if os.path.basename(path) == "devcontainer-feature.json":
+        return [("image", ctx["path"].lower())], []
+    d = jsonc(text)
+    if not isinstance(d, dict):
+        return [], []
+    req = []
+    img = image_ref(d.get("image"))
+    if img:
+        req.append(("devcontainer", "image", img, line_of(text, str(d["image"])), d["image"]))
+    for ref in (d.get("features") or {}):
+        img = image_ref(ref.split("@", 1)[0]) if "/" in ref else None
+        if img:
+            req.append(("devcontainer", "image", img, line_of(text, ref), f"feature {ref}"))
+    comp = d.get("dockerComposeFile")
+    build = d.get("build") if isinstance(d.get("build"), dict) else {}
+    for v in ([comp] if isinstance(comp, str) else list(comp or [])) + [build.get("dockerfile"), build.get("context")]:
+        g = sibling_or_git(path, v, ctx) if isinstance(v, str) else None
+        if g:
+            req.append(("devcontainer", "git", g, line_of(text, v), v))
+    return [], req
+
+
+def x_skaffold(path, text, ctx):
+    """skaffold.yaml: requires (git repositories and paths outside the repository); the images its
+    build artifacts produce are provided."""
+    prov, req = [], []
+    for n, kp, v in yaml_walk(text):
+        key = kp[-1] if kp else ""
+        if "requires" in kp and key == "path":
+            g = sibling_or_git(path, v, ctx)
+            if g:
+                req.append(("skaffold", "git", g, n, f"requires path {v}"))
+        elif "requires" in kp and key == "repo":
+            g = git_ident(v)
+            if g:
+                req.append(("skaffold", "git", g, n, f"requires git {v}"))
+        elif "artifacts" in kp and key == "image" and image_ref(v):
+            prov.append(("image", image_ref(v)))
+    return prov, req
+
+
+def x_tiltfile(path, text, ctx):
+    """Tiltfile: docker_build images provided and contexts outside the repository, k8s_yaml / include
+    paths outside it, extension repositories; local_resource commands through script_refs."""
+    prov, req = [], []
+    for m in re.finditer(r"""\bdocker_build\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]""", text):
+        img = image_ref(m.group(1))
+        if img:
+            prov.append(("image", img))
+        g = sibling_or_git(path, m.group(2), ctx)
+        if g:
+            req.append(("tilt", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    for m in re.finditer(r"""\b(?:k8s_yaml|include|load_dynamic)\(\s*(\[[^\]]*\]|['"][^'"]+['"])""", text):
+        for v in re.findall(r"""['"]([^'"]+)['"]""", m.group(1)):
+            g = sibling_or_git(path, v, ctx)
+            if g:
+                req.append(("tilt", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    for m in re.finditer(r"""\bgit_checkout\(\s*['"]([^'"#]+)""", text):  # the git_resource extension
+        g = git_ident(m.group(1))
+        if g:
+            req.append(("tilt", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    for m in re.finditer(r"""\bextension_repo\([^)]*url\s*=\s*['"]([^'"]+)['"]""", text):
+        g = git_ident(m.group(1))
+        if g:
+            req.append(("tilt", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    return prov, req + script_refs(text, "script")
+
+
+def x_earthfile(path, text, ctx):
+    """Earthfile: FROM / BUILD / COPY of a remote target (host/org/repo[/path]+target)."""
+    req = []
+    for m in re.finditer(r"^\s*(?:FROM|BUILD|COPY|DO|IMPORT)\s+(?:--\S+\s+)*((?:[\w.\-]+\.[a-z]{2,}|localhost)(?::\d+)?/[\w.\-/]+?)(?::[\w.\-]+)?\+",
+                         text, re.M):
+        parts = m.group(1).split("/")
+        g = norm_path(f"{parts[0].split(':')[0]}/{parts[1]}/{parts[2]}") if len(parts) >= 3 else None
+        if g:
+            req.append(("earthly", "git", g, _ln(text, m.start()), m.group(0).strip()[:100]))
+    return [], req
+
+
+def flake_ref(u):
+    """A flake input URL -> repository identity: github:O/R, gitlab:O/R, git+https://..., sourcehut."""
+    u = (u or "").strip()
+    m = re.match(r"^(github|gitlab|sourcehut):([^/?]+)/([^/?]+)(?:[/?].*)?$", u)
+    if m:
+        q = re.search(r"[?&]host=([^&]+)", u)
+        host = q.group(1) if q else {"github": "github.com", "gitlab": "gitlab.com", "sourcehut": "git.sr.ht"}[m.group(1)]
+        return norm_path(f"{host}/{m.group(2)}/{m.group(3)}")
+    if u.startswith(("git+", "https://", "http://", "ssh://")):
+        return git_ident(re.sub(r"^git\+", "", u).split("?", 1)[0])
+    return None
+
+
+def x_flake(path, text, ctx):
+    """flake.nix inputs (url = "..."); flake.lock locked nodes as nix-lock rows (an edge only when
+    resolved, like npm lockfiles)."""
+    req = []
+    if path.endswith("flake.lock"):
+        try:
+            nodes = json.loads(text).get("nodes") or {}
+        except ValueError:
+            return [], []
+        for name, node in nodes.items():
+            lk = (node or {}).get("locked") or {}
+            t = lk.get("type")
+            u = f"{t}:{lk.get('owner')}/{lk.get('repo')}" if t in ("github", "gitlab") else lk.get("url") if t == "git" else None
+            if t in ("github", "gitlab") and lk.get("host"):
+                u += f"?host={lk['host']}"
+            g = flake_ref(u) if u else None
+            if g:
+                req.append(("nix-lock", "git", g, line_of(text, f'"{name}"'), f"flake.lock {name}"))
+        return [], req
+    for m in re.finditer(r"""\burl\s*=\s*"([^"]+)\"""", text):
+        g = flake_ref(m.group(1))
+        if g:
+            req.append(("nix", "git", g, _ln(text, m.start()), m.group(1)[:100]))
+    return [], req
+
+
+TOOLPIN_FILES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python", ".ruby-version": "ruby",
+                 ".go-version": "go", ".java-version": "java", ".terraform-version": "terraform",
+                 "rust-toolchain": "rust"}
+
+
+def x_toolpins(path, text, ctx):
+    """.tool-versions, mise.toml / .mise.toml, .nvmrc and other single-version files,
+    rust-toolchain(.toml), .sdkmanrc: the toolchain a build expects, as metadata only (`toolpin`
+    rows that never match; compass show lists them)."""
+    b, rows = os.path.basename(path), []
+    if b == ".tool-versions" or b == ".sdkmanrc":
+        for n, line in enumerate(text.splitlines(), 1):
+            m = re.match(r"^\s*([\w.\-]+)\s*[ =]\s*(\S+)", line.split("#", 1)[0])
+            if m:
+                rows.append(("toolpin", "toolchain", f"{m.group(1)} {m.group(2)}", n, b))
+    elif b in ("mise.toml", ".mise.toml", "rust-toolchain.toml"):
+        sect = ""
+        for n, line in enumerate(text.splitlines(), 1):
+            s = line.split("#", 1)[0].strip()
+            if s.startswith("["):
+                sect = s.strip("[]")
+                continue
+            m = re.match(r"""^["']?([\w.\-:/]+)["']?\s*=\s*["']?([^"'\s]+)""", s)
+            if m and (sect == "tools" or (b == "rust-toolchain.toml" and sect == "toolchain" and m.group(1) == "channel")):
+                tool = "rust" if b == "rust-toolchain.toml" else m.group(1)
+                rows.append(("toolpin", "toolchain", f"{tool} {m.group(2)}", n, b))
+    elif b in TOOLPIN_FILES:
+        v = text.strip().splitlines()[0].strip() if text.strip() else ""
+        if v and len(v) < 40:
+            rows.append(("toolpin", "toolchain", f"{TOOLPIN_FILES[b]} {v}", 1, b))
+    return [], rows
+
+
+def x_jenkinsfile(path, text, ctx):
+    """Jenkinsfile: git url / checkout userRemoteConfigs repositories, docker images."""
+    req = []
+    for m in re.finditer(r"""\bgit\s*(?:\(\s*)?(?:url\s*:\s*)?['"]((?:https?|ssh|git)://[^'"]+|git@[^'"]+)['"]|"""
+                         r"""\burl\s*:\s*['"]((?:https?|ssh)://[^'"]+?\.git|git@[^'"]+)['"]""", text):
+        g = git_ident(m.group(1) or m.group(2))
+        if g:
+            req.append(("ci-checkout", "git", g, _ln(text, m.start()), m.group(0)[:100]))
+    for m in re.finditer(r"""\bdocker\.image\(\s*['"]([^'"]+)['"]|\bimage\s+['"]([^'"]+)['"]""", text):
+        img = image_ref(m.group(1) or m.group(2))
+        if img:
+            req.append(("ci-image", "image", img, _ln(text, m.start()), m.group(0)[:100]))
+    return [], req
+
+
+def x_ci_yaml(path, text, ctx):
+    """Azure Pipelines (resources.repositories, container / resources.containers images), CircleCI
+    (docker images), Bitbucket Pipelines (image, service images)."""
+    req, repo_type = [], {}
+    rows = yaml_walk(text)
+    for _n, kp, v in rows:
+        key = kp[-1] if kp else ""
+        item = next((k for k in reversed(kp[:-1]) if k.startswith("-")), None)
+        if "repositories" in kp and key == "type":
+            repo_type[item] = v.lower()
+    for n, kp, v in rows:
+        key = kp[-1] if kp else ""
+        item = next((k for k in reversed(kp[:-1]) if k.startswith("-")), None)
+        if "repositories" in kp and key == "name" and repo_type.get(item) in ("github", "githubenterprise", "bitbucket"):
+            host = {"github": "github.com", "bitbucket": "bitbucket.org"}.get(repo_type[item], ctx["host"])
+            g = norm_path(f"{host}/{v}") if v.count("/") == 1 else None
+            if g:
+                req.append(("ci-checkout", "git", g, n, f"resources.repositories {v}"))
+        elif key in ("image", "container") and v and not v.startswith(("{", "[")):
+            img = image_ref(v.split()[0])
+            if img:
+                req.append(("ci-image", "image", img, n, v))
+        elif key == "name" and kp[-2:-1] and kp[-2] in ("image",) and image_ref(v):
+            req.append(("ci-image", "image", image_ref(v), n, v))
+    return [], req + script_refs(text, "ci-script")  # run / script steps that clone or download
+
+
+TESTCODE = re.compile(r"(?i)(integration|container|testcontainers|e2e|IT)[\w\-]*(?:Test|Tests|_test|\.test|\.spec)?"
+                      r"\.(java|kt|scala|go|py|ts|js|cs)$")
+TESTCODE_MAX = 10
+
+
+def x_testcontainers(path, text, ctx):
+    """Integration test code that uses Testcontainers: the container images it starts (heuristic;
+    only images an org repository builds become edges)."""
+    if "testcontainers" not in text.lower():
+        return [], []
+    req = []
+    for m in re.finditer(r"""(?:DockerImageName\.parse|GenericContainer(?:<[^>]*>)?|\w+Container(?:<[^>]*>)?)\s*\(\s*["']([^"']+)["']|"""
+                         r"""\bImage\s*:\s*"([^"]+)\"""", text):
+        img = image_ref(m.group(1) or m.group(2))
+        if img:
+            req.append(("testcontainers", "image", img, _ln(text, m.start()), m.group(0)[:100]))
     return [], req
 
 
@@ -2209,7 +2612,7 @@ def x_gitlab_ci(path, text, ctx):
                 if pm and len(pm.group(1)) < len(m.group(1)):
                     parent = pm.group(2)
                     break
-            via = "ci-trigger" if parent == "trigger" else "ci-include"
+            via = {"trigger": "ci-trigger", "needs": "ci-needs"}.get(parent, "ci-include")
             g = norm_path(f"{ctx['host']}/{val}")
             if g:
                 req.append((via, "git", g, i, val))
@@ -2227,6 +2630,22 @@ def x_gitlab_ci(path, text, ctx):
             g = norm_path(f"{ctx['host']}/{val}")
             if g:
                 req.append(("ci-trigger", "git", g, i, val))
+    # job and default images and services (image: x, image: {name: x}, services: [x, {name: x}])
+    for n, kp, v in yaml_walk(text):
+        key = kp[-1] if kp else ""
+        if (key == "image" and v) or (key == "name" and len(kp) >= 2 and (kp[-2] == "image" or
+                                                                          (kp[-2].startswith("-") and "services" in kp))) \
+                or (key.startswith("-") and len(kp) >= 2 and kp[-2] == "services"):
+            img = image_ref(expand(v) or "")
+            if img:
+                req.append(("ci-image", "image", img, n, v))
+    # script lines that clone other repositories, with CI_SERVER_* expanded and
+    # gitlab-ci-token:${CI_JOB_TOKEN}@ credentials dropped
+    body = re.sub(r"://[^/@\s]*\$\{?CI_JOB_TOKEN\}?@", "://", text)
+    for k, val in subst.items():
+        body = body.replace(k, val)
+    body = body.replace("${CI_SERVER_URL}", f"https://{ctx['host']}").replace("$CI_SERVER_URL", f"https://{ctx['host']}")
+    req += script_refs(body, "ci-script")
     return [], req
 
 
@@ -2262,7 +2681,23 @@ def x_workflow(path, text, ctx):
             if via == "workflow" and "/.github/workflows/" in g:
                 g = g.split("/.github/workflows/", 1)[0]
             req.append((via, "git", g, i, v))
-    return [], req
+    rows = yaml_walk(text)
+    uses = {}  # step item -> the action it uses
+    for _n, kp, v in rows:
+        if kp and kp[-1] == "uses" and len(kp) >= 2:
+            uses[kp[-2]] = v
+    for n, kp, v in rows:
+        key = kp[-1] if kp else ""
+        if (key == "container" and v) or (key == "image" and ("container" in kp or "services" in kp)):
+            img = image_ref(v)
+            if img:
+                req.append(("ci-image", "image", img, n, v))
+        elif key == "repository" and len(kp) >= 3 and kp[-2] == "with" and \
+                re.match(r"^actions/checkout@", uses.get(kp[-3], "")) and v.count("/") == 1 and "${{" not in v:
+            g = norm_path(f"{host}/{v}")
+            if g:
+                req.append(("ci-checkout", "git", g, n, f"actions/checkout repository: {v}"))
+    return [], req + script_refs(text, "ci-script")  # run: steps that clone or download
 
 
 def image_path(ref):
@@ -2348,6 +2783,30 @@ def extractor_for(path):
         return x_r_description
     if b == "cpanfile":
         return x_cpanfile
+    if re.match(r"^(docker-)?compose[\w.\-]*\.ya?ml$", bl):
+        return x_compose
+    if b in ("devcontainer.json", ".devcontainer.json", "devcontainer-feature.json"):
+        return x_devcontainer
+    if bl in ("skaffold.yaml", "skaffold.yml"):
+        return x_skaffold
+    if b == "Tiltfile" or b.endswith(".tiltfile"):
+        return x_tiltfile
+    if b == "Earthfile":
+        return x_earthfile
+    if b in ("flake.nix", "flake.lock"):
+        return x_flake
+    if b in (".tool-versions", ".sdkmanrc", "mise.toml", ".mise.toml", "rust-toolchain.toml") or b in TOOLPIN_FILES:
+        return x_toolpins
+    if b in ("Makefile", "makefile", "GNUmakefile", "Taskfile.yml", "Taskfile.yaml", "justfile", "Justfile", ".justfile") \
+            or (b.endswith(".sh") and (path.count("/") == 0 or re.match(r"^(scripts|hack|bin|tools)/[^/]+$", path))):
+        return x_scripts
+    if b.startswith("Jenkinsfile"):
+        return x_jenkinsfile
+    if bl in ("azure-pipelines.yml", "azure-pipelines.yaml", "bitbucket-pipelines.yml") or path == ".circleci/config.yml" \
+            or (path.startswith(".azure-pipelines/") and bl.endswith((".yml", ".yaml"))):
+        return x_ci_yaml
+    if TESTCODE.search(b) and re.search(r"(^|/)(test|tests|it|e2e|integration|__tests__|src/test|src/it|src/integrationTest)/", path):
+        return x_testcontainers
     if b == "pom.xml":
         return x_pom
     if b.endswith((".gradle", ".gradle.kts")) or b == "gradle.properties":
@@ -2411,11 +2870,15 @@ def plan_files(files, max_files=MAX_FILES):
     kind there, and the kinds take turns, so 700 build.gradle files cannot crowd out a repository's
     Dockerfiles and workflows. The picked files are returned shallowest first (the order they are read).
     """
-    found, large = [], []
+    found, large, testcode = [], [], 0
     for path, size in sorted(files, key=lambda f: (f[0].count("/"), f[0])):
-        if SKIP_DIRS.search(path):
-            continue
         x = extractor_for(path)
+        if x is x_testcontainers:  # test code lives under src/test/: only vendored code is skipped
+            if re.search(r"(^|/)(node_modules|vendor|third_party|_?examples?|samples?)/", path, re.I) or testcode >= TESTCODE_MAX:
+                continue
+            testcode += 1
+        elif SKIP_DIRS.search(path):
+            continue
         if not x:
             continue
         if (size or 0) > MAX_FILE_BYTES:
@@ -2809,6 +3272,7 @@ class Map:
         self.internal_hints = []  # [(ns, prefix, packages)]: shared names worth --internal
         # references to a self-hosted host of the map, in a group / org that is not built
         self.outside = []  # {src, via, kind, ns, ident, file, line, host, provider, group}
+        self.pins = {}     # repo key -> [(tool and version, file, line)]: the toolchain it expects
 
     def out_edges(self, key):
         return [e for e in self.edges if e["src"] == key]
@@ -2914,8 +3378,11 @@ def load_map(cache=None, hosts=None):
                  if g["host"].lower().split(":", 1)[0] not in SHARED_GO_HOSTS}
     lock_rows = []
     for src, via, ns, ident, f, line, detail, gk in requires:
-        if via == "npm-lock":  # transitive evidence: an edge only where nothing else links the two
+        if via in LOCK_VIAS:  # transitive evidence: an edge only where nothing else links the two
             lock_rows.append((src, via, ns, ident, f, line, detail, gk))
+            continue
+        if via == "toolpin":
+            m.pins.setdefault(src, []).append((ident, f, line))
             continue
         dsts, how = lookup(ns, ident)
         if src in dsts:
@@ -2949,7 +3416,8 @@ def load_map(cache=None, hosts=None):
                 continue
             seen.add((src, dst, via))
             m.edges.append({"src": src, "dst": dst, "via": via, "kind": kind, "ns": ns, "ident": ident, "file": f,
-                            "line": line, "detail": detail, "match": how, "src_graph": gk})
+                            "line": line, "detail": detail, "match": how, "src_graph": gk,
+                            "heuristic": via in HEURISTIC_VIAS})
     linked = {(e["src"], e["dst"]) for e in m.edges}
     for src, via, ns, ident, f, line, detail, gk in lock_rows:
         dsts, how = lookup(ns, ident)
@@ -2963,7 +3431,7 @@ def load_map(cache=None, hosts=None):
                 continue
             linked.add((src, dst))
             m.edges.append({"src": src, "dst": dst, "via": via, "kind": VIA_KIND[via], "ns": ns, "ident": ident,
-                            "file": f, "line": line, "detail": detail, "match": how, "src_graph": gk})
+                            "file": f, "line": line, "detail": detail, "match": how, "src_graph": gk, "heuristic": False})
     return m
 
 

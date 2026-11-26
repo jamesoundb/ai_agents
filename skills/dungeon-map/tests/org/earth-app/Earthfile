@@ -1,0 +1,4 @@
+VERSION 0.8
+FROM alpine:3.20
+build:
+  BUILD {HOST}/{ORG}/cpp-net+build

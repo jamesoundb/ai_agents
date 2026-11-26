@@ -1,0 +1,9 @@
+{
+  // the dev image
+  "image": "{HOST}/{ORG}/base-image:1",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {},
+    "{HOST}/{ORG}/devcontainer-features/protoc:1": {}
+  },
+  "dockerComposeFile": "../../dev-stack/docker-compose.yml",
+}

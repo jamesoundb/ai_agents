@@ -88,7 +88,9 @@ class Compass(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("used by (3):\n    dmtest/checkout-web (npm dependency: package.json:5 in dmtest/checkout-web)", out)
         self.assertIn("dmtest/js-mono (npm lockfile (transitive): package-lock.json:7 in dmtest/js-mono)", out)
-        self.assertIn("used by (1):\n    dmtest/payments-api (Go module: go.mod:6 in dmtest/payments-api)", out)
+        self.assertIn("used by (5):", out)  # also dev-stack, scripts-app, ci-env, gha-env (dev / CI environments)
+        self.assertIn("    dmtest/payments-api (Go module: go.mod:6 in dmtest/payments-api)", out)
+        self.assertIn("    dmtest/scripts-app (script: Makefile:2 in dmtest/scripts-app, heuristic)", out)
 
     def test_show_lists_gaps_and_internal_references_with_no_repository(self):
         rc, out = self.c("show", "checkout-web", "big-monorepo")
@@ -196,7 +198,10 @@ class Compass(unittest.TestCase):
 
     def test_every_via_has_an_ecosystem_or_is_neutral(self):
         neutral = {"submodule", "image", "terraform", "helm", "ci-include", "ci-trigger", "ci-component", "workflow",
-                   "action", "bazel", "registry"}
+                   "action", "bazel", "registry",
+                   # local dev and CI job environments belong to no language: followed from any repository
+                   "compose", "devcontainer", "skaffold", "tilt", "earthly", "nix", "nix-lock", "script",
+                   "testcontainers", "ci-image", "ci-needs", "ci-checkout", "ci-script"}
         self.assertEqual(set(dm.VIA_KIND) - set(dm.VIA_FAMILY), neutral)
 
     def test_every_edge_kind_has_compass_text(self):

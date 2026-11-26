@@ -124,6 +124,16 @@ A page shorter than `per_page` ends the list only once a full page proved the se
 | `pubspec.yaml` | `pub` name | `pub` dependencies / dev_dependencies / dependency_overrides from pub.dev or `hosted:`; `git` for `git:` entries and a `path:` leaving the repository; `registry` hosted URLs |
 | `mix.exs` | `hex` the project's `app:` | `hex` each Hex dependency (`organization:` ones too); `git` for `git:` / `github:` and a `path:` leaving the repository (mix) |
 | `DESCRIPTION` (R, root), `cpanfile` | | `git` for R `Remotes` (github::, gitlab::, git::, bare org/repo) and cpanfile `git =>` sources |
+| `docker-compose*.yml`, `compose*.yaml` | | `image` service images; `git` for build contexts that are git URLs or leave the repository, and for `extends.file`, `include` and `env_file` outside it (compose) |
+| `devcontainer.json`, `.devcontainer.json`, `devcontainer-feature.json` | `image` the repository's path, for a features repository | `image` the image and each feature reference; `git` for `dockerComposeFile` and `build.dockerfile` / `context` outside the repository (devcontainer) |
+| `skaffold.yaml`, `Tiltfile`, `Earthfile` | `image` Skaffold artifact images, Tilt `docker_build` images | `git` for Skaffold `requires` (git, or a path outside the repository), Tilt build contexts / `k8s_yaml` / `include` outside it and extension repositories, Earthly remote targets (`BUILD host/org/repo+target`) |
+| `flake.nix`, `flake.lock` | | `git` for flake inputs (`github:`, `gitlab:`, `git+...`) (nix); flake.lock locked inputs as `nix-lock`, kept only when they resolve, like npm lockfiles |
+| `Makefile`, `Taskfile.yml`, `justfile`, `*.sh` in the root or `scripts/`, `hack/`, `bin/`, `tools/`; Tilt `local_resource` | | **heuristic**: `git` for `git clone` / `git submodule add`, npm / yarn / pnpm and pip installs of git URLs, `curl` / `wget` of raw / archive / release URLs on a code host; `go` for `go install | get module@version` (script) |
+| `.gitlab-ci.yml`, `.gitlab/**/*.yml` | | as above, plus `image` job / default images and services (ci-image); `git` for `needs: project:` (ci-needs) and, heuristic, `git clone` in scripts with `CI_SERVER_*` expanded and `CI_JOB_TOKEN` credentials dropped (ci-script) |
+| `.github/workflows/*`, `.gitea/workflows/*` | | as above, plus `image` job `container:` and `services:` images (ci-image); `git` for `actions/checkout` with `repository:` (ci-checkout) |
+| `Jenkinsfile*`, `azure-pipelines.yml`, `.azure-pipelines/*.yml`, `.circleci/config.yml`, `bitbucket-pipelines.yml` | | `image` agent / job / service images (ci-image); `git` for Jenkins `git url:` / userRemoteConfigs and Azure `resources.repositories` on GitHub or Bitbucket (ci-checkout) |
+| integration test code (`*IT.java`, `*Integration*`, `*Container*`, `*e2e*`, ... in test directories, at most 10 per repository) | | **heuristic**: `image` images a file that mentions testcontainers starts (testcontainers) |
+| `.tool-versions`, `mise.toml`, `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `.go-version`, `.java-version`, `.terraform-version`, `rust-toolchain[.toml]`, `.sdkmanrc` | | toolchain pins as metadata (`toolpin`, never an edge); compass `show` lists them |
 | `pom.xml` (every one in the repository, read together) | `maven` groupId:artifactId of each module, `${property}` resolved through the parent chain inside the repository | `maven` the parent, each dependency (managed ones and `<scope>import</scope>` BOMs marked), plugins and extensions; `registry` repository / distributionManagement URLs |
 | `*.gradle[.kts]`, `gradle.properties`, `gradle/*.versions.toml` (read together) | `maven` group:artifact per project; `gradle-plugin` ids of `gradlePlugin { }` and precompiled script plugins | `maven` dependency strings, map notation, `platform()`, catalog accessors (`libs.x.y`, bundles) and catalog entries no read script references (gradle); `gradle-plugin` applied plugin ids with a dot, catalog plugin aliases; `git` for `includeBuild` outside the repository and `sourceControl` repositories (gradle-build) |
 | `*.sbt`, `project/*.scala` | `maven` organization:name for each name / project | `maven` `"g" %% "a" % v` and `addSbtPlugin` (sbt, Scala suffix dropped); `git` for `RootProject` / `ProjectRef` URIs |
@@ -153,7 +163,8 @@ project's own `archivesName`, else an ancestor's `subprojects` template
 (`"opentelemetry-sdk-${proj.name}"`), else the convention plugin's template, else the project
 name. A publication's `groupId` / `artifactId` wins. Maven artifactIds drop a Scala suffix
 (`_2.13`, `_3`). Registry URLs are stored without credentials or query. `global.json` and the
-Gradle wrapper aren't read. Not covered: Lua rockspecs, conda package names (only an environment's pip list), PyPI and
+Gradle wrapper aren't read. Not covered: Garden, Bazel / Pants dev tooling, scripts outside the root and `scripts/`-like
+directories, unit tests that start containers through helpers testcontainers isn't named in, Lua rockspecs, conda package names (only an environment's pip list), PyPI and
 Poetry lockfiles, R `Imports` and Perl module names; Buck2, Pants and Please, whose external
 repository declarations need a build tool to evaluate; Bazel `http_archive` URLs that aren't
 source archives on a code host (zlib.net, a mirror); a CMake `add_subdirectory` into a submodule
@@ -187,6 +198,12 @@ dependencies are not the repository's own.
   ci-component, ci-trigger, workflow, action), `deploy` (helm). `dev` and `runtime` are reserved
   for later extractors. A new via must be added to `VIA_KIND` and to compass's `VIA_TEXT`; a test
   checks both.
+- `dev` edges (compose, devcontainer, skaffold, tilt, earthly, nix, nix-lock, script,
+  testcontainers) and the CI job edges (ci-image, ci-needs, ci-checkout, ci-script) are
+  language-neutral, so compass follows them from any repository.
+- Heuristic edges (`HEURISTIC_VIAS`: script, ci-script, testcontainers) come from regexes over
+  scripts and test code. They carry `heuristic` in the map, and compass prints `, heuristic` after
+  their evidence. Treat them as leads to confirm in the file cited.
 - References into groups / orgs that are not in the map (`Map.outside`, listed by `gaps` with the
   `build` command that adds them): a `git` or `go` reference that resolves to nothing, on a
   self-hosted host that has a graph in the map, outside every built graph. github.com, gitlab.com

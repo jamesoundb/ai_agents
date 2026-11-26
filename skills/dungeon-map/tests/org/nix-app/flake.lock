@@ -1,0 +1,29 @@
+{
+  "nodes": {
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "tools": "tools"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "type": "github",
+        "owner": "NixOS",
+        "repo": "nixpkgs"
+      }
+    },
+    "tools": {
+      "locked": {
+        "type": "git",
+        "url": "http://{HOST}/{ORG}/go-tools"
+      }
+    },
+    "shared": {
+      "locked": {
+        "type": "git",
+        "url": "http://{HOST}/{ORG}/rust-shared"
+      }
+    }
+  }
+}

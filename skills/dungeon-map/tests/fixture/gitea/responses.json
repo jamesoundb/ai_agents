@@ -11,7 +11,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/base-image.git",
-   "created_at": "2026-11-26T17:56:45Z",
+   "created_at": "2026-11-26T20:20:05Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -52,7 +52,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -89,7 +89,7 @@
    "topics": [
     "docker"
    ],
-   "updated_at": "2026-11-26T17:56:46Z",
+   "updated_at": "2026-11-26T20:20:06Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/base-image",
    "watchers_count": 1,
    "website": ""
@@ -105,7 +105,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/bazel-app.git",
-   "created_at": "2026-11-26T17:56:46Z",
+   "created_at": "2026-11-26T20:20:05Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -146,7 +146,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -183,7 +183,7 @@
    "topics": [
     "bazel"
    ],
-   "updated_at": "2026-11-26T17:56:46Z",
+   "updated_at": "2026-11-26T20:20:06Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-app",
    "watchers_count": 1,
    "website": ""
@@ -199,7 +199,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/bazel-rules.git",
-   "created_at": "2026-11-26T17:56:46Z",
+   "created_at": "2026-11-26T20:20:05Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -240,7 +240,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -277,7 +277,7 @@
    "topics": [
     "bazel"
    ],
-   "updated_at": "2026-11-26T17:56:47Z",
+   "updated_at": "2026-11-26T20:20:06Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-rules",
    "watchers_count": 1,
    "website": ""
@@ -293,7 +293,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/big-monorepo.git",
-   "created_at": "2026-11-26T17:56:46Z",
+   "created_at": "2026-11-26T20:20:06Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -334,7 +334,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -371,7 +371,7 @@
    "topics": [
     "monorepo"
    ],
-   "updated_at": "2026-11-26T17:56:47Z",
+   "updated_at": "2026-11-26T20:20:06Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo",
    "watchers_count": 1,
    "website": ""
@@ -387,7 +387,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/billing-core.git",
-   "created_at": "2026-11-26T17:56:47Z",
+   "created_at": "2026-11-26T20:20:06Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -428,7 +428,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -466,7 +466,7 @@
     "java",
     "maven"
    ],
-   "updated_at": "2026-11-26T17:56:47Z",
+   "updated_at": "2026-11-26T20:20:07Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/billing-core",
    "watchers_count": 1,
    "website": ""
@@ -482,7 +482,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/checkout-web.git",
-   "created_at": "2026-11-26T17:56:47Z",
+   "created_at": "2026-11-26T20:20:06Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -523,7 +523,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -562,7 +562,7 @@
     "payments",
     "react"
    ],
-   "updated_at": "2026-11-26T17:56:48Z",
+   "updated_at": "2026-11-26T20:20:07Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/checkout-web",
    "watchers_count": 1,
    "website": ""
@@ -578,7 +578,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ci-actions.git",
-   "created_at": "2026-11-26T17:56:47Z",
+   "created_at": "2026-11-26T20:20:07Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -619,7 +619,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -656,7 +656,7 @@
    "topics": [
     "ci"
    ],
-   "updated_at": "2026-11-26T17:56:48Z",
+   "updated_at": "2026-11-26T20:20:07Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ci-actions",
    "watchers_count": 1,
    "website": ""
@@ -671,8 +671,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/ci-env.git",
+   "created_at": "2026-11-26T20:20:07Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Integration jobs with CI services",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/ci-env",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/ci-env",
+   "id": 8,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/ci-env/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "ci-env",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/ci-env.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "ci"
+   ],
+   "updated_at": "2026-11-26T20:20:07Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/ci-env",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/clj-tools.git",
-   "created_at": "2026-11-26T17:56:48Z",
+   "created_at": "2026-11-26T20:20:07Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -690,7 +784,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/clj-tools",
-   "id": 8,
+   "id": 9,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -713,7 +807,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -750,7 +844,7 @@
    "topics": [
     "clojure"
    ],
-   "updated_at": "2026-11-26T17:56:48Z",
+   "updated_at": "2026-11-26T20:20:08Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/clj-tools",
    "watchers_count": 1,
    "website": ""
@@ -766,7 +860,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/cpp-app.git",
-   "created_at": "2026-11-26T17:56:48Z",
+   "created_at": "2026-11-26T20:20:07Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -784,7 +878,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/cpp-app",
-   "id": 9,
+   "id": 10,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -807,7 +901,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -844,7 +938,7 @@
    "topics": [
     "cpp"
    ],
-   "updated_at": "2026-11-26T17:56:48Z",
+   "updated_at": "2026-11-26T20:20:08Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-app",
    "watchers_count": 1,
    "website": ""
@@ -860,7 +954,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/cpp-core.git",
-   "created_at": "2026-11-26T17:56:48Z",
+   "created_at": "2026-11-26T20:20:08Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -878,7 +972,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/cpp-core",
-   "id": 10,
+   "id": 11,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -901,7 +995,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -938,7 +1032,7 @@
    "topics": [
     "cpp"
    ],
-   "updated_at": "2026-11-26T17:56:49Z",
+   "updated_at": "2026-11-26T20:20:08Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-core",
    "watchers_count": 1,
    "website": ""
@@ -954,7 +1048,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/cpp-net.git",
-   "created_at": "2026-11-26T17:56:49Z",
+   "created_at": "2026-11-26T20:20:08Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -972,7 +1066,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/cpp-net",
-   "id": 11,
+   "id": 12,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -995,7 +1089,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1032,7 +1126,7 @@
    "topics": [
     "cpp"
    ],
-   "updated_at": "2026-11-26T17:56:49Z",
+   "updated_at": "2026-11-26T20:20:08Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-net",
    "watchers_count": 1,
    "website": ""
@@ -1048,7 +1142,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/dart-app.git",
-   "created_at": "2026-11-26T17:56:49Z",
+   "created_at": "2026-11-26T20:20:08Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1066,7 +1160,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/dart-app",
-   "id": 12,
+   "id": 13,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1089,7 +1183,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1126,7 +1220,7 @@
    "topics": [
     "dart"
    ],
-   "updated_at": "2026-11-26T17:56:50Z",
+   "updated_at": "2026-11-26T20:20:09Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/dart-app",
    "watchers_count": 1,
    "website": ""
@@ -1142,7 +1236,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/dart-ui.git",
-   "created_at": "2026-11-26T17:56:50Z",
+   "created_at": "2026-11-26T20:20:09Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1160,7 +1254,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/dart-ui",
-   "id": 13,
+   "id": 14,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1183,7 +1277,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1220,7 +1314,7 @@
    "topics": [
     "dart"
    ],
-   "updated_at": "2026-11-26T17:56:50Z",
+   "updated_at": "2026-11-26T20:20:09Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/dart-ui",
    "watchers_count": 1,
    "website": ""
@@ -1236,7 +1330,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/deno-core.git",
-   "created_at": "2026-11-26T17:56:50Z",
+   "created_at": "2026-11-26T20:20:09Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1254,7 +1348,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/deno-core",
-   "id": 14,
+   "id": 15,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1277,7 +1371,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1314,7 +1408,7 @@
    "topics": [
     "deno"
    ],
-   "updated_at": "2026-11-26T17:56:50Z",
+   "updated_at": "2026-11-26T20:20:09Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/deno-core",
    "watchers_count": 1,
    "website": ""
@@ -1330,7 +1424,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/deno-tool.git",
-   "created_at": "2026-11-26T17:56:50Z",
+   "created_at": "2026-11-26T20:20:09Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1348,7 +1442,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/deno-tool",
-   "id": 15,
+   "id": 16,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1371,7 +1465,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1408,7 +1502,7 @@
    "topics": [
     "deno"
    ],
-   "updated_at": "2026-11-26T17:56:51Z",
+   "updated_at": "2026-11-26T20:20:10Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/deno-tool",
    "watchers_count": 1,
    "website": ""
@@ -1424,7 +1518,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/design-tokens.git",
-   "created_at": "2026-11-26T17:56:51Z",
+   "created_at": "2026-11-26T20:20:10Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1442,7 +1536,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/design-tokens",
-   "id": 16,
+   "id": 17,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1465,7 +1559,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1503,7 +1597,7 @@
     "design",
     "frontend"
    ],
-   "updated_at": "2026-11-26T17:56:51Z",
+   "updated_at": "2026-11-26T20:20:10Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/design-tokens",
    "watchers_count": 1,
    "website": ""
@@ -1518,8 +1612,384 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/dev-stack.git",
+   "created_at": "2026-11-26T20:20:10Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Local development stack in Compose",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/dev-stack",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/dev-stack",
+   "id": 18,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/dev-stack/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "dev-stack",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/dev-stack.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:10Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/dev-stack",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/devbox.git",
+   "created_at": "2026-11-26T20:20:10Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Devcontainer for the Go developers",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/devbox",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/devbox",
+   "id": 19,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/devbox/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "devbox",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/devbox.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:11Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/devbox",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/devcontainer-features.git",
+   "created_at": "2026-11-26T20:20:10Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Devcontainer features",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/devcontainer-features",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/devcontainer-features",
+   "id": 20,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "devcontainer-features",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/devcontainer-features.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:11Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/earth-app.git",
+   "created_at": "2026-11-26T20:20:11Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Service built with Earthly",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/earth-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/earth-app",
+   "id": 21,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "Earthly",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/earth-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "earth-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/earth-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:11Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/earth-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ex-app.git",
-   "created_at": "2026-11-26T17:56:51Z",
+   "created_at": "2026-11-26T20:20:11Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1537,7 +2007,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/ex-app",
-   "id": 17,
+   "id": 22,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1560,7 +2030,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1597,7 +2067,7 @@
    "topics": [
     "elixir"
    ],
-   "updated_at": "2026-11-26T17:56:51Z",
+   "updated_at": "2026-11-26T20:20:12Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ex-app",
    "watchers_count": 1,
    "website": ""
@@ -1613,7 +2083,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ex-auth.git",
-   "created_at": "2026-11-26T17:56:51Z",
+   "created_at": "2026-11-26T20:20:11Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1631,7 +2101,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/ex-auth",
-   "id": 18,
+   "id": 23,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1654,7 +2124,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1691,7 +2161,7 @@
    "topics": [
     "elixir"
    ],
-   "updated_at": "2026-11-26T17:56:52Z",
+   "updated_at": "2026-11-26T20:20:12Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ex-auth",
    "watchers_count": 1,
    "website": ""
@@ -1707,7 +2177,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/feature-store-client.git",
-   "created_at": "2026-11-26T17:56:52Z",
+   "created_at": "2026-11-26T20:20:12Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1725,7 +2195,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/feature-store-client",
-   "id": 19,
+   "id": 24,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1748,7 +2218,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1785,7 +2255,7 @@
    "topics": [
     "python"
    ],
-   "updated_at": "2026-11-26T17:56:53Z",
+   "updated_at": "2026-11-26T20:20:12Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/feature-store-client",
    "watchers_count": 1,
    "website": ""
@@ -1800,8 +2270,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/gha-env.git",
+   "created_at": "2026-11-26T20:20:12Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Actions jobs that check out a second repository",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/gha-env",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/gha-env",
+   "id": 25,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "gha-env",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/gha-env.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "ci"
+   ],
+   "updated_at": "2026-11-26T20:20:12Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/go-log-fork.git",
-   "created_at": "2026-11-26T17:56:52Z",
+   "created_at": "2026-11-26T20:20:12Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1819,7 +2383,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/go-log-fork",
-   "id": 20,
+   "id": 26,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1842,7 +2406,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1879,7 +2443,7 @@
    "topics": [
     "go"
    ],
-   "updated_at": "2026-11-26T17:56:53Z",
+   "updated_at": "2026-11-26T20:20:13Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/go-log-fork",
    "watchers_count": 1,
    "website": ""
@@ -1895,7 +2459,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/go-tools.git",
-   "created_at": "2026-11-26T17:56:52Z",
+   "created_at": "2026-11-26T20:20:13Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -1913,7 +2477,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/go-tools",
-   "id": 21,
+   "id": 27,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -1936,7 +2500,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -1973,7 +2537,7 @@
    "topics": [
     "go"
    ],
-   "updated_at": "2026-11-26T17:56:53Z",
+   "updated_at": "2026-11-26T20:20:13Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/go-tools",
    "watchers_count": 1,
    "website": ""
@@ -1989,7 +2553,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/go-workspace.git",
-   "created_at": "2026-11-26T17:56:53Z",
+   "created_at": "2026-11-26T20:20:13Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2007,7 +2571,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/go-workspace",
-   "id": 22,
+   "id": 28,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2030,7 +2594,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2067,7 +2631,7 @@
    "topics": [
     "go"
    ],
-   "updated_at": "2026-11-26T17:56:53Z",
+   "updated_at": "2026-11-26T20:20:14Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/go-workspace",
    "watchers_count": 1,
    "website": ""
@@ -2083,7 +2647,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/gradle-conventions.git",
-   "created_at": "2026-11-26T17:56:53Z",
+   "created_at": "2026-11-26T20:20:13Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2101,7 +2665,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/gradle-conventions",
-   "id": 23,
+   "id": 29,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2124,7 +2688,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2161,7 +2725,7 @@
    "topics": [
     "gradle"
    ],
-   "updated_at": "2026-11-26T17:56:54Z",
+   "updated_at": "2026-11-26T20:20:14Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/gradle-conventions",
    "watchers_count": 1,
    "website": ""
@@ -2177,7 +2741,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/infra-live.git",
-   "created_at": "2026-11-26T17:56:54Z",
+   "created_at": "2026-11-26T20:20:14Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2195,7 +2759,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/infra-live",
-   "id": 24,
+   "id": 30,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2218,7 +2782,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2256,7 +2820,7 @@
     "helm",
     "terraform"
    ],
-   "updated_at": "2026-11-26T17:56:54Z",
+   "updated_at": "2026-11-26T20:20:14Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/infra-live",
    "watchers_count": 1,
    "website": ""
@@ -2272,7 +2836,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/inventory-scala.git",
-   "created_at": "2026-11-26T17:56:54Z",
+   "created_at": "2026-11-26T20:20:14Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2290,7 +2854,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/inventory-scala",
-   "id": 25,
+   "id": 31,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2313,7 +2877,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2350,7 +2914,7 @@
    "topics": [
     "scala"
    ],
-   "updated_at": "2026-11-26T17:56:55Z",
+   "updated_at": "2026-11-26T20:20:14Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/inventory-scala",
    "watchers_count": 1,
    "website": ""
@@ -2366,7 +2930,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/invoicing-dotnet.git",
-   "created_at": "2026-11-26T17:56:54Z",
+   "created_at": "2026-11-26T20:20:14Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2384,7 +2948,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/invoicing-dotnet",
-   "id": 26,
+   "id": 32,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2407,7 +2971,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2444,7 +3008,7 @@
    "topics": [
     "dotnet"
    ],
-   "updated_at": "2026-11-26T17:56:55Z",
+   "updated_at": "2026-11-26T20:20:15Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/invoicing-dotnet",
    "watchers_count": 1,
    "website": ""
@@ -2460,7 +3024,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/java-bom.git",
-   "created_at": "2026-11-26T17:56:55Z",
+   "created_at": "2026-11-26T20:20:15Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2478,7 +3042,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/java-bom",
-   "id": 27,
+   "id": 33,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2501,7 +3065,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2539,7 +3103,7 @@
     "java",
     "maven"
    ],
-   "updated_at": "2026-11-26T17:56:55Z",
+   "updated_at": "2026-11-26T20:20:15Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/java-bom",
    "watchers_count": 1,
    "website": ""
@@ -2554,8 +3118,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/jenkins-env.git",
+   "created_at": "2026-11-26T20:20:15Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Jenkins pipeline of the legacy jobs",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/jenkins-env",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/jenkins-env",
+   "id": 34,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/jenkins-env/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "jenkins-env",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/jenkins-env.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "ci"
+   ],
+   "updated_at": "2026-11-26T20:20:15Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/jenkins-env",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/js-mono.git",
-   "created_at": "2026-11-26T17:56:55Z",
+   "created_at": "2026-11-26T20:20:15Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2573,7 +3231,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/js-mono",
-   "id": 28,
+   "id": 35,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2596,7 +3254,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2633,7 +3291,7 @@
    "topics": [
     "javascript"
    ],
-   "updated_at": "2026-11-26T17:56:55Z",
+   "updated_at": "2026-11-26T20:20:16Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/js-mono",
    "watchers_count": 1,
    "website": ""
@@ -2649,7 +3307,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/js-shared.git",
-   "created_at": "2026-11-26T17:56:55Z",
+   "created_at": "2026-11-26T20:20:15Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2667,7 +3325,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/js-shared",
-   "id": 29,
+   "id": 36,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2690,7 +3348,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2727,7 +3385,7 @@
    "topics": [
     "javascript"
    ],
-   "updated_at": "2026-11-26T17:56:56Z",
+   "updated_at": "2026-11-26T20:20:16Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/js-shared",
    "watchers_count": 1,
    "website": ""
@@ -2743,7 +3401,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ledger-dotnet.git",
-   "created_at": "2026-11-26T17:56:56Z",
+   "created_at": "2026-11-26T20:20:16Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2761,7 +3419,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/ledger-dotnet",
-   "id": 30,
+   "id": 37,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2784,7 +3442,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2821,7 +3479,7 @@
    "topics": [
     "dotnet"
    ],
-   "updated_at": "2026-11-26T17:56:56Z",
+   "updated_at": "2026-11-26T20:20:16Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ledger-dotnet",
    "watchers_count": 1,
    "website": ""
@@ -2834,10 +3492,10 @@
    "allow_rebase_update": true,
    "allow_squash_merge": true,
    "archived": true,
-   "archived_at": "2026-11-26T17:56:56Z",
+   "archived_at": "2026-11-26T20:20:16Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/legacy-billing.git",
-   "created_at": "2026-11-26T17:56:56Z",
+   "created_at": "2026-11-26T20:20:16Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2855,7 +3513,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/legacy-billing",
-   "id": 31,
+   "id": 38,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2878,7 +3536,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -2915,7 +3573,7 @@
    "topics": [
     "billing"
    ],
-   "updated_at": "2026-11-26T17:56:56Z",
+   "updated_at": "2026-11-26T20:20:17Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/legacy-billing",
    "watchers_count": 1,
    "website": ""
@@ -2931,7 +3589,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ml-pipeline.git",
-   "created_at": "2026-11-26T17:56:56Z",
+   "created_at": "2026-11-26T20:20:16Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -2949,7 +3607,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/ml-pipeline",
-   "id": 32,
+   "id": 39,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -2972,7 +3630,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3010,7 +3668,7 @@
     "ml",
     "python"
    ],
-   "updated_at": "2026-11-26T17:56:57Z",
+   "updated_at": "2026-11-26T20:20:17Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ml-pipeline",
    "watchers_count": 1,
    "website": ""
@@ -3025,8 +3683,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/nix-app.git",
+   "created_at": "2026-11-26T20:20:17Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Service with a Nix dev shell",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/nix-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/nix-app",
+   "id": 40,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "Nix",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/nix-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "nix-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/nix-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:17Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/nix-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/orders-service.git",
-   "created_at": "2026-11-26T17:56:57Z",
+   "created_at": "2026-11-26T20:20:17Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3044,7 +3796,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/orders-service",
-   "id": 33,
+   "id": 41,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3067,7 +3819,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3105,7 +3857,7 @@
     "gradle",
     "java"
    ],
-   "updated_at": "2026-11-26T17:56:57Z",
+   "updated_at": "2026-11-26T20:20:18Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/orders-service",
    "watchers_count": 1,
    "website": ""
@@ -3121,7 +3873,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/payments-api.git",
-   "created_at": "2026-11-26T17:56:57Z",
+   "created_at": "2026-11-26T20:20:17Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3139,7 +3891,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/payments-api",
-   "id": 34,
+   "id": 42,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3162,7 +3914,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3201,7 +3953,7 @@
     "payments",
     "service"
    ],
-   "updated_at": "2026-11-26T17:56:58Z",
+   "updated_at": "2026-11-26T20:20:18Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/payments-api",
    "watchers_count": 1,
    "website": ""
@@ -3217,7 +3969,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/perl-app.git",
-   "created_at": "2026-11-26T17:56:57Z",
+   "created_at": "2026-11-26T20:20:18Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3235,7 +3987,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/perl-app",
-   "id": 35,
+   "id": 43,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3258,7 +4010,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3295,7 +4047,7 @@
    "topics": [
     "perl"
    ],
-   "updated_at": "2026-11-26T17:56:58Z",
+   "updated_at": "2026-11-26T20:20:18Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/perl-app",
    "watchers_count": 1,
    "website": ""
@@ -3311,7 +4063,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/perl-lib.git",
-   "created_at": "2026-11-26T17:56:58Z",
+   "created_at": "2026-11-26T20:20:18Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3329,7 +4081,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/perl-lib",
-   "id": 36,
+   "id": 44,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3352,7 +4104,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3389,7 +4141,7 @@
    "topics": [
     "perl"
    ],
-   "updated_at": "2026-11-26T17:56:58Z",
+   "updated_at": "2026-11-26T20:20:19Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/perl-lib",
    "watchers_count": 1,
    "website": ""
@@ -3405,7 +4157,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/php-app.git",
-   "created_at": "2026-11-26T17:56:58Z",
+   "created_at": "2026-11-26T20:20:18Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3423,7 +4175,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/php-app",
-   "id": 37,
+   "id": 45,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3446,7 +4198,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3483,7 +4235,7 @@
    "topics": [
     "php"
    ],
-   "updated_at": "2026-11-26T17:56:59Z",
+   "updated_at": "2026-11-26T20:20:19Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/php-app",
    "watchers_count": 1,
    "website": ""
@@ -3499,7 +4251,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/php-billing.git",
-   "created_at": "2026-11-26T17:56:59Z",
+   "created_at": "2026-11-26T20:20:19Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3517,7 +4269,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/php-billing",
-   "id": 38,
+   "id": 46,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3540,7 +4292,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3577,7 +4329,7 @@
    "topics": [
     "php"
    ],
-   "updated_at": "2026-11-26T17:56:59Z",
+   "updated_at": "2026-11-26T20:20:19Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/php-billing",
    "watchers_count": 1,
    "website": ""
@@ -3593,7 +4345,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/platform-lib.git",
-   "created_at": "2026-11-26T17:56:59Z",
+   "created_at": "2026-11-26T20:20:19Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3611,7 +4363,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/platform-lib",
-   "id": 39,
+   "id": 47,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3634,7 +4386,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3672,7 +4424,7 @@
     "go",
     "library"
    ],
-   "updated_at": "2026-11-26T17:56:59Z",
+   "updated_at": "2026-11-26T20:20:20Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/platform-lib",
    "watchers_count": 1,
    "website": ""
@@ -3688,7 +4440,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/polyglot-tools.git",
-   "created_at": "2026-11-26T17:56:59Z",
+   "created_at": "2026-11-26T20:20:19Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3706,7 +4458,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/polyglot-tools",
-   "id": 40,
+   "id": 48,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3729,7 +4481,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3766,7 +4518,7 @@
    "topics": [
     "tools"
    ],
-   "updated_at": "2026-11-26T17:57:00Z",
+   "updated_at": "2026-11-26T20:20:20Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/polyglot-tools",
    "watchers_count": 1,
    "website": ""
@@ -3782,7 +4534,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/proto.git",
-   "created_at": "2026-11-26T17:57:00Z",
+   "created_at": "2026-11-26T20:20:20Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3800,7 +4552,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/proto",
-   "id": 41,
+   "id": 49,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3823,7 +4575,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3860,7 +4612,7 @@
    "topics": [
     "protobuf"
    ],
-   "updated_at": "2026-11-26T17:57:00Z",
+   "updated_at": "2026-11-26T20:20:20Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/proto",
    "watchers_count": 1,
    "website": ""
@@ -3876,7 +4628,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/py-legacy.git",
-   "created_at": "2026-11-26T17:57:00Z",
+   "created_at": "2026-11-26T20:20:20Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3894,7 +4646,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/py-legacy",
-   "id": 42,
+   "id": 50,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -3917,7 +4669,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -3954,11 +4706,13 @@
    "topics": [
     "python"
    ],
-   "updated_at": "2026-11-26T17:57:01Z",
+   "updated_at": "2026-11-26T20:20:21Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/py-legacy",
    "watchers_count": 1,
    "website": ""
-  },
+  }
+ ],
+ "json orgs/dmtest/repos?limit=50&page=2": [
   {
    "allow_fast_forward_only_merge": true,
    "allow_merge_commits": true,
@@ -3970,7 +4724,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/py-sdk.git",
-   "created_at": "2026-11-26T17:57:00Z",
+   "created_at": "2026-11-26T20:20:20Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -3988,7 +4742,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/py-sdk",
-   "id": 43,
+   "id": 51,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4011,7 +4765,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4048,7 +4802,7 @@
    "topics": [
     "python"
    ],
-   "updated_at": "2026-11-26T17:57:01Z",
+   "updated_at": "2026-11-26T20:20:21Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/py-sdk",
    "watchers_count": 1,
    "website": ""
@@ -4064,7 +4818,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/py-uv-app.git",
-   "created_at": "2026-11-26T17:57:01Z",
+   "created_at": "2026-11-26T20:20:21Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4082,7 +4836,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/py-uv-app",
-   "id": 44,
+   "id": 52,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4105,7 +4859,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4142,7 +4896,7 @@
    "topics": [
     "python"
    ],
-   "updated_at": "2026-11-26T17:57:01Z",
+   "updated_at": "2026-11-26T20:20:21Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/py-uv-app",
    "watchers_count": 1,
    "website": ""
@@ -4158,7 +4912,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/r-report.git",
-   "created_at": "2026-11-26T17:57:01Z",
+   "created_at": "2026-11-26T20:20:21Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4176,7 +4930,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/r-report",
-   "id": 45,
+   "id": 53,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4199,7 +4953,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4236,7 +4990,7 @@
    "topics": [
     "r"
    ],
-   "updated_at": "2026-11-26T17:57:02Z",
+   "updated_at": "2026-11-26T20:20:22Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/r-report",
    "watchers_count": 1,
    "website": ""
@@ -4252,7 +5006,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/r-utils.git",
-   "created_at": "2026-11-26T17:57:01Z",
+   "created_at": "2026-11-26T20:20:21Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4270,7 +5024,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/r-utils",
-   "id": 46,
+   "id": 54,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4293,7 +5047,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4330,7 +5084,7 @@
    "topics": [
     "r"
    ],
-   "updated_at": "2026-11-26T17:57:02Z",
+   "updated_at": "2026-11-26T20:20:22Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/r-utils",
    "watchers_count": 1,
    "website": ""
@@ -4346,7 +5100,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/rb-app.git",
-   "created_at": "2026-11-26T17:57:02Z",
+   "created_at": "2026-11-26T20:20:22Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4364,7 +5118,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/rb-app",
-   "id": 47,
+   "id": 55,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4387,7 +5141,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4424,7 +5178,7 @@
    "topics": [
     "ruby"
    ],
-   "updated_at": "2026-11-26T17:57:02Z",
+   "updated_at": "2026-11-26T20:20:22Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/rb-app",
    "watchers_count": 1,
    "website": ""
@@ -4440,7 +5194,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/rb-auth.git",
-   "created_at": "2026-11-26T17:57:02Z",
+   "created_at": "2026-11-26T20:20:22Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4458,7 +5212,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/rb-auth",
-   "id": 48,
+   "id": 56,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4481,7 +5235,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4518,7 +5272,7 @@
    "topics": [
     "ruby"
    ],
-   "updated_at": "2026-11-26T17:57:03Z",
+   "updated_at": "2026-11-26T20:20:23Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/rb-auth",
    "watchers_count": 1,
    "website": ""
@@ -4534,7 +5288,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/rust-app.git",
-   "created_at": "2026-11-26T17:57:03Z",
+   "created_at": "2026-11-26T20:20:23Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4552,7 +5306,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/rust-app",
-   "id": 49,
+   "id": 57,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4575,7 +5329,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4612,7 +5366,7 @@
    "topics": [
     "rust"
    ],
-   "updated_at": "2026-11-26T17:57:03Z",
+   "updated_at": "2026-11-26T20:20:23Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/rust-app",
    "watchers_count": 1,
    "website": ""
@@ -4628,7 +5382,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/rust-core.git",
-   "created_at": "2026-11-26T17:57:03Z",
+   "created_at": "2026-11-26T20:20:23Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4646,7 +5400,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/rust-core",
-   "id": 50,
+   "id": 58,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4669,7 +5423,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4706,13 +5460,11 @@
    "topics": [
     "rust"
    ],
-   "updated_at": "2026-11-26T17:57:03Z",
+   "updated_at": "2026-11-26T20:20:23Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/rust-core",
    "watchers_count": 1,
    "website": ""
-  }
- ],
- "json orgs/dmtest/repos?limit=50&page=2": [
+  },
   {
    "allow_fast_forward_only_merge": true,
    "allow_merge_commits": true,
@@ -4724,7 +5476,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/rust-shared.git",
-   "created_at": "2026-11-26T17:57:03Z",
+   "created_at": "2026-11-26T20:20:23Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4742,7 +5494,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/rust-shared",
-   "id": 51,
+   "id": 59,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4765,7 +5517,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4802,7 +5554,7 @@
    "topics": [
     "rust"
    ],
-   "updated_at": "2026-11-26T17:57:04Z",
+   "updated_at": "2026-11-26T20:20:24Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/rust-shared",
    "watchers_count": 1,
    "website": ""
@@ -4817,8 +5569,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/scripts-app.git",
+   "created_at": "2026-11-26T20:20:24Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Service set up by Makefile and scripts",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/scripts-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/scripts-app",
+   "id": 60,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "Shell",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "scripts-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/scripts-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:24Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/service-chart.git",
-   "created_at": "2026-11-26T17:57:04Z",
+   "created_at": "2026-11-26T20:20:24Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4836,7 +5682,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/service-chart",
-   "id": 52,
+   "id": 61,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4859,7 +5705,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4896,7 +5742,7 @@
    "topics": [
     "helm"
    ],
-   "updated_at": "2026-11-26T17:57:04Z",
+   "updated_at": "2026-11-26T20:20:24Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/service-chart",
    "watchers_count": 1,
    "website": ""
@@ -4911,8 +5757,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/shared-compose.git",
+   "created_at": "2026-11-26T20:20:24Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Shared Compose services",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/shared-compose",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/shared-compose",
+   "id": 62,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/shared-compose/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "shared-compose",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/shared-compose.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:25Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/shared-compose",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/shared-dotnet.git",
-   "created_at": "2026-11-26T17:57:04Z",
+   "created_at": "2026-11-26T20:20:25Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -4930,7 +5870,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/shared-dotnet",
-   "id": 53,
+   "id": 63,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -4953,7 +5893,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -4990,7 +5930,7 @@
    "topics": [
     "dotnet"
    ],
-   "updated_at": "2026-11-26T17:57:04Z",
+   "updated_at": "2026-11-26T20:20:25Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/shared-dotnet",
    "watchers_count": 1,
    "website": ""
@@ -5005,8 +5945,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/skaffold-app.git",
+   "created_at": "2026-11-26T20:20:25Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Service developed with Skaffold",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/skaffold-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/skaffold-app",
+   "id": 64,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/skaffold-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "skaffold-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/skaffold-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:25Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/skaffold-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/swift-app.git",
-   "created_at": "2026-11-26T17:57:04Z",
+   "created_at": "2026-11-26T20:20:25Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -5024,7 +6058,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/swift-app",
-   "id": 54,
+   "id": 65,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -5047,7 +6081,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -5085,7 +6119,7 @@
     "ios",
     "swift"
    ],
-   "updated_at": "2026-11-26T17:57:05Z",
+   "updated_at": "2026-11-26T20:20:26Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/swift-app",
    "watchers_count": 1,
    "website": ""
@@ -5101,7 +6135,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/swift-kit.git",
-   "created_at": "2026-11-26T17:57:05Z",
+   "created_at": "2026-11-26T20:20:26Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -5119,7 +6153,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/swift-kit",
-   "id": 55,
+   "id": 66,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -5142,7 +6176,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -5180,7 +6214,7 @@
     "ios",
     "swift"
    ],
-   "updated_at": "2026-11-26T17:57:05Z",
+   "updated_at": "2026-11-26T20:20:26Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/swift-kit",
    "watchers_count": 1,
    "website": ""
@@ -5195,8 +6229,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/tc-app.git",
+   "created_at": "2026-11-26T20:20:26Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Java service with Testcontainers tests",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/tc-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/tc-app",
+   "id": 67,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "Java",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "tc-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/tc-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "java"
+   ],
+   "updated_at": "2026-11-26T20:20:27Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/terraform-google-network.git",
-   "created_at": "2026-11-26T17:57:05Z",
+   "created_at": "2026-11-26T20:20:26Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -5214,7 +6342,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/terraform-google-network",
-   "id": 56,
+   "id": 68,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -5237,7 +6365,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -5274,7 +6402,7 @@
    "topics": [
     "terraform"
    ],
-   "updated_at": "2026-11-26T17:57:05Z",
+   "updated_at": "2026-11-26T20:20:27Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/terraform-google-network",
    "watchers_count": 1,
    "website": ""
@@ -5289,8 +6417,102 @@
    "archived": false,
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
+   "clone_url": "http://localhost:3300/dmtest/tilt-app.git",
+   "created_at": "2026-11-26T20:20:27Z",
+   "default_allow_maintainer_edit": false,
+   "default_branch": "main",
+   "default_delete_branch_after_merge": false,
+   "default_merge_style": "merge",
+   "description": "Service developed with Tilt",
+   "empty": false,
+   "fork": false,
+   "forks_count": 0,
+   "full_name": "dmtest/tilt-app",
+   "has_actions": true,
+   "has_issues": true,
+   "has_packages": true,
+   "has_projects": true,
+   "has_pull_requests": true,
+   "has_releases": true,
+   "has_wiki": true,
+   "html_url": "http://localhost:3300/dmtest/tilt-app",
+   "id": 69,
+   "ignore_whitespace_conflicts": false,
+   "internal": false,
+   "internal_tracker": {
+    "allow_only_contributors_to_track_time": true,
+    "enable_issue_dependencies": true,
+    "enable_time_tracker": true
+   },
+   "language": "Starlark",
+   "languages_url": "http://localhost:3300/api/v1/repos/dmtest/tilt-app/languages",
+   "licenses": [],
+   "link": "",
+   "mirror": false,
+   "mirror_interval": "",
+   "mirror_updated": "0001-01-01T00:00:00Z",
+   "name": "tilt-app",
+   "object_format_name": "sha1",
+   "open_issues_count": 0,
+   "open_pr_counter": 0,
+   "original_url": "",
+   "owner": {
+    "active": false,
+    "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
+    "created": "2026-11-26T20:20:05Z",
+    "description": "",
+    "email": "",
+    "followers_count": 0,
+    "following_count": 0,
+    "full_name": "",
+    "html_url": "http://localhost:3300/dmtest",
+    "id": 2,
+    "is_admin": false,
+    "language": "",
+    "last_login": "0001-01-01T00:00:00Z",
+    "location": "",
+    "login": "dmtest",
+    "login_name": "",
+    "prohibit_login": false,
+    "restricted": false,
+    "source_id": 0,
+    "starred_repos_count": 0,
+    "username": "dmtest",
+    "visibility": "public",
+    "website": ""
+   },
+   "permissions": {
+    "admin": true,
+    "pull": true,
+    "push": true
+   },
+   "private": false,
+   "projects_mode": "all",
+   "release_counter": 0,
+   "size": 23,
+   "ssh_url": "git@localhost:dmtest/tilt-app.git",
+   "stars_count": 0,
+   "template": false,
+   "topics": [
+    "dev"
+   ],
+   "updated_at": "2026-11-26T20:20:27Z",
+   "url": "http://localhost:3300/api/v1/repos/dmtest/tilt-app",
+   "watchers_count": 1,
+   "website": ""
+  },
+  {
+   "allow_fast_forward_only_merge": true,
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_rebase_explicit": true,
+   "allow_rebase_update": true,
+   "allow_squash_merge": true,
+   "archived": false,
+   "archived_at": "1970-01-01T00:00:00Z",
+   "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/ui-kit.git",
-   "created_at": "2026-11-26T17:57:05Z",
+   "created_at": "2026-11-26T20:20:27Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -5308,7 +6530,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/ui-kit",
-   "id": 57,
+   "id": 70,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -5331,7 +6553,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -5369,7 +6591,7 @@
     "frontend",
     "react"
    ],
-   "updated_at": "2026-11-26T17:57:06Z",
+   "updated_at": "2026-11-26T20:20:27Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/ui-kit",
    "watchers_count": 1,
    "website": ""
@@ -5385,7 +6607,7 @@
    "archived_at": "1970-01-01T00:00:00Z",
    "avatar_url": "",
    "clone_url": "http://localhost:3300/dmtest/vcpkg-registry.git",
-   "created_at": "2026-11-26T17:57:06Z",
+   "created_at": "2026-11-26T20:20:27Z",
    "default_allow_maintainer_edit": false,
    "default_branch": "main",
    "default_delete_branch_after_merge": false,
@@ -5403,7 +6625,7 @@
    "has_releases": true,
    "has_wiki": true,
    "html_url": "http://localhost:3300/dmtest/vcpkg-registry",
-   "id": 58,
+   "id": 71,
    "ignore_whitespace_conflicts": false,
    "internal": false,
    "internal_tracker": {
@@ -5426,7 +6648,7 @@
    "owner": {
     "active": false,
     "avatar_url": "http://localhost:3300/avatars/406f639e21603036c2f0ed4120fdb1c8",
-    "created": "2026-11-26T17:56:45Z",
+    "created": "2026-11-26T20:20:05Z",
     "description": "",
     "email": "",
     "followers_count": 0,
@@ -5464,7 +6686,7 @@
     "cpp",
     "vcpkg"
    ],
-   "updated_at": "2026-11-26T17:57:06Z",
+   "updated_at": "2026-11-26T20:20:28Z",
    "url": "http://localhost:3300/api/v1/repos/dmtest/vcpkg-registry",
    "watchers_count": 1,
    "website": ""
@@ -5472,7 +6694,7 @@
  ],
  "json repos/dmtest/base-image/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "da23630f0fd8c6895b4774950b37cdbef9aa90bb",
+  "sha": "5c541820580626fdf2c1d825ae2c7285df489215",
   "total_count": 2,
   "tree": [
    {
@@ -5493,11 +6715,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/base-image/git/trees/da23630f0fd8c6895b4774950b37cdbef9aa90bb"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/base-image/git/trees/5c541820580626fdf2c1d825ae2c7285df489215"
  },
  "json repos/dmtest/bazel-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "184567b1301cec31bbe2025259ee2a1b301fe416",
+  "sha": "49f0ed0e93ed7769415cbe24acd24168c41e005a",
   "total_count": 3,
   "tree": [
    {
@@ -5526,11 +6748,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-app/git/trees/184567b1301cec31bbe2025259ee2a1b301fe416"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-app/git/trees/49f0ed0e93ed7769415cbe24acd24168c41e005a"
  },
  "json repos/dmtest/bazel-rules/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "2e17f8918b503e4ea11a11aed20380223b03c62f",
+  "sha": "20d1cf49943d439a213218526c8f5bef81a5a8ca",
   "total_count": 2,
   "tree": [
    {
@@ -5551,11 +6773,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-rules/git/trees/2e17f8918b503e4ea11a11aed20380223b03c62f"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/bazel-rules/git/trees/20d1cf49943d439a213218526c8f5bef81a5a8ca"
  },
  "json repos/dmtest/big-monorepo/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "8e87e54d519106cd87803b422bca9475e3312c45",
+  "sha": "ad6306c5374dbecb6ea364b6539ad7e1c2069466",
   "total_count": 21,
   "tree": [
    {
@@ -5600,11 +6822,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/8e87e54d519106cd87803b422bca9475e3312c45"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/ad6306c5374dbecb6ea364b6539ad7e1c2069466"
  },
  "json repos/dmtest/big-monorepo/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "8e87e54d519106cd87803b422bca9475e3312c45",
+  "sha": "ad6306c5374dbecb6ea364b6539ad7e1c2069466",
   "total_count": 21,
   "tree": [
    {
@@ -5649,11 +6871,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/8e87e54d519106cd87803b422bca9475e3312c45"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/ad6306c5374dbecb6ea364b6539ad7e1c2069466"
  },
  "json repos/dmtest/big-monorepo/git/trees/main?recursive=true&per_page=1000&page=3": {
   "page": 3,
-  "sha": "8e87e54d519106cd87803b422bca9475e3312c45",
+  "sha": "ad6306c5374dbecb6ea364b6539ad7e1c2069466",
   "total_count": 21,
   "tree": [
    {
@@ -5698,11 +6920,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/8e87e54d519106cd87803b422bca9475e3312c45"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/ad6306c5374dbecb6ea364b6539ad7e1c2069466"
  },
  "json repos/dmtest/big-monorepo/git/trees/main?recursive=true&per_page=1000&page=4": {
   "page": 4,
-  "sha": "8e87e54d519106cd87803b422bca9475e3312c45",
+  "sha": "ad6306c5374dbecb6ea364b6539ad7e1c2069466",
   "total_count": 21,
   "tree": [
    {
@@ -5747,11 +6969,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/8e87e54d519106cd87803b422bca9475e3312c45"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/ad6306c5374dbecb6ea364b6539ad7e1c2069466"
  },
  "json repos/dmtest/big-monorepo/git/trees/main?recursive=true&per_page=1000&page=5": {
   "page": 5,
-  "sha": "8e87e54d519106cd87803b422bca9475e3312c45",
+  "sha": "ad6306c5374dbecb6ea364b6539ad7e1c2069466",
   "total_count": 21,
   "tree": [
    {
@@ -5764,11 +6986,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/8e87e54d519106cd87803b422bca9475e3312c45"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/big-monorepo/git/trees/ad6306c5374dbecb6ea364b6539ad7e1c2069466"
  },
  "json repos/dmtest/billing-core/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "00c2c93ad98887040899a5bc2f21a3df68d123d5",
+  "sha": "34664e4bfa45b53dcfab7a09cc1859b17d9ef657",
   "total_count": 6,
   "tree": [
    {
@@ -5813,11 +7035,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/billing-core/git/trees/00c2c93ad98887040899a5bc2f21a3df68d123d5"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/billing-core/git/trees/34664e4bfa45b53dcfab7a09cc1859b17d9ef657"
  },
  "json repos/dmtest/billing-core/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "00c2c93ad98887040899a5bc2f21a3df68d123d5",
+  "sha": "34664e4bfa45b53dcfab7a09cc1859b17d9ef657",
   "total_count": 6,
   "tree": [
    {
@@ -5830,11 +7052,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/billing-core/git/trees/00c2c93ad98887040899a5bc2f21a3df68d123d5"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/billing-core/git/trees/34664e4bfa45b53dcfab7a09cc1859b17d9ef657"
  },
  "json repos/dmtest/checkout-web/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "ab6f6ddfba7fad24a2fc1a32c5bd4e140dc55b93",
+  "sha": "c88b424b8d51d7eca4708d0819bc1bf100f35f74",
   "total_count": 2,
   "tree": [
    {
@@ -5855,11 +7077,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/checkout-web/git/trees/ab6f6ddfba7fad24a2fc1a32c5bd4e140dc55b93"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/checkout-web/git/trees/c88b424b8d51d7eca4708d0819bc1bf100f35f74"
  },
  "json repos/dmtest/ci-actions/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "dc2cf3dd907675b90dd049b03b9ff9bc0681375b",
+  "sha": "47361343106cd5b3e2091f7f49d0a7c235ec91b5",
   "total_count": 3,
   "tree": [
    {
@@ -5888,11 +7110,36 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ci-actions/git/trees/dc2cf3dd907675b90dd049b03b9ff9bc0681375b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ci-actions/git/trees/47361343106cd5b3e2091f7f49d0a7c235ec91b5"
+ },
+ "json repos/dmtest/ci-env/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "c543b9f35cc3dc82aa2053b97a30e450bff73daa",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": ".gitlab-ci.yml",
+    "sha": "4545638744a49fbcb86de23db214a9f665877b13",
+    "size": 285,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/ci-env/git/blobs/4545638744a49fbcb86de23db214a9f665877b13"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "d396bcc5860b38a1aa0d1cae685c77f278123a16",
+    "size": 71,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/ci-env/git/blobs/d396bcc5860b38a1aa0d1cae685c77f278123a16"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ci-env/git/trees/c543b9f35cc3dc82aa2053b97a30e450bff73daa"
  },
  "json repos/dmtest/clj-tools/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "cb2421bbdc1b3662465ceca53c90f8a297820132",
+  "sha": "dca2fc2fc82c13a3f114c152ae9a1c66466032eb",
   "total_count": 2,
   "tree": [
    {
@@ -5913,11 +7160,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/clj-tools/git/trees/cb2421bbdc1b3662465ceca53c90f8a297820132"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/clj-tools/git/trees/dca2fc2fc82c13a3f114c152ae9a1c66466032eb"
  },
  "json repos/dmtest/cpp-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "a3facefebfac89dd0d1b1e808ce5e51bb20f603c",
+  "sha": "fec8407d3ab5b0028edff07da77822a269b3010b",
   "total_count": 7,
   "tree": [
    {
@@ -5962,11 +7209,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-app/git/trees/a3facefebfac89dd0d1b1e808ce5e51bb20f603c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-app/git/trees/fec8407d3ab5b0028edff07da77822a269b3010b"
  },
  "json repos/dmtest/cpp-app/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "a3facefebfac89dd0d1b1e808ce5e51bb20f603c",
+  "sha": "fec8407d3ab5b0028edff07da77822a269b3010b",
   "total_count": 7,
   "tree": [
    {
@@ -5987,11 +7234,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-app/git/trees/a3facefebfac89dd0d1b1e808ce5e51bb20f603c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-app/git/trees/fec8407d3ab5b0028edff07da77822a269b3010b"
  },
  "json repos/dmtest/cpp-core/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "86f2b31a00e83382f7bb39637f6bcde35c16f74b",
+  "sha": "87c9fa731d89160690d80dcae6c8411e9cda4797",
   "total_count": 4,
   "tree": [
    {
@@ -6028,11 +7275,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-core/git/trees/86f2b31a00e83382f7bb39637f6bcde35c16f74b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-core/git/trees/87c9fa731d89160690d80dcae6c8411e9cda4797"
  },
  "json repos/dmtest/cpp-net/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "68eb0b5f28d44108dbf5d77a5de5a89bc586ea56",
+  "sha": "b99768c550378afe3ec3d50d23c109baa11b9e4f",
   "total_count": 2,
   "tree": [
    {
@@ -6053,11 +7300,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-net/git/trees/68eb0b5f28d44108dbf5d77a5de5a89bc586ea56"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/cpp-net/git/trees/b99768c550378afe3ec3d50d23c109baa11b9e4f"
  },
  "json repos/dmtest/dart-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "c432090d26d2e9291bf4d7e717baf6f86da058f9",
+  "sha": "6b0f71460798ea0cc59839de192fbf6bc5816d10",
   "total_count": 2,
   "tree": [
    {
@@ -6078,11 +7325,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/dart-app/git/trees/c432090d26d2e9291bf4d7e717baf6f86da058f9"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/dart-app/git/trees/6b0f71460798ea0cc59839de192fbf6bc5816d10"
  },
  "json repos/dmtest/dart-ui/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "f0ddcad3ec1ea33f5068383e3e6f3c49e004c8a1",
+  "sha": "98fea48f2d16d121ac10b891f760ad68011598ec",
   "total_count": 2,
   "tree": [
    {
@@ -6103,11 +7350,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/dart-ui/git/trees/f0ddcad3ec1ea33f5068383e3e6f3c49e004c8a1"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/dart-ui/git/trees/98fea48f2d16d121ac10b891f760ad68011598ec"
  },
  "json repos/dmtest/deno-core/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "3df4b44d0bf965af31a2c3c4dae9fa25087b29a6",
+  "sha": "bb31cc3d1426204408c50587ab91d125351ee7d6",
   "total_count": 2,
   "tree": [
    {
@@ -6128,11 +7375,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/deno-core/git/trees/3df4b44d0bf965af31a2c3c4dae9fa25087b29a6"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/deno-core/git/trees/bb31cc3d1426204408c50587ab91d125351ee7d6"
  },
  "json repos/dmtest/deno-tool/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "5222e3637bdbc0b8b26fc92d9a1095b7543fdf71",
+  "sha": "6f127e4100f4f61a5400a36a80610578e7476c01",
   "total_count": 2,
   "tree": [
    {
@@ -6153,11 +7400,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/deno-tool/git/trees/5222e3637bdbc0b8b26fc92d9a1095b7543fdf71"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/deno-tool/git/trees/6f127e4100f4f61a5400a36a80610578e7476c01"
  },
  "json repos/dmtest/design-tokens/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "09bea10c6f02f9a621f6532bc8c7a39e4961389e",
+  "sha": "677bae5f985f82d3aae61e5d4b20b527aff9f5f0",
   "total_count": 6,
   "tree": [
    {
@@ -6202,11 +7449,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/design-tokens/git/trees/09bea10c6f02f9a621f6532bc8c7a39e4961389e"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/design-tokens/git/trees/677bae5f985f82d3aae61e5d4b20b527aff9f5f0"
  },
  "json repos/dmtest/design-tokens/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "09bea10c6f02f9a621f6532bc8c7a39e4961389e",
+  "sha": "677bae5f985f82d3aae61e5d4b20b527aff9f5f0",
   "total_count": 6,
   "tree": [
    {
@@ -6219,11 +7466,135 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/design-tokens/git/trees/09bea10c6f02f9a621f6532bc8c7a39e4961389e"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/design-tokens/git/trees/677bae5f985f82d3aae61e5d4b20b527aff9f5f0"
+ },
+ "json repos/dmtest/dev-stack/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "1e38761e0bbfa187da37a27696b43df90cdcc0e6",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "1cf0a297f60ba40a552759f66b42261559644138",
+    "size": 74,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/dev-stack/git/blobs/1cf0a297f60ba40a552759f66b42261559644138"
+   },
+   {
+    "mode": "100644",
+    "path": "docker-compose.yml",
+    "sha": "cbe54a7df70b645fa251fb91bd133a2681968f93",
+    "size": 215,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/dev-stack/git/blobs/cbe54a7df70b645fa251fb91bd133a2681968f93"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/dev-stack/git/trees/1e38761e0bbfa187da37a27696b43df90cdcc0e6"
+ },
+ "json repos/dmtest/devbox/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "d3bb8553c224f2d37dcca5c3e70651a10d20d1ba",
+  "total_count": 3,
+  "tree": [
+   {
+    "mode": "040000",
+    "path": ".devcontainer",
+    "sha": "8d6129a0b43054fa4954d23fe4e4dd19bd57c6f1",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devbox/git/trees/8d6129a0b43054fa4954d23fe4e4dd19bd57c6f1"
+   },
+   {
+    "mode": "100644",
+    "path": ".devcontainer/devcontainer.json",
+    "sha": "1082292f0b19d431c0170e61958d1e45b1b12174",
+    "size": 266,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devbox/git/blobs/1082292f0b19d431c0170e61958d1e45b1b12174"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "23246e5327e0873cca22800765ad7fe19a4a6a89",
+    "size": 51,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devbox/git/blobs/23246e5327e0873cca22800765ad7fe19a4a6a89"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/devbox/git/trees/d3bb8553c224f2d37dcca5c3e70651a10d20d1ba"
+ },
+ "json repos/dmtest/devcontainer-features/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "385a8b37b4ae23b802af5c2073fe9bfa588e3392",
+  "total_count": 4,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "b22aa2f3898f85b3d7a8f63ac2e9a28094646fa8",
+    "size": 58,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/git/blobs/b22aa2f3898f85b3d7a8f63ac2e9a28094646fa8"
+   },
+   {
+    "mode": "040000",
+    "path": "src",
+    "sha": "c736be7a99d7357fde98e0b9d14fbdd2d04829e4",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/git/trees/c736be7a99d7357fde98e0b9d14fbdd2d04829e4"
+   },
+   {
+    "mode": "040000",
+    "path": "src/protoc",
+    "sha": "f6b0a061be60d285abd36699bee49584c3921d77",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/git/trees/f6b0a061be60d285abd36699bee49584c3921d77"
+   },
+   {
+    "mode": "100644",
+    "path": "src/protoc/devcontainer-feature.json",
+    "sha": "e95c0b4a59e72dd8c6ce0f1e35e8f0ca35a577a5",
+    "size": 43,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/git/blobs/e95c0b4a59e72dd8c6ce0f1e35e8f0ca35a577a5"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/devcontainer-features/git/trees/385a8b37b4ae23b802af5c2073fe9bfa588e3392"
+ },
+ "json repos/dmtest/earth-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "e2b3dbfd0525411707aaed46992f2efbcb8db393",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "Earthfile",
+    "sha": "682da81412ef86a51efd30e4168b264a413771c3",
+    "size": 80,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/earth-app/git/blobs/682da81412ef86a51efd30e4168b264a413771c3"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "549e24071cfbc45bc62904072f2bedd5cf0511c1",
+    "size": 43,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/earth-app/git/blobs/549e24071cfbc45bc62904072f2bedd5cf0511c1"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/earth-app/git/trees/e2b3dbfd0525411707aaed46992f2efbcb8db393"
  },
  "json repos/dmtest/ex-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "23719a75c2538d8c8b2539aed6eeee644494d39e",
+  "sha": "08e204640a2772d100e2ead205b7aa3cd03b675c",
   "total_count": 2,
   "tree": [
    {
@@ -6244,11 +7615,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ex-app/git/trees/23719a75c2538d8c8b2539aed6eeee644494d39e"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ex-app/git/trees/08e204640a2772d100e2ead205b7aa3cd03b675c"
  },
  "json repos/dmtest/ex-auth/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "8edc641eae5258178ebc1c38f84b423282c8cda2",
+  "sha": "511f63a7cfffd73ba732c94c63da8f642b2b27b9",
   "total_count": 2,
   "tree": [
    {
@@ -6269,11 +7640,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ex-auth/git/trees/8edc641eae5258178ebc1c38f84b423282c8cda2"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ex-auth/git/trees/511f63a7cfffd73ba732c94c63da8f642b2b27b9"
  },
  "json repos/dmtest/feature-store-client/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "16e2463eac28d221137741de77ed68a1bd712918",
+  "sha": "383f8dffea47a2aa167437c18beba26cf66a0904",
   "total_count": 2,
   "tree": [
    {
@@ -6294,11 +7665,52 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/feature-store-client/git/trees/16e2463eac28d221137741de77ed68a1bd712918"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/feature-store-client/git/trees/383f8dffea47a2aa167437c18beba26cf66a0904"
+ },
+ "json repos/dmtest/gha-env/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "f1e814fb3cd221e21c0d19fc98a17d9ceacd4c61",
+  "total_count": 4,
+  "tree": [
+   {
+    "mode": "040000",
+    "path": ".gitea",
+    "sha": "8834428a91f04f5f8084bfe7c6eaade58f1b7822",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/git/trees/8834428a91f04f5f8084bfe7c6eaade58f1b7822"
+   },
+   {
+    "mode": "040000",
+    "path": ".gitea/workflows",
+    "sha": "c9a2c70f4143c9abac44d7b7a55d140147b447e8",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/git/trees/c9a2c70f4143c9abac44d7b7a55d140147b447e8"
+   },
+   {
+    "mode": "100644",
+    "path": ".gitea/workflows/test.yml",
+    "sha": "e855f60e99553d6a123ee8ab64f596b7e971b0fe",
+    "size": 327,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/git/blobs/e855f60e99553d6a123ee8ab64f596b7e971b0fe"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "0ec0df7036edced6872b907214d06b5449c8e6d4",
+    "size": 60,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/git/blobs/0ec0df7036edced6872b907214d06b5449c8e6d4"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/gha-env/git/trees/f1e814fb3cd221e21c0d19fc98a17d9ceacd4c61"
  },
  "json repos/dmtest/go-log-fork/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "bc2faf64b3858beed6722e8c26e9a7606690c2f5",
+  "sha": "4f4d5153b4bd9b42098ba79c52de2ebdf511faba",
   "total_count": 2,
   "tree": [
    {
@@ -6319,11 +7731,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/go-log-fork/git/trees/bc2faf64b3858beed6722e8c26e9a7606690c2f5"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/go-log-fork/git/trees/4f4d5153b4bd9b42098ba79c52de2ebdf511faba"
  },
  "json repos/dmtest/go-tools/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "7900a6e10237550f54b96d4c420104c0d01ab7b9",
+  "sha": "0220832449106d171577debac4c8a39fc357dddb",
   "total_count": 2,
   "tree": [
    {
@@ -6344,11 +7756,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/go-tools/git/trees/7900a6e10237550f54b96d4c420104c0d01ab7b9"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/go-tools/git/trees/0220832449106d171577debac4c8a39fc357dddb"
  },
  "json repos/dmtest/go-workspace/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "bf41ac7aac9ab37fad3af99d0f5ce9aa191d9e1d",
+  "sha": "5f742775622ba12ba81344a7b4436e272cb1ad5e",
   "total_count": 3,
   "tree": [
    {
@@ -6377,11 +7789,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/go-workspace/git/trees/bf41ac7aac9ab37fad3af99d0f5ce9aa191d9e1d"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/go-workspace/git/trees/5f742775622ba12ba81344a7b4436e272cb1ad5e"
  },
  "json repos/dmtest/gradle-conventions/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "a87b3c0712ef217baa887553e5b1aa6d2a3dad18",
+  "sha": "44ab03966539ffe3e1e93c2531767f694e073662",
   "total_count": 3,
   "tree": [
    {
@@ -6410,11 +7822,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/gradle-conventions/git/trees/a87b3c0712ef217baa887553e5b1aa6d2a3dad18"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/gradle-conventions/git/trees/44ab03966539ffe3e1e93c2531767f694e073662"
  },
  "json repos/dmtest/infra-live/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "2071f891a59688d0834c302101ae583078267935",
+  "sha": "c35f7c04d48e07173d378714813963a9a5cc8cbe",
   "total_count": 7,
   "tree": [
    {
@@ -6459,11 +7871,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/infra-live/git/trees/2071f891a59688d0834c302101ae583078267935"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/infra-live/git/trees/c35f7c04d48e07173d378714813963a9a5cc8cbe"
  },
  "json repos/dmtest/infra-live/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "2071f891a59688d0834c302101ae583078267935",
+  "sha": "c35f7c04d48e07173d378714813963a9a5cc8cbe",
   "total_count": 7,
   "tree": [
    {
@@ -6484,11 +7896,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/infra-live/git/trees/2071f891a59688d0834c302101ae583078267935"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/infra-live/git/trees/c35f7c04d48e07173d378714813963a9a5cc8cbe"
  },
  "json repos/dmtest/inventory-scala/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "b6edacee50dc0c9c290ecd33254386450b06fcfe",
+  "sha": "b93dce004a71d4048e4ec941a66c4650df34331e",
   "total_count": 4,
   "tree": [
    {
@@ -6525,11 +7937,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/inventory-scala/git/trees/b6edacee50dc0c9c290ecd33254386450b06fcfe"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/inventory-scala/git/trees/b93dce004a71d4048e4ec941a66c4650df34331e"
  },
  "json repos/dmtest/invoicing-dotnet/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "b44cdc013f2bd7764458e9e198bbe14ce3d9e2c0",
+  "sha": "ce07907c48a588c124c3a912f52f28d471bf6859",
   "total_count": 5,
   "tree": [
    {
@@ -6574,11 +7986,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/invoicing-dotnet/git/trees/b44cdc013f2bd7764458e9e198bbe14ce3d9e2c0"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/invoicing-dotnet/git/trees/ce07907c48a588c124c3a912f52f28d471bf6859"
  },
  "json repos/dmtest/java-bom/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "9a75cad1f0706760aa98623cfeb16d6a883cdf63",
+  "sha": "af11161414e6891130beb34690d59147159a334f",
   "total_count": 2,
   "tree": [
    {
@@ -6599,11 +8011,36 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/java-bom/git/trees/9a75cad1f0706760aa98623cfeb16d6a883cdf63"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/java-bom/git/trees/af11161414e6891130beb34690d59147159a334f"
+ },
+ "json repos/dmtest/jenkins-env/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "6f9d67668ceac28a4b8cb298eb798c7c8c251541",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "Jenkinsfile",
+    "sha": "a71c4674f7a48386d48424168f1c7b62e343a0c7",
+    "size": 217,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/jenkins-env/git/blobs/a71c4674f7a48386d48424168f1c7b62e343a0c7"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "07c468de07f2d816ecc86ea9759c66fba3c24e65",
+    "size": 56,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/jenkins-env/git/blobs/07c468de07f2d816ecc86ea9759c66fba3c24e65"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/jenkins-env/git/trees/6f9d67668ceac28a4b8cb298eb798c7c8c251541"
  },
  "json repos/dmtest/js-mono/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "0f5dab4aeae8125f81bb7636223aab4acfe4659c",
+  "sha": "172c54a5b2a3913c4bd731b8bee380a01c4774fa",
   "total_count": 10,
   "tree": [
    {
@@ -6648,11 +8085,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/js-mono/git/trees/0f5dab4aeae8125f81bb7636223aab4acfe4659c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/js-mono/git/trees/172c54a5b2a3913c4bd731b8bee380a01c4774fa"
  },
  "json repos/dmtest/js-mono/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "0f5dab4aeae8125f81bb7636223aab4acfe4659c",
+  "sha": "172c54a5b2a3913c4bd731b8bee380a01c4774fa",
   "total_count": 10,
   "tree": [
    {
@@ -6697,11 +8134,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/js-mono/git/trees/0f5dab4aeae8125f81bb7636223aab4acfe4659c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/js-mono/git/trees/172c54a5b2a3913c4bd731b8bee380a01c4774fa"
  },
  "json repos/dmtest/js-shared/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "9bd3e6e0ce2a93e03d0793f9e65e501bb87ae2c2",
+  "sha": "7a9a86bdf0e7f2f4d5105075079d39b3c07070b8",
   "total_count": 2,
   "tree": [
    {
@@ -6722,11 +8159,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/js-shared/git/trees/9bd3e6e0ce2a93e03d0793f9e65e501bb87ae2c2"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/js-shared/git/trees/7a9a86bdf0e7f2f4d5105075079d39b3c07070b8"
  },
  "json repos/dmtest/ledger-dotnet/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "6630fcefe8b595aa4bb00854fd0d40655076a17b",
+  "sha": "2343e15548a12efed2438b4c20d786a706ab171f",
   "total_count": 8,
   "tree": [
    {
@@ -6771,11 +8208,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ledger-dotnet/git/trees/6630fcefe8b595aa4bb00854fd0d40655076a17b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ledger-dotnet/git/trees/2343e15548a12efed2438b4c20d786a706ab171f"
  },
  "json repos/dmtest/ledger-dotnet/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "6630fcefe8b595aa4bb00854fd0d40655076a17b",
+  "sha": "2343e15548a12efed2438b4c20d786a706ab171f",
   "total_count": 8,
   "tree": [
    {
@@ -6804,11 +8241,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ledger-dotnet/git/trees/6630fcefe8b595aa4bb00854fd0d40655076a17b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ledger-dotnet/git/trees/2343e15548a12efed2438b4c20d786a706ab171f"
  },
  "json repos/dmtest/legacy-billing/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "7ed99115a618da1ffb7751d04f72cfe53fd68b7a",
+  "sha": "fc06d6e82917ba0768816674e332e253300d21a3",
   "total_count": 1,
   "tree": [
    {
@@ -6821,11 +8258,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/legacy-billing/git/trees/7ed99115a618da1ffb7751d04f72cfe53fd68b7a"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/legacy-billing/git/trees/fc06d6e82917ba0768816674e332e253300d21a3"
  },
  "json repos/dmtest/ml-pipeline/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "2d66fd808b8d03abd6382888a412202d95afbd35",
+  "sha": "770105563d28b3bd37883eb53a422748c32f5f89",
   "total_count": 2,
   "tree": [
    {
@@ -6846,11 +8283,44 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ml-pipeline/git/trees/2d66fd808b8d03abd6382888a412202d95afbd35"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ml-pipeline/git/trees/770105563d28b3bd37883eb53a422748c32f5f89"
+ },
+ "json repos/dmtest/nix-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "918ec7fdfd19923ae03d2a8c95381695b8297473",
+  "total_count": 3,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "36ddab427f6a3aadc41b25179c32a1f34bf50458",
+    "size": 49,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/nix-app/git/blobs/36ddab427f6a3aadc41b25179c32a1f34bf50458"
+   },
+   {
+    "mode": "100644",
+    "path": "flake.lock",
+    "sha": "046fb44b41e0f9a2ed661e4ca7a465775e8b69de",
+    "size": 506,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/nix-app/git/blobs/046fb44b41e0f9a2ed661e4ca7a465775e8b69de"
+   },
+   {
+    "mode": "100644",
+    "path": "flake.nix",
+    "sha": "f75985c26881ea05382ae861616bbe0e55f025be",
+    "size": 180,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/nix-app/git/blobs/f75985c26881ea05382ae861616bbe0e55f025be"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/nix-app/git/trees/918ec7fdfd19923ae03d2a8c95381695b8297473"
  },
  "json repos/dmtest/orders-service/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "cc83a5225d04fba5c127dce3a20793885dfe6296",
+  "sha": "b2cdaf54aecb375c7f9ae196a2be81b6207e99ac",
   "total_count": 9,
   "tree": [
    {
@@ -6895,11 +8365,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/orders-service/git/trees/cc83a5225d04fba5c127dce3a20793885dfe6296"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/orders-service/git/trees/b2cdaf54aecb375c7f9ae196a2be81b6207e99ac"
  },
  "json repos/dmtest/orders-service/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "cc83a5225d04fba5c127dce3a20793885dfe6296",
+  "sha": "b2cdaf54aecb375c7f9ae196a2be81b6207e99ac",
   "total_count": 9,
   "tree": [
    {
@@ -6936,11 +8406,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/orders-service/git/trees/cc83a5225d04fba5c127dce3a20793885dfe6296"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/orders-service/git/trees/b2cdaf54aecb375c7f9ae196a2be81b6207e99ac"
  },
  "json repos/dmtest/payments-api/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "2c73c12fa9a692adcb151d4c68b3cb19a0ed508c",
+  "sha": "b6cf7219fcef4daeee80841fbddefa60ba4c029e",
   "total_count": 7,
   "tree": [
    {
@@ -6985,11 +8455,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/payments-api/git/trees/2c73c12fa9a692adcb151d4c68b3cb19a0ed508c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/payments-api/git/trees/b6cf7219fcef4daeee80841fbddefa60ba4c029e"
  },
  "json repos/dmtest/payments-api/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "2c73c12fa9a692adcb151d4c68b3cb19a0ed508c",
+  "sha": "b6cf7219fcef4daeee80841fbddefa60ba4c029e",
   "total_count": 7,
   "tree": [
    {
@@ -7010,11 +8480,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/payments-api/git/trees/2c73c12fa9a692adcb151d4c68b3cb19a0ed508c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/payments-api/git/trees/b6cf7219fcef4daeee80841fbddefa60ba4c029e"
  },
  "json repos/dmtest/perl-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "fa4ae0db2afa420c436e2aec105d0f75d8ee2e3b",
+  "sha": "2016de4e95dc3f458788dc55fc6de27a0c34c585",
   "total_count": 2,
   "tree": [
    {
@@ -7035,11 +8505,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/perl-app/git/trees/fa4ae0db2afa420c436e2aec105d0f75d8ee2e3b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/perl-app/git/trees/2016de4e95dc3f458788dc55fc6de27a0c34c585"
  },
  "json repos/dmtest/perl-lib/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "795f980621128d927ce6309190eb3aaf7eb373c6",
+  "sha": "aeefadac6c0c86a55c8a4b35703a959b4d5e3c88",
   "total_count": 2,
   "tree": [
    {
@@ -7060,11 +8530,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/perl-lib/git/trees/795f980621128d927ce6309190eb3aaf7eb373c6"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/perl-lib/git/trees/aeefadac6c0c86a55c8a4b35703a959b4d5e3c88"
  },
  "json repos/dmtest/php-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "a2d6f1ef63141618aa04d975df07119776c460eb",
+  "sha": "cb0b5aeaaa4516dbf0834a68de5366ddb0836c71",
   "total_count": 2,
   "tree": [
    {
@@ -7085,11 +8555,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/php-app/git/trees/a2d6f1ef63141618aa04d975df07119776c460eb"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/php-app/git/trees/cb0b5aeaaa4516dbf0834a68de5366ddb0836c71"
  },
  "json repos/dmtest/php-billing/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "cb916e050f1a12136be7d75d5ce6e6b5e3bb6538",
+  "sha": "0c74a23d233b17a13cde019c257571616f415844",
   "total_count": 2,
   "tree": [
    {
@@ -7110,11 +8580,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/php-billing/git/trees/cb916e050f1a12136be7d75d5ce6e6b5e3bb6538"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/php-billing/git/trees/0c74a23d233b17a13cde019c257571616f415844"
  },
  "json repos/dmtest/platform-lib/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "dfa882442fe05e95534240da357e57df31c3ca08",
+  "sha": "a2db41761a9ab8a6af18fcf06f019eeb004649a9",
   "total_count": 2,
   "tree": [
    {
@@ -7135,11 +8605,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/platform-lib/git/trees/dfa882442fe05e95534240da357e57df31c3ca08"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/platform-lib/git/trees/a2db41761a9ab8a6af18fcf06f019eeb004649a9"
  },
  "json repos/dmtest/polyglot-tools/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "24f9eeaaef7cedf65b474b4ad6c483d6e98a409a",
+  "sha": "2bf8c3b466bac864bf97d0420efda48a0e97f43e",
   "total_count": 5,
   "tree": [
    {
@@ -7184,11 +8654,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/polyglot-tools/git/trees/24f9eeaaef7cedf65b474b4ad6c483d6e98a409a"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/polyglot-tools/git/trees/2bf8c3b466bac864bf97d0420efda48a0e97f43e"
  },
  "json repos/dmtest/proto/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "fa56199bce74a61c0de531aef8829f0abaa997b1",
+  "sha": "8a409f690ccaf0b11f7cf6dda2dff5b6d2153d00",
   "total_count": 1,
   "tree": [
    {
@@ -7201,11 +8671,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/proto/git/trees/fa56199bce74a61c0de531aef8829f0abaa997b1"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/proto/git/trees/8a409f690ccaf0b11f7cf6dda2dff5b6d2153d00"
  },
  "json repos/dmtest/py-legacy/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "2f0b29885cc1ec3ebf399d4bd40e76a13bf79b1b",
+  "sha": "e227c1b84d7c1169b067e7a8974fbdfe124b7bca",
   "total_count": 4,
   "tree": [
    {
@@ -7242,11 +8712,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/py-legacy/git/trees/2f0b29885cc1ec3ebf399d4bd40e76a13bf79b1b"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/py-legacy/git/trees/e227c1b84d7c1169b067e7a8974fbdfe124b7bca"
  },
  "json repos/dmtest/py-sdk/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "940e80946203972c9d6cae2c60e2a3f9710e9210",
+  "sha": "7ed2432731527aa9fd9378fcb223277898be37fa",
   "total_count": 2,
   "tree": [
    {
@@ -7267,11 +8737,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/py-sdk/git/trees/940e80946203972c9d6cae2c60e2a3f9710e9210"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/py-sdk/git/trees/7ed2432731527aa9fd9378fcb223277898be37fa"
  },
  "json repos/dmtest/py-uv-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "e768ac664cebc18b131542a75ee27420972f7370",
+  "sha": "f672214db72eab8d0d4a9b6fcb4a284dadadd14e",
   "total_count": 2,
   "tree": [
    {
@@ -7292,11 +8762,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/py-uv-app/git/trees/e768ac664cebc18b131542a75ee27420972f7370"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/py-uv-app/git/trees/f672214db72eab8d0d4a9b6fcb4a284dadadd14e"
  },
  "json repos/dmtest/r-report/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "e2784b6702cf1f0d84ad94d1a04fe28d5cc934c0",
+  "sha": "88d296ecba46b9ccb4181dfe147bb4eb68134f30",
   "total_count": 2,
   "tree": [
    {
@@ -7317,11 +8787,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/r-report/git/trees/e2784b6702cf1f0d84ad94d1a04fe28d5cc934c0"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/r-report/git/trees/88d296ecba46b9ccb4181dfe147bb4eb68134f30"
  },
  "json repos/dmtest/r-utils/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "ff16e53e36aaf421e795e5ce7986691c2b295e03",
+  "sha": "809bdb309da929c58328bf76ba24a10fcbac7cc3",
   "total_count": 2,
   "tree": [
    {
@@ -7342,11 +8812,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/r-utils/git/trees/ff16e53e36aaf421e795e5ce7986691c2b295e03"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/r-utils/git/trees/809bdb309da929c58328bf76ba24a10fcbac7cc3"
  },
  "json repos/dmtest/rb-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "d16bc730f867b2dc032dcf2071d3fd6591865ee8",
+  "sha": "77a021bc84f44bd63db2f35c33eff941822f6506",
   "total_count": 2,
   "tree": [
    {
@@ -7367,11 +8837,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rb-app/git/trees/d16bc730f867b2dc032dcf2071d3fd6591865ee8"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rb-app/git/trees/77a021bc84f44bd63db2f35c33eff941822f6506"
  },
  "json repos/dmtest/rb-auth/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "e67742344a57f48bc22c2025ceee956066a7bd7f",
+  "sha": "77df55145fe89ab7b5251ead5396f5894e20ff19",
   "total_count": 2,
   "tree": [
    {
@@ -7392,11 +8862,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rb-auth/git/trees/e67742344a57f48bc22c2025ceee956066a7bd7f"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rb-auth/git/trees/77df55145fe89ab7b5251ead5396f5894e20ff19"
  },
  "json repos/dmtest/rust-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "4432574ee2b4931893f7453fa3d3fc27852a339d",
+  "sha": "ef691eae4a390b1d9a510f7e44a15cbc4248fb0a",
   "total_count": 2,
   "tree": [
    {
@@ -7417,11 +8887,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-app/git/trees/4432574ee2b4931893f7453fa3d3fc27852a339d"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-app/git/trees/ef691eae4a390b1d9a510f7e44a15cbc4248fb0a"
  },
  "json repos/dmtest/rust-core/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "d1f8e848b59b34984361b53fd3042f370e0971ce",
+  "sha": "803a8eb9c770e91572b424b2efb77c6d1c9d5c00",
   "total_count": 9,
   "tree": [
    {
@@ -7466,11 +8936,11 @@
    }
   ],
   "truncated": true,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-core/git/trees/d1f8e848b59b34984361b53fd3042f370e0971ce"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-core/git/trees/803a8eb9c770e91572b424b2efb77c6d1c9d5c00"
  },
  "json repos/dmtest/rust-core/git/trees/main?recursive=true&per_page=1000&page=2": {
   "page": 2,
-  "sha": "d1f8e848b59b34984361b53fd3042f370e0971ce",
+  "sha": "803a8eb9c770e91572b424b2efb77c6d1c9d5c00",
   "total_count": 9,
   "tree": [
    {
@@ -7507,11 +8977,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-core/git/trees/d1f8e848b59b34984361b53fd3042f370e0971ce"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-core/git/trees/803a8eb9c770e91572b424b2efb77c6d1c9d5c00"
  },
  "json repos/dmtest/rust-shared/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "a5af70e84c2bc96a5eff2b8f3d88af6c36085918",
+  "sha": "42a0b9f4c48654855cb763da4ef1a4abf7a03ab0",
   "total_count": 2,
   "tree": [
    {
@@ -7532,11 +9002,77 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-shared/git/trees/a5af70e84c2bc96a5eff2b8f3d88af6c36085918"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/rust-shared/git/trees/42a0b9f4c48654855cb763da4ef1a4abf7a03ab0"
+ },
+ "json repos/dmtest/scripts-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "89fcb1e6972f70e063cea39e453f7694e0ee9825",
+  "total_count": 6,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": ".python-version",
+    "sha": "e4fba2183587225f216eeada4c78dfab6b2e65f5",
+    "size": 5,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/blobs/e4fba2183587225f216eeada4c78dfab6b2e65f5"
+   },
+   {
+    "mode": "100644",
+    "path": ".tool-versions",
+    "sha": "088f306eeda4ed2852ddbdafa23e029e12056dac",
+    "size": 29,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/blobs/088f306eeda4ed2852ddbdafa23e029e12056dac"
+   },
+   {
+    "mode": "100644",
+    "path": "Makefile",
+    "sha": "5d4ef4cf655470da90c3e68e74a57aa4dcbfb974",
+    "size": 144,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/blobs/5d4ef4cf655470da90c3e68e74a57aa4dcbfb974"
+   },
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "b33ce4e3360a811113c5abcd80bec07486881d97",
+    "size": 76,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/blobs/b33ce4e3360a811113c5abcd80bec07486881d97"
+   },
+   {
+    "mode": "040000",
+    "path": "scripts",
+    "sha": "bb0fb7457c904733ed8611245cd0adecce0056dd",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/trees/bb0fb7457c904733ed8611245cd0adecce0056dd"
+   }
+  ],
+  "truncated": true,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/trees/89fcb1e6972f70e063cea39e453f7694e0ee9825"
+ },
+ "json repos/dmtest/scripts-app/git/trees/main?recursive=true&per_page=1000&page=2": {
+  "page": 2,
+  "sha": "89fcb1e6972f70e063cea39e453f7694e0ee9825",
+  "total_count": 6,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "scripts/setup.sh",
+    "sha": "1a95539c5fff5f2e8f495e2cb2d9c6ce716c11d3",
+    "size": 235,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/blobs/1a95539c5fff5f2e8f495e2cb2d9c6ce716c11d3"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/scripts-app/git/trees/89fcb1e6972f70e063cea39e453f7694e0ee9825"
  },
  "json repos/dmtest/service-chart/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "313cf21a1dfbc157190b20f544d315dafbad1270",
+  "sha": "fe2a3ecf40c7fd8ece191aee74b6c9328515543e",
   "total_count": 2,
   "tree": [
    {
@@ -7557,11 +9093,36 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/service-chart/git/trees/313cf21a1dfbc157190b20f544d315dafbad1270"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/service-chart/git/trees/fe2a3ecf40c7fd8ece191aee74b6c9328515543e"
+ },
+ "json repos/dmtest/shared-compose/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "7f24288ece0c76c3c6d4f2d43f7e397e31356f03",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "5a4bfae6f763ae5bf1f8f004a585fbf00d2731bb",
+    "size": 63,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/shared-compose/git/blobs/5a4bfae6f763ae5bf1f8f004a585fbf00d2731bb"
+   },
+   {
+    "mode": "100644",
+    "path": "compose.yml",
+    "sha": "f1f52093338ee903ec7bb7c4305f7b5376c21bdc",
+    "size": 45,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/shared-compose/git/blobs/f1f52093338ee903ec7bb7c4305f7b5376c21bdc"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/shared-compose/git/trees/7f24288ece0c76c3c6d4f2d43f7e397e31356f03"
  },
  "json repos/dmtest/shared-dotnet/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "4d1a451bcc29ac09819b2656950d69bca1874014",
+  "sha": "70b7705fad099fbf09ed5275d68dd9deb937697e",
   "total_count": 4,
   "tree": [
    {
@@ -7598,11 +9159,36 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/shared-dotnet/git/trees/4d1a451bcc29ac09819b2656950d69bca1874014"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/shared-dotnet/git/trees/70b7705fad099fbf09ed5275d68dd9deb937697e"
+ },
+ "json repos/dmtest/skaffold-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "0b97e523f9502b5679e264f3afa7a2384bd43330",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "f2ee3cd6e893f245e4bf1926842ba0e0c7d65caa",
+    "size": 51,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/skaffold-app/git/blobs/f2ee3cd6e893f245e4bf1926842ba0e0c7d65caa"
+   },
+   {
+    "mode": "100644",
+    "path": "skaffold.yaml",
+    "sha": "ac938cd6f306a7dc337f2af29653ac576fb31e5a",
+    "size": 217,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/skaffold-app/git/blobs/ac938cd6f306a7dc337f2af29653ac576fb31e5a"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/skaffold-app/git/trees/0b97e523f9502b5679e264f3afa7a2384bd43330"
  },
  "json repos/dmtest/swift-app/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "5f2f052a4064d39f2c92bc7e06da792e99f745a2",
+  "sha": "f6751db34d797dbf79db9ffbe77323013ff0eb57",
   "total_count": 4,
   "tree": [
    {
@@ -7639,11 +9225,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/swift-app/git/trees/5f2f052a4064d39f2c92bc7e06da792e99f745a2"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/swift-app/git/trees/f6751db34d797dbf79db9ffbe77323013ff0eb57"
  },
  "json repos/dmtest/swift-kit/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "1862d07342fc22c463f0944c1883a7a3047ac2ea",
+  "sha": "41d384f11d2961185a7226fcbf364297eb630ac5",
   "total_count": 3,
   "tree": [
    {
@@ -7672,11 +9258,85 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/swift-kit/git/trees/1862d07342fc22c463f0944c1883a7a3047ac2ea"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/swift-kit/git/trees/41d384f11d2961185a7226fcbf364297eb630ac5"
+ },
+ "json repos/dmtest/tc-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "f459c0c9df83d1298304d4c45a5203060d5d9839",
+  "total_count": 7,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "85dc2cf50a2c93507175108afa319125d2f1fce5",
+    "size": 64,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/blobs/85dc2cf50a2c93507175108afa319125d2f1fce5"
+   },
+   {
+    "mode": "100644",
+    "path": "pom.xml",
+    "sha": "0f6668d98deb7855923b2e41c48b8d963c8d026a",
+    "size": 122,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/blobs/0f6668d98deb7855923b2e41c48b8d963c8d026a"
+   },
+   {
+    "mode": "040000",
+    "path": "src",
+    "sha": "d8e184cee62c888c60db3c57a7464b0b79ada464",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/d8e184cee62c888c60db3c57a7464b0b79ada464"
+   },
+   {
+    "mode": "040000",
+    "path": "src/test",
+    "sha": "639066ca730c08bd2ba7faab72a86c38dd54b06d",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/639066ca730c08bd2ba7faab72a86c38dd54b06d"
+   },
+   {
+    "mode": "040000",
+    "path": "src/test/java",
+    "sha": "7ff578416ce588614b31b119484437e3d0189329",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/7ff578416ce588614b31b119484437e3d0189329"
+   }
+  ],
+  "truncated": true,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/f459c0c9df83d1298304d4c45a5203060d5d9839"
+ },
+ "json repos/dmtest/tc-app/git/trees/main?recursive=true&per_page=1000&page=2": {
+  "page": 2,
+  "sha": "f459c0c9df83d1298304d4c45a5203060d5d9839",
+  "total_count": 7,
+  "tree": [
+   {
+    "mode": "040000",
+    "path": "src/test/java/app",
+    "sha": "84e8ee0b71d9bdbefa7e64e29d8f0584782eec94",
+    "size": 0,
+    "type": "tree",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/84e8ee0b71d9bdbefa7e64e29d8f0584782eec94"
+   },
+   {
+    "mode": "100644",
+    "path": "src/test/java/app/OrderServiceIT.java",
+    "sha": "7f70b749ee0522684075736858ccc432658c2912",
+    "size": 375,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/blobs/7f70b749ee0522684075736858ccc432658c2912"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/tc-app/git/trees/f459c0c9df83d1298304d4c45a5203060d5d9839"
  },
  "json repos/dmtest/terraform-google-network/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "ae0e59f0e0712ee06e9325a4073ceb4f2466355d",
+  "sha": "7568a95c7c1a23ff20b71f14e3eba835ae3dae57",
   "total_count": 2,
   "tree": [
    {
@@ -7697,11 +9357,36 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/terraform-google-network/git/trees/ae0e59f0e0712ee06e9325a4073ceb4f2466355d"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/terraform-google-network/git/trees/7568a95c7c1a23ff20b71f14e3eba835ae3dae57"
+ },
+ "json repos/dmtest/tilt-app/git/trees/main?recursive=true&per_page=1000&page=1": {
+  "page": 1,
+  "sha": "ad10bc951d77cbe99c3a80e9cd0c7fd1899d30bd",
+  "total_count": 2,
+  "tree": [
+   {
+    "mode": "100644",
+    "path": "README.md",
+    "sha": "655b5f7d19b8de5b1f104cc518b649ac96b10039",
+    "size": 43,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tilt-app/git/blobs/655b5f7d19b8de5b1f104cc518b649ac96b10039"
+   },
+   {
+    "mode": "100644",
+    "path": "Tiltfile",
+    "sha": "0d3c3f165c410622eefa8f0bc18af1e0e3a1da63",
+    "size": 184,
+    "type": "blob",
+    "url": "http://localhost:3300/api/v1/repos/dmtest/tilt-app/git/blobs/0d3c3f165c410622eefa8f0bc18af1e0e3a1da63"
+   }
+  ],
+  "truncated": false,
+  "url": "http://localhost:3300/api/v1/repos/dmtest/tilt-app/git/trees/ad10bc951d77cbe99c3a80e9cd0c7fd1899d30bd"
  },
  "json repos/dmtest/ui-kit/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "4ad19606c06cdce073d821db7c9a6731ee497e7c",
+  "sha": "4b92e01d4c6453d0fda65a9557abf23aa1c84538",
   "total_count": 2,
   "tree": [
    {
@@ -7722,11 +9407,11 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/ui-kit/git/trees/4ad19606c06cdce073d821db7c9a6731ee497e7c"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/ui-kit/git/trees/4b92e01d4c6453d0fda65a9557abf23aa1c84538"
  },
  "json repos/dmtest/vcpkg-registry/git/trees/main?recursive=true&per_page=1000&page=1": {
   "page": 1,
-  "sha": "b4cadc2bd5bcb303eb6c4184ebea92057527082a",
+  "sha": "7aef17f8341c59133481ffff25dbbb6c28dcb788",
   "total_count": 3,
   "tree": [
    {
@@ -7755,7 +9440,7 @@
    }
   ],
   "truncated": false,
-  "url": "http://localhost:3300/api/v1/repos/dmtest/vcpkg-registry/git/trees/b4cadc2bd5bcb303eb6c4184ebea92057527082a"
+  "url": "http://localhost:3300/api/v1/repos/dmtest/vcpkg-registry/git/trees/7aef17f8341c59133481ffff25dbbb6c28dcb788"
  },
  "raw repos/dmtest/base-image/raw/Dockerfile?ref=main": "FROM debian:bookworm-slim\nRUN apt-get update\n",
  "raw repos/dmtest/base-image/raw/README.md?ref=main": "# base-image\n\nThe container base image every service builds on: Debian slim plus CA certificates.\n",
@@ -7781,6 +9466,8 @@
  "raw repos/dmtest/checkout-web/raw/package.json?ref=main": "{\n  \"name\": \"checkout-web\",\n  \"private\": true,\n  \"dependencies\": {\n    \"@dmtest/ui-kit\": \"^2.0.0\",\n    \"@dmtest/analytics\": \"^1.0.0\",\n    \"@dmtest-labs/analytics\": \"^1.0.0\",\n    \"dmtest-analytics\": \"^1.0.0\",\n    \"react\": \"^18.3.1\"\n  }\n}\n",
  "raw repos/dmtest/ci-actions/raw/README.md?ref=main": "# ci-actions\n\nComposite CI actions shared by every repository's workflows.\n",
  "raw repos/dmtest/ci-actions/raw/go-test/action.yml?ref=main": "name: go-test\nruns:\n  using: composite\n  steps:\n    - uses: actions/setup-go@v5\n",
+ "raw repos/dmtest/ci-env/raw/.gitlab-ci.yml?ref=main": "test:\n  image: localhost:3300/dmtest/base-image:1\n  services:\n    - postgres:16\n    - name: localhost:3300/dmtest/tilt-app:dev\n  needs:\n    - project: dmtest/platform-lib\n      job: build\n  script:\n    - git clone http://gitlab-ci-token:${CI_JOB_TOKEN}@localhost:3300/dmtest/proto.git\n",
+ "raw repos/dmtest/ci-env/raw/README.md?ref=main": "# ci-env\n\nIntegration jobs that start the org's images as CI services.\n",
  "raw repos/dmtest/clj-tools/raw/README.md?ref=main": "# clj-tools\n\nClojure command-line tools for the data team.\n",
  "raw repos/dmtest/clj-tools/raw/deps.edn?ref=main": "{:deps {org.clojure/clojure {:mvn/version \"1.11.1\"}\n        dmtest/inventory-tools {:git/url \"http://localhost:3300/dmtest/inventory-scala.git\" :git/sha \"4f1c2a9\"}}}\n",
  "raw repos/dmtest/cpp-app/raw/CMakeLists.txt?ref=main": "cmake_minimum_required(VERSION 3.24)\nproject(CppApp CXX)\ninclude(FetchContent)\nFetchContent_Declare(\n  cppnet\n  GIT_REPOSITORY http://localhost:3300/dmtest/cpp-net.git\n  GIT_TAG v1.0\n)\nFetchContent_Declare(googletest URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip)\nExternalProject_Add(corebin URL http://localhost:3300/dmtest/cpp-core/archive/v2.0.tar.gz)\nCPMAddPackage(\"gh:fmtlib/fmt@10.2.1\")\nfind_package(CppCore 2.0 REQUIRED)\nfind_package(Threads REQUIRED)\n",
@@ -7807,12 +9494,22 @@
  "raw repos/dmtest/design-tokens/raw/.gitmodules?ref=main": "[submodule \"fonts\"]\n\tpath = fonts\n\turl = ../../brand/fonts.git\n",
  "raw repos/dmtest/design-tokens/raw/README.md?ref=main": "# design-tokens\n\nColour, spacing and typography tokens for ui-kit, with the brand fonts as a submodule.\n",
  "raw repos/dmtest/design-tokens/raw/package.json?ref=main": "{\n  \"name\": \"@dmtest/design-tokens\",\n  \"version\": \"3.1.0\",\n  \"devDependencies\": {\n    \"@dmtest/ui-kit\": \"^2.0.0\"\n  }\n}\n",
+ "raw repos/dmtest/dev-stack/raw/README.md?ref=main": "# dev-stack\n\nThe local development stack for the Go services, in Compose.\n",
+ "raw repos/dmtest/dev-stack/raw/docker-compose.yml?ref=main": "services:\n  api:\n    build:\n      context: ../platform-lib\n  worker:\n    image: localhost:3300/dmtest/base-image:1\n  db:\n    image: postgres:16\n  cache:\n    image: redis:7\ninclude:\n  - ../shared-compose/compose.yml\n",
+ "raw repos/dmtest/devbox/raw/.devcontainer/devcontainer.json?ref=main": "{\n  // the dev image\n  \"image\": \"localhost:3300/dmtest/base-image:1\",\n  \"features\": {\n    \"ghcr.io/devcontainers/features/node:1\": {},\n    \"localhost:3300/dmtest/devcontainer-features/protoc:1\": {}\n  },\n  \"dockerComposeFile\": \"../../dev-stack/docker-compose.yml\",\n}\n",
+ "raw repos/dmtest/devbox/raw/README.md?ref=main": "# devbox\n\nThe devcontainer the Go developers open.\n",
+ "raw repos/dmtest/devcontainer-features/raw/README.md?ref=main": "# devcontainer-features\n\nThe org's devcontainer features.\n",
+ "raw repos/dmtest/devcontainer-features/raw/src/protoc/devcontainer-feature.json?ref=main": "{\n  \"id\": \"protoc\",\n  \"version\": \"1.0.0\"\n}\n",
+ "raw repos/dmtest/earth-app/raw/Earthfile?ref=main": "VERSION 0.8\nFROM alpine:3.20\nbuild:\n  BUILD localhost:3300/dmtest/cpp-net+build\n",
+ "raw repos/dmtest/earth-app/raw/README.md?ref=main": "# earth-app\n\nA service built with Earthly.\n",
  "raw repos/dmtest/ex-app/raw/README.md?ref=main": "# ex-app\n\nAn Elixir Phoenix service.\n",
  "raw repos/dmtest/ex-app/raw/mix.exs?ref=main": "defmodule App.MixProject do\n  def project, do: [app: :ex_app]\n  defp deps do\n    [{:jason, \"~> 1.4\"}, {:dmtest_auth, \"~> 1.0\", organization: \"dmtest\"}]\n  end\nend\n",
  "raw repos/dmtest/ex-auth/raw/README.md?ref=main": "# ex-auth\n\nElixir authentication library.\n",
  "raw repos/dmtest/ex-auth/raw/mix.exs?ref=main": "defmodule Auth.MixProject do\n  def project, do: [app: :dmtest_auth, version: \"1.0.0\"]\nend\n",
  "raw repos/dmtest/feature-store-client/raw/README.md?ref=main": "# feature-store-client\n\nPython client for the feature store.\n",
  "raw repos/dmtest/feature-store-client/raw/pyproject.toml?ref=main": "[project]\nname = \"feature_store_client\"\nversion = \"0.4.1\"\n",
+ "raw repos/dmtest/gha-env/raw/.gitea/workflows/test.yml?ref=main": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    container:\n      image: localhost:3300/dmtest/base-image:1\n    services:\n      redis:\n        image: redis:7\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4\n        with:\n          repository: dmtest/platform-lib\n          path: platform-lib\n",
+ "raw repos/dmtest/gha-env/raw/README.md?ref=main": "# gha-env\n\nActions jobs that check out a second repository.\n",
  "raw repos/dmtest/go-log-fork/raw/README.md?ref=main": "# go-log-fork\n\nThe org's fork of a logging library, with structured fields.\n",
  "raw repos/dmtest/go-log-fork/raw/go.mod?ref=main": "module localhost:3300/dmtest/go-log-fork\n\ngo 1.22\n",
  "raw repos/dmtest/go-tools/raw/README.md?ref=main": "# go-tools\n\nGo developer tools checked out next to the services.\n",
@@ -7834,6 +9531,8 @@
  "raw repos/dmtest/invoicing-dotnet/raw/src/Client/Client.csproj?ref=main": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <PackageId>Dmtest.Invoicing.Client</PackageId>\n  </PropertyGroup>\n</Project>\n",
  "raw repos/dmtest/java-bom/raw/README.md?ref=main": "# java-bom\n\nThe platform bill of materials: one version for every shared Java library.\n",
  "raw repos/dmtest/java-bom/raw/pom.xml?ref=main": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.dmtest.platform</groupId>\n  <artifactId>platform-bom</artifactId>\n  <version>1.4.0</version>\n  <packaging>pom</packaging>\n  <dependencyManagement>\n    <dependencies>\n      <dependency>\n        <groupId>com.dmtest</groupId>\n        <artifactId>billing-api</artifactId>\n        <version>2.1.0</version>\n      </dependency>\n    </dependencies>\n  </dependencyManagement>\n</project>\n",
+ "raw repos/dmtest/jenkins-env/raw/Jenkinsfile?ref=main": "pipeline {\n  agent { docker { image 'localhost:3300/dmtest/base-image:1' } }\n  stages {\n    stage('fetch') {\n      steps {\n        git url: 'http://localhost:3300/dmtest/proto.git', branch: 'main'\n      }\n    }\n  }\n}\n",
+ "raw repos/dmtest/jenkins-env/raw/README.md?ref=main": "# jenkins-env\n\nThe Jenkins pipeline of the legacy jobs.\n",
  "raw repos/dmtest/js-mono/raw/.npmrc?ref=main": "@dmtest:registry=https://npm.dmtest.example/\n",
  "raw repos/dmtest/js-mono/raw/README.md?ref=main": "# js-mono\n\nThe web front ends as one npm workspace.\n",
  "raw repos/dmtest/js-mono/raw/package-lock.json?ref=main": "{\n  \"name\": \"js-mono\",\n  \"lockfileVersion\": 3,\n  \"packages\": {\n    \"\": {},\n    \"node_modules/@dmtest/design-tokens\": { \"version\": \"3.1.0\" },\n    \"node_modules/@dmtest/ui-kit\": { \"version\": \"2.0.0\" },\n    \"node_modules/@dmtest/not-in-the-map\": { \"version\": \"0.1.0\" },\n    \"node_modules/@types/node\": { \"version\": \"20.0.0\" },\n    \"node_modules/lodash\": { \"version\": \"4.17.21\" }\n  }\n}\n",
@@ -7850,6 +9549,9 @@
  "raw repos/dmtest/legacy-billing/raw/README.md?ref=main": "# legacy-billing\n\nThe old billing monolith, replaced by payments-api. Kept read-only.\n",
  "raw repos/dmtest/ml-pipeline/raw/README.md?ref=main": "# ml-pipeline\n\nNightly training pipeline for the fraud model.\n",
  "raw repos/dmtest/ml-pipeline/raw/pyproject.toml?ref=main": "[project]\nname = \"ml-pipeline\"\ndependencies = [\n  \"feature-store-client>=0.4\",\n  \"dmtest-metrics>=1.0\",\n  \"dmtestlib\",\n  \"numpy\",\n]\n",
+ "raw repos/dmtest/nix-app/raw/README.md?ref=main": "# nix-app\n\nA service with a Nix flake dev shell.\n",
+ "raw repos/dmtest/nix-app/raw/flake.lock?ref=main": "{\n  \"nodes\": {\n    \"root\": {\n      \"inputs\": {\n        \"nixpkgs\": \"nixpkgs\",\n        \"tools\": \"tools\"\n      }\n    },\n    \"nixpkgs\": {\n      \"locked\": {\n        \"type\": \"github\",\n        \"owner\": \"NixOS\",\n        \"repo\": \"nixpkgs\"\n      }\n    },\n    \"tools\": {\n      \"locked\": {\n        \"type\": \"git\",\n        \"url\": \"http://localhost:3300/dmtest/go-tools\"\n      }\n    },\n    \"shared\": {\n      \"locked\": {\n        \"type\": \"git\",\n        \"url\": \"http://localhost:3300/dmtest/rust-shared\"\n      }\n    }\n  }\n}\n",
+ "raw repos/dmtest/nix-app/raw/flake.nix?ref=main": "{\n  inputs = {\n    nixpkgs.url = \"github:NixOS/nixpkgs/nixos-24.05\";\n    tools.url = \"git+http://localhost:3300/dmtest/go-tools\";\n  };\n  outputs = { self, nixpkgs, tools }: { };\n}\n",
  "raw repos/dmtest/orders-service/raw/README.md?ref=main": "# orders-service\n\nOrder intake service on Gradle with a version catalog and a shared client module.\n",
  "raw repos/dmtest/orders-service/raw/app/build.gradle.kts?ref=main": "plugins {\n  alias(libs.plugins.org.conventions)\n}\n\ndependencies {\n  implementation(libs.billing.impl)\n  implementation(platform(\"com.dmtest.platform:platform-bom:1.4.0\"))\n  implementation(project(\":client\"))\n  implementation(libs.guava)\n}\n",
  "raw repos/dmtest/orders-service/raw/build.gradle.kts?ref=main": "subprojects {\n  group = \"com.dmtest.orders\"\n}\n\ntasks.register(\"releaseNotes\") {\n  group = \"publishing\"\n}\n",
@@ -7902,10 +9604,19 @@
  "raw repos/dmtest/rust-core/raw/crates/types/Cargo.toml?ref=main": "[package]\nname = \"dmtest-types\"\nversion = \"0.3.0\"\n\n[dependencies]\nserde = { workspace = true }\n",
  "raw repos/dmtest/rust-shared/raw/Cargo.toml?ref=main": "[package]\nname = \"rust-shared\"\nversion = \"0.1.0\"\n",
  "raw repos/dmtest/rust-shared/raw/README.md?ref=main": "# rust-shared\n\nRust helpers checked out next to the services that use them.\n",
+ "raw repos/dmtest/scripts-app/raw/.python-version?ref=main": "3.12\n",
+ "raw repos/dmtest/scripts-app/raw/.tool-versions?ref=main": "golang 1.22.5\nnodejs 20.11.0\n",
+ "raw repos/dmtest/scripts-app/raw/Makefile?ref=main": "bootstrap:\n\tgit clone http://localhost:3300/dmtest/platform-lib.git ../platform-lib\n\tgit clone https://github.com/google/googletest third/gtest\n",
+ "raw repos/dmtest/scripts-app/raw/README.md?ref=main": "# scripts-app\n\nA service whose Makefile and scripts set up the local build.\n",
+ "raw repos/dmtest/scripts-app/raw/scripts/setup.sh?ref=main": "#!/bin/sh\nset -e\ngo install localhost:3300/dmtest/go-tools/cmd/lint@latest\npip install git+http://localhost:3300/dmtest/py-sdk.git\ncurl -sSL http://localhost:3300/dmtest/ci-actions/raw/branch/main/go-test/action.yml -o /tmp/action.yml\n",
  "raw repos/dmtest/service-chart/raw/Chart.yaml?ref=main": "apiVersion: v2\nname: service-chart\nversion: 1.2.0\n",
  "raw repos/dmtest/service-chart/raw/README.md?ref=main": "# service-chart\n\nThe Helm library chart every service deploys with.\n",
+ "raw repos/dmtest/shared-compose/raw/README.md?ref=main": "# shared-compose\n\nCompose services every local stack includes.\n",
+ "raw repos/dmtest/shared-compose/raw/compose.yml?ref=main": "services:\n  mail:\n    image: mailhog/mailhog\n",
  "raw repos/dmtest/shared-dotnet/raw/README.md?ref=main": "# shared-dotnet\n\nShared .NET primitives used by the ledger and invoicing services.\n",
  "raw repos/dmtest/shared-dotnet/raw/src/Shared/Shared.csproj?ref=main": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <AssemblyName>Dmtest.Shared</AssemblyName>\n  </PropertyGroup>\n</Project>\n",
+ "raw repos/dmtest/skaffold-app/raw/README.md?ref=main": "# skaffold-app\n\nA service developed with Skaffold.\n",
+ "raw repos/dmtest/skaffold-app/raw/skaffold.yaml?ref=main": "apiVersion: skaffold/v4beta6\nkind: Config\nrequires:\n  - git:\n      repo: http://localhost:3300/dmtest/dev-stack.git\n      path: skaffold.yaml\n  - path: ../tilt-app\nbuild:\n  artifacts:\n    - image: dmtest/skaffold-app\n",
  "raw repos/dmtest/swift-app/raw/Cartfile?ref=main": "github \"Alamofire/Alamofire\" ~> 5.8\ngit \"http://localhost:3300/dmtest/swift-kit.git\" \"main\"\n",
  "raw repos/dmtest/swift-app/raw/Package.swift?ref=main": "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n  name: \"SwiftApp\",\n  dependencies: [\n    .package(url: \"http://localhost:3300/dmtest/swift-kit.git\", from: \"1.0.0\"),\n    .package(url: \"https://github.com/apple/swift-log.git\", from: \"1.5.0\"),\n  ]\n)\n",
  "raw repos/dmtest/swift-app/raw/Podfile?ref=main": "target 'SwiftApp' do\n  pod 'DmtestKit', '~> 1.0'\n  pod 'Alamofire', '~> 5.8'\nend\n",
@@ -7913,8 +9624,13 @@
  "raw repos/dmtest/swift-kit/raw/Package.swift?ref=main": "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n  name: \"SwiftKit\"\n)\n",
  "raw repos/dmtest/swift-kit/raw/README.md?ref=main": "# swift-kit\n\nThe Swift UI kit for the iOS apps, as a Swift package and a pod.\n",
  "raw repos/dmtest/swift-kit/raw/SwiftKit.podspec?ref=main": "Pod::Spec.new do |s|\n  s.name = 'DmtestKit'\n  s.version = '1.0.0'\nend\n",
+ "raw repos/dmtest/tc-app/raw/README.md?ref=main": "# tc-app\n\nA Java service with Testcontainers integration tests.\n",
+ "raw repos/dmtest/tc-app/raw/pom.xml?ref=main": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><groupId>com.dmtest</groupId><artifactId>tc-app</artifactId></project>\n",
+ "raw repos/dmtest/tc-app/raw/src/test/java/app/OrderServiceIT.java?ref=main": "import org.testcontainers.containers.GenericContainer;\nimport org.testcontainers.containers.PostgreSQLContainer;\nimport org.testcontainers.utility.DockerImageName;\n\nclass OrderServiceIT {\n  GenericContainer<?> api = new GenericContainer<>(DockerImageName.parse(\"localhost:3300/dmtest/tilt-app:dev\"));\n  PostgreSQLContainer<?> db = new PostgreSQLContainer<>(\"postgres:16\");\n}\n",
  "raw repos/dmtest/terraform-google-network/raw/README.md?ref=main": "# terraform-google-network\n\nTerraform module for a VPC network with private service access.\n",
  "raw repos/dmtest/terraform-google-network/raw/main.tf?ref=main": "resource \"google_compute_network\" \"this\" {\n  name = var.name\n}\n",
+ "raw repos/dmtest/tilt-app/raw/README.md?ref=main": "# tilt-app\n\nA service developed with Tilt.\n",
+ "raw repos/dmtest/tilt-app/raw/Tiltfile?ref=main": "docker_build('localhost:3300/dmtest/tilt-app', '.')\nk8s_yaml('../infra-live/envs/prod/main.tf')\nlocal_resource('proto', 'git clone http://localhost:3300/dmtest/proto.git build/proto')\n",
  "raw repos/dmtest/ui-kit/raw/README.md?ref=main": "# ui-kit\n\nReact component library with the design tokens for every web front end.\n",
  "raw repos/dmtest/ui-kit/raw/package.json?ref=main": "{\n  \"name\": \"@dmtest/ui-kit\",\n  \"version\": \"2.0.0\",\n  \"dependencies\": {\n    \"@dmtest/design-tokens\": \"^3.0.0\"\n  }\n}\n",
  "raw repos/dmtest/vcpkg-registry/raw/README.md?ref=main": "# vcpkg-registry\n\nThe org's vcpkg registry: port files for the internal C++ libraries.\n"

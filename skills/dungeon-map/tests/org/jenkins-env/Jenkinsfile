@@ -1,0 +1,10 @@
+pipeline {
+  agent { docker { image '{HOST}/{ORG}/base-image:1' } }
+  stages {
+    stage('fetch') {
+      steps {
+        git url: 'http://{HOST}/{ORG}/proto.git', branch: 'main'
+      }
+    }
+  }
+}

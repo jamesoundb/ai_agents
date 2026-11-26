@@ -1,0 +1,10 @@
+apiVersion: skaffold/v4beta6
+kind: Config
+requires:
+  - git:
+      repo: http://{HOST}/{ORG}/dev-stack.git
+      path: skaffold.yaml
+  - path: ../tilt-app
+build:
+  artifacts:
+    - image: {ORG}/skaffold-app
