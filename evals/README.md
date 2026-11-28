@@ -243,7 +243,9 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
 `--from` marks the re-runs of the five snapshot cases (2026-11-28) with the one-call `--from cluster-snapshot` queries.
-helm-oversized's 23 turns came from a heredoc write that failed in the eval sandbox, not from the agent.
+helm-oversized's 23 turns came from a heredoc write that failed in the eval sandbox, a live check run
+with no cluster and files read twice; with helm AGENT.md tightened (2026-11-28): 1.00 in 20 and 17 turns
+($0.40, $0.34), and helm-stuck-releases still 1.00 (17 turns, $0.36).
 
 The skill cases are not calibrated yet; `code-graph-callers` used all 10 of its 10.
 
