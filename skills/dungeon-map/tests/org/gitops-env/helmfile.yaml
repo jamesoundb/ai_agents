@@ -1,0 +1,10 @@
+repositories:
+  - name: dmtest
+    url: http://{HOST}/api/packages/{ORG}/helm
+  - name: bitnami
+    url: https://charts.bitnami.com/bitnami
+releases:
+  - name: service
+    chart: dmtest/service-chart
+  - name: redis
+    chart: bitnami/redis

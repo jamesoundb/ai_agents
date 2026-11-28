@@ -1,0 +1,13 @@
+resources:
+  - http://{HOST}/{ORG}/k8s-bases.git//worker?ref=main
+  - https://github.com/kubernetes-sigs/kustomize//examples/helloWorld?ref=v5.4.3
+images:
+  - name: worker
+    newName: {HOST}/{ORG}/svc-worker
+    newTag: 0.9.1
+  - name: nginx
+    newName: docker.io/library/nginx
+helmCharts:
+  - name: ingress-nginx
+    repo: https://kubernetes.github.io/ingress-nginx
+    version: 4.11.0

@@ -443,5 +443,36 @@
   "topics": [
    "java"
   ]
+ },
+ "gitops-env": {
+  "description": "GitOps definitions of the dev and staging environments",
+  "topics": [
+   "gitops",
+   "kubernetes"
+  ]
+ },
+ "svc-web": {
+  "description": "Web front-end service (container image)",
+  "topics": [
+   "go"
+  ]
+ },
+ "svc-api": {
+  "description": "API service (container image)",
+  "topics": [
+   "go"
+  ]
+ },
+ "svc-worker": {
+  "description": "Background worker service (container image)",
+  "topics": [
+   "go"
+  ]
+ },
+ "k8s-bases": {
+  "description": "Kustomize bases shared by the environments",
+  "topics": [
+   "kubernetes"
+  ]
  }
 }

@@ -26,7 +26,9 @@ Gradle (version catalogs, convention plugins, plugin ids, composite builds), sbt
 Swift (SwiftPM, CocoaPods, Carthage), Bazel, Haskell / Zig / Elixir / Erlang git dependencies, local
 development environments (Compose, devcontainers, Skaffold, Tilt, Earthly, Nix flakes, repositories
 that Makefiles and scripts clone, Testcontainers images), CI job images, services and checkouts,
-toolchain pins, Helm chart dependencies, Terraform module sources (git URLs and registry names), GitLab CI `include:` /
+toolchain pins, deployment and test environments (Kubernetes manifest images, Helm charts and values,
+helmfile, Kustomize remote bases and images, Argo CD and Flux sources, Terraform container images and
+helm_release, jsonnet-bundler), Terraform module sources (git URLs and registry names), GitLab CI `include:` /
 `trigger:` / components, GitHub and Gitea workflow and action `uses:`, Dockerfile `FROM` images
 built in the org.
 

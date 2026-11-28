@@ -121,6 +121,27 @@ class Compass(unittest.TestCase):
         rc, out = self.c("deps", "checkout-web", "--kinds", "ci,nope")
         self.assertEqual(rc, 2)
 
+    def test_deps_of_a_gitops_environment(self):
+        """Every repository the environment pulls: three images, a chart, a Kustomize base, an Argo
+        CD Application; image edges say they match by image path; the missing image fails the verdict."""
+        rc, out = self.c("deps", "gitops-env", "--kinds", "deploy")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("verdict: incomplete", out)
+        self.assertIn("closure of dmtest/gitops-env (kinds: deploy): 6 repositories", out)
+        for line in ("dmtest/gitops-env -> dmtest/svc-web (Kubernetes manifest image: apps/web/deployment.yaml:15, image path match)",
+                     "dmtest/gitops-env -> dmtest/svc-api (Terraform container image: terraform/main.tf:6, image path match)",
+                     "dmtest/gitops-env -> dmtest/svc-worker (Kustomize remote base / image / chart: apps/worker/kustomization.yaml:6, image path match)",
+                     "dmtest/gitops-env -> dmtest/service-chart (helmfile release: helmfile.yaml:8)",
+                     "dmtest/gitops-env -> dmtest/k8s-bases (jsonnet-bundler dependency: jsonnetfile.json:7)",
+                     "dmtest/gitops-env -> dmtest/infra-live (Argo CD source: argocd/apps.yaml:7)"):
+            self.assertIn(line, out)
+        self.assertIn("dmtest/gitops-env -> dmtest/svc-missing (flux, flux/sources.yaml:37; image path dmtest/)", out)
+        rc, out = self.c("show", "gitops-env")
+        for via in ("Kustomize remote base / image / chart: apps/worker/kustomization.yaml:2",
+                    "Flux source / release: flux/sources.yaml:6", "Argo CD source: argocd/apps.yaml:17",
+                    "Helm values image: apps/api/values.yaml:3", "Terraform helm_release: terraform/main.tf:26"):
+            self.assertIn(via, out)
+
     def test_deps_verdict_names_a_group_not_in_the_map_with_its_build_command(self):
         rc, out = self.c("deps", "checkout-web")
         self.assertIn("verdict: incomplete (2 gaps)", out)
@@ -201,7 +222,10 @@ class Compass(unittest.TestCase):
                    "action", "bazel", "registry",
                    # local dev and CI job environments belong to no language: followed from any repository
                    "compose", "devcontainer", "skaffold", "tilt", "earthly", "nix", "nix-lock", "script",
-                   "testcontainers", "ci-image", "ci-needs", "ci-checkout", "ci-script"}
+                   "testcontainers", "ci-image", "ci-needs", "ci-checkout", "ci-script",
+                   # and so are deployment and test environment definitions
+                   "k8s", "helm-values", "helmfile", "kustomize", "argocd", "flux", "terraform-image",
+                   "terraform-helm", "jsonnet", "chart-name", "manifest-git"}
         self.assertEqual(set(dm.VIA_KIND) - set(dm.VIA_FAMILY), neutral)
 
     def test_every_edge_kind_has_compass_text(self):
@@ -211,8 +235,9 @@ class Compass(unittest.TestCase):
     def test_find_by_topic_and_language(self):
         rc, out = self.c("find", "--topic", "helm")
         self.assertEqual([l.split(" ")[0] for l in out.splitlines()], ["dmtest/infra-live", "dmtest/service-chart"])
-        rc, out = self.c("find", "--language", "HCL")
-        self.assertEqual(len(out.splitlines()), 2, out)
+        rc, out = self.c("find", "--language", "HCL")  # gitops-env too: Gitea counts its terraform/main.tf
+        self.assertEqual([l.split(" ")[0] for l in out.splitlines()],
+                         ["dmtest/gitops-env", "dmtest/infra-live", "dmtest/terraform-google-network"], out)
 
     def test_cache_flag_before_the_command_like_dungeon_map(self):
         rc, out = run("--cache", self.cache, "show", "ui-kit")

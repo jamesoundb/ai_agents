@@ -47,11 +47,17 @@ Call it by its full path, one command per call, nothing piped or chained after i
        repositories a job checks out;
      - `dev`: Compose stacks, devcontainers, Skaffold, Tilt, Earthly, Nix, repositories that
        scripts clone, Testcontainers images;
-     - `deploy`: Helm charts.
+     - `deploy`: what a deployment or test environment pulls: Kubernetes manifest images, Helm
+       charts and values, helmfile, Kustomize remote bases, Argo CD and Flux sources, Terraform
+       container images and helm_release, jsonnet-bundler.
      A local build is `--kinds build`. A local stack that runs ("I can't run A locally") is
-     `--kinds build,dev`, and a CI-like run adds `ci`. Leave the flag off for everything.
+     `--kinds build,dev`, and a CI-like run adds `ci`. To verify a test environment defined in a
+     GitOps or config repository, run `deps <that repository> --kinds deploy`; add `build` to also
+     get what those images and charts are built from. Leave the flag off for everything.
+   - `, image path match` after an edge's evidence means an image reference matched a repository by
+     its path only, whatever the registry. Say so when you report it.
    - `, heuristic` after an edge's evidence means it was found by regex in a script or in test
-     code. Name it as likely, and confirm it in the cited file:line before relying on it.
+     code, or matched a Helm chart by name with no known chart repository. Name it as likely, and confirm it in the cited file:line before relying on it.
    - `show` prints the toolchain a repository pins (`.tool-versions`, `.nvmrc`, ...), so the
      developer knows which versions the build expects.
    - Every repository comes with the chain of evidence that pulls it in. A cycle is listed once

@@ -75,6 +75,18 @@ PLANTED = {
     ("ci-env", "base-image", "ci-image"), ("ci-env", "tilt-app", "ci-image"), ("ci-env", "platform-lib", "ci-needs"),
     ("ci-env", "proto", "ci-script"), ("gha-env", "base-image", "ci-image"), ("gha-env", "platform-lib", "ci-checkout"),
     ("jenkins-env", "base-image", "ci-image"), ("jenkins-env", "proto", "ci-checkout"), ("tc-app", "tilt-app", "testcontainers"),
+    # deployment and test environments: gitops-env's images built by svc-web / svc-api / svc-worker,
+    # service-chart, a Kustomize remote base in k8s-bases (whose own manifest runs svc-worker), and an
+    # Argo CD Application of infra-live; decoys: busybox / nginx / redis images, the kustomize
+    # helloWorld base, ingress-nginx / cert-manager / redis charts, podinfo, grafana's jsonnet-libs
+    ("gitops-env", "svc-web", "k8s"), ("gitops-env", "svc-api", "helm-values"), ("gitops-env", "svc-worker", "kustomize"),
+    ("gitops-env", "k8s-bases", "kustomize"), ("gitops-env", "infra-live", "argocd"), ("gitops-env", "service-chart", "argocd"),
+    ("gitops-env", "k8s-bases", "flux"), ("gitops-env", "service-chart", "flux"), ("gitops-env", "service-chart", "helmfile"),
+    ("gitops-env", "svc-api", "terraform-image"), ("gitops-env", "service-chart", "terraform-helm"),
+    ("gitops-env", "k8s-bases", "jsonnet"), ("k8s-bases", "svc-worker", "k8s"),
+    # heuristic: an Argo CD repository Secret's url, a HelmRelease whose HelmRepository is elsewhere;
+    # decoy: podinfo from stefanprodan.github.io, of which k8s-bases carries a test copy
+    ("gitops-env", "infra-live", "manifest-git"), ("gitops-env", "service-chart", "chart-name"),
 }
 
 # The org's own references that no repository provides (src, ident): each must be reported by `gaps`.
@@ -88,6 +100,7 @@ UNRESOLVED = {
     ("infra-live", "dmtest/dns/google"),
     ("ledger-dotnet", "dmtest.audit"),  # NuGet prefix Dmtest. is the org's
     ("php-app", "dmtest/newsletter"),  # Composer vendor dmtest is the org's
+    ("gitops-env", "dmtest/svc-missing"),  # a HelmRelease's values image under the org's image path
 }
 
 
@@ -126,7 +139,7 @@ class GiteaFixture(Tmp):
     def test_every_planted_edge_and_no_decoy(self):
         rc, out = self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("71 repos (71 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("76 repos (76 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), PLANTED)
 
@@ -151,10 +164,10 @@ class GiteaFixture(Tmp):
                         r["updated_at"] = "2030-01-01T00:00:00Z"
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("71 repos (1 scanned, 70 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("76 repos (1 scanned, 75 unchanged, 0 failed, 1 incomplete)", out)
         self.assertEqual(edges(dm.load_map(self.cache)), PLANTED)  # reused rows keep their edges
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
-        self.assertIn("(0 scanned, 71 unchanged", out)
+        self.assertIn("(0 scanned, 76 unchanged", out)
 
     def test_no_credentials_in_the_map(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -169,7 +182,7 @@ class GiteaFixture(Tmp):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         rc, out = run("--cache", self.cache, "maps")
         self.assertEqual(rc, 0)
-        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+71 repos\s+85 edges out.*gaps: 1 incomplete, 5 unresolved")
+        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+76 repos\s+100 edges out.*gaps: 1 incomplete, 6 unresolved")
 
 
 def gh_repo(name, **kw):
@@ -345,7 +358,7 @@ class Completeness(Tmp):
     def test_internal_references_with_no_repository_and_no_decoy(self):
         rc, out = self.build()
         self.assertEqual(rc, 0, out)
-        self.assertIn("gaps: 1 repositories read incompletely, 5 internal references with no repository", out)
+        self.assertIn("gaps: 1 repositories read incompletely, 6 internal references with no repository", out)
         m = dm.load_map(self.cache)
         self.assertEqual({(u["src"].rsplit("/", 1)[1], u["ident"]) for u in m.unresolved}, UNRESOLVED)
         self.assertEqual(edges(m), PLANTED)  # the new references and decoys add no edge
@@ -412,7 +425,7 @@ class Completeness(Tmp):
     def test_scanner_version_change_rescans_every_repository(self):
         self.build()
         rc, out = self.build()
-        self.assertIn("(0 scanned, 71 unchanged", out)
+        self.assertIn("(0 scanned, 76 unchanged", out)
         old = dm.SCANNER
         try:
             dm.SCANNER = old + 1
@@ -420,7 +433,7 @@ class Completeness(Tmp):
         finally:
             dm.SCANNER = old
         self.assertIn(f"scanner {old} -> {old + 1}: rescanning every repository", out)
-        self.assertIn("(71 scanned, 0 unchanged", out)
+        self.assertIn("(76 scanned, 0 unchanged", out)
 
     def test_a_map_from_before_scanner_versions_is_rescanned(self):
         self.build()
@@ -432,7 +445,7 @@ class Completeness(Tmp):
         self.assertEqual(dm.load_map(self.cache).repos["localhost:3300/dmtest/big-monorepo"]["gaps"], [])
         rc, out = self.build()
         self.assertIn(f"scanner 1 -> {dm.SCANNER}", out)
-        self.assertIn("(71 scanned, 0 unchanged", out)
+        self.assertIn("(76 scanned, 0 unchanged", out)
 
     def test_reused_repositories_keep_their_gaps(self):
         self.build()
@@ -441,7 +454,7 @@ class Completeness(Tmp):
 
     def test_internal_prefixes_are_stored_and_kept(self):
         rc, out = self.build("--internal", "npm:dmtest-")
-        self.assertIn("6 internal references", out)  # dmtest-analytics is now the org's
+        self.assertIn("7 internal references", out)  # dmtest-analytics is now the org's
         self.build()
         self.assertIn(("checkout-web", "dmtest-analytics"),
                       {(u["src"].rsplit("/", 1)[1], u["ident"]) for u in dm.load_map(self.cache).unresolved})
@@ -544,6 +557,214 @@ class FilePlan(unittest.TestCase):
         picked, found, large = dm.plan_files([("package.json", dm.MAX_FILE_BYTES + 1), ("go.mod", 10),
                                               ("big.bin", dm.MAX_FILE_BYTES * 4)])
         self.assertEqual(([p for p, _ in picked], found, large), (["go.mod"], 1, ["package.json"]))
+
+
+class Deploy(unittest.TestCase):
+    """dm-deploy-environments: each reader with a planted reference and public decoys."""
+
+    def test_kubernetes_manifests(self):
+        y = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  annotations:\n"
+             "    tool/image: ghcr.io/acme/annotated:1\nspec:\n  template:\n    spec:\n      initContainers:\n"
+             "        - name: init\n          image: busybox:1.36\n      containers:\n        - name: web\n"
+             "          image: ghcr.io/acme/web:1.4.0\n        - name: side\n          image: \"{{ .Values.side }}\"\n"
+             "      ephemeralContainers:\n        - name: dbg\n          image: registry.acme.example/acme/debug@sha256:abc\n"
+             "---\napiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: nightly\nspec:\n  jobTemplate:\n    spec:\n"
+             "      template:\n        spec:\n          containers:\n            - name: job\n              image: acme/nightly\n"
+             "---\napiVersion: acme.example/v1\nkind: Worker\nmetadata:\n  name: w\nspec:\n  podTemplate:\n    spec:\n"
+             "      containers:\n        - image: ghcr.io/acme/worker:2\n")
+        r, _ = reqs({"deploy/web.yaml": y})
+        self.assertEqual(r[("k8s", "image", "acme/web")], ("deploy/web.yaml", 15, "ghcr.io/acme/web:1.4.0"))
+        self.assertEqual(r[("k8s", "image", "acme/debug")][2], "registry.acme.example/acme/debug@sha256:abc")  # host kept
+        self.assertEqual(r[("k8s", "image", "acme/nightly")][1], 33)
+        self.assertEqual(r[("k8s", "image", "acme/worker")][1], 43)
+        self.assertIn(("k8s", "image", "library/busybox"), r)
+        self.assertEqual(len(r), 5)  # the annotation and the template variable stay out
+
+    def test_helm_values(self):
+        v = ("global:\n  imageRegistry: registry.acme.example\nimage:\n  repository: acme/api\n  tag: 1.2.0\n"
+             "migrations:\n  image: ghcr.io/acme/migrate:3\nredis:\n  image:\n    registry: docker.io\n"
+             "    repository: bitnami/redis\nmetrics:\n  exporterImage:\n    repository: \"{{ .Values.x }}\"\n"
+             "imagePullPolicy: Always\n")
+        r, _ = reqs({"charts/api/values-prod.yaml": v})
+        self.assertEqual(r[("helm-values", "image", "acme/api")], ("charts/api/values-prod.yaml", 4,
+                                                                    "registry.acme.example/acme/api"))
+        self.assertIn(("helm-values", "image", "acme/migrate"), r)
+        self.assertEqual(r[("helm-values", "image", "bitnami/redis")][2], "docker.io/bitnami/redis")
+        self.assertEqual(len(r), 3)
+
+    def test_kustomization(self):
+        k = ("resources:\n  - deployment.yaml\n  - ../base\n  - https://github.com/acme/k8s-bases.git//worker?ref=v1\n"
+             "  - github.com/acme/platform/base?ref=main\n  - https://example.com/install.yaml\n"
+             "  - https://raw.githubusercontent.com/acme/crds/main/all.yaml\ncomponents:\n  - git@github.com:acme/components.git\n"
+             "images:\n  - name: worker\n    newName: ghcr.io/acme/worker\n    newTag: \"2\"\n  - name: nginx\n"
+             "helmCharts:\n  - name: ingress-nginx\n    repo: https://kubernetes.github.io/ingress-nginx\n"
+             "  - name: web\n    repo: oci://ghcr.io/acme/charts\n")
+        r, _ = reqs({"envs/dev/kustomization.yaml": k})
+        for key in (("kustomize", "git", "github.com/acme/k8s-bases"), ("kustomize", "git", "github.com/acme/platform/base"),
+                    ("kustomize", "git", "github.com/acme/crds"), ("kustomize", "git", "github.com/acme/components"),
+                    ("kustomize", "image", "acme/worker"), ("kustomize", "image", "library/nginx"),
+                    ("kustomize", "helm", "web"), ("kustomize", "image", "acme/charts/web")):
+            self.assertIn(key, r)
+        self.assertEqual(r[("kustomize", "git", "github.com/acme/k8s-bases")][1], 4)
+        # local paths, the plain file URL and ingress-nginx (kubernetes.github.io: another owner's) stay out
+        self.assertEqual(len(r), 8)
+
+    def test_helmfile(self):
+        h = ("repositories:\n  - name: acme\n    url: https://charts.acme.example\n  - name: acmeoci\n"
+             "    url: ghcr.io/acme/charts\n    oci: true\n  - name: bitnami\n    url: https://charts.bitnami.com/bitnami\n"
+             "bases:\n  - git::https://github.com/acme/helmfiles.git@envs/base.yaml?ref=v1\nreleases:\n  - name: api\n"
+             "    chart: acme/api-chart\n  - name: web\n    chart: acmeoci/web\n  - name: redis\n    chart: bitnami/redis\n"
+             "  - name: local\n    chart: ./charts/local\n  - name: sib\n    chart: ../../acme-charts/charts/sib\n")
+        r, _ = reqs({"helmfile.yaml": h})
+        for key in (("helmfile", "helm", "api-chart"), ("helmfile", "helm", "web"), ("helmfile", "image", "acme/charts/web"),
+                    ("helmfile", "git", "github.com/acme/helmfiles"), ("helmfile", "git", "github.com/acme/acme-charts")):
+            self.assertIn(key, r)
+        self.assertEqual(len(r), 5)  # bitnami/redis: a public chart host
+
+    def test_helmfile_release_from_an_undeclared_repository_is_a_heuristic_name(self):
+        r, _ = reqs({"helmfile.d/10-apps.yaml": "releases:\n  - name: api\n    chart: platform/api-chart\n"})
+        self.assertEqual(r, {("chart-name", "helm", "api-chart"): ("helmfile.d/10-apps.yaml", 3, "api-chart from platform")})
+
+    def test_argocd(self):
+        a = ("apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: dev\nspec:\n  source:\n"
+             "    repoURL: https://github.com/acme/app-config.git\n    path: envs/dev\n---\n"
+             "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  sources:\n"
+             "    - repoURL: ghcr.io/acme/charts\n      chart: web\n      targetRevision: 1.0.0\n"
+             "    - repoURL: https://charts.jetstack.io\n      chart: cert-manager\n---\n"
+             "apiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nmetadata:\n  name: all\nspec:\n  generators:\n"
+             "    - git:\n        repoURL: git@github.com:acme/clusters.git\n  template:\n    spec:\n      source:\n"
+             "        repoURL: '{{url}}'\n---\napiVersion: argoproj.io/v1alpha1\nkind: AppProject\nmetadata:\n  name: p\n"
+             "spec:\n  sourceRepos:\n    - https://github.com/acme/infra\n    - '*'\n    - https://github.com/acme/*\n")
+        r, _ = reqs({"argocd/apps.yaml": a})
+        self.assertEqual(r[("argocd", "git", "github.com/acme/app-config")],
+                         ("argocd/apps.yaml", 7, "https://github.com/acme/app-config.git path envs/dev"))
+        for key in (("argocd", "helm", "web"), ("argocd", "image", "acme/charts/web"),
+                    ("argocd", "git", "github.com/acme/clusters"), ("argocd", "git", "github.com/acme/infra")):
+            self.assertIn(key, r)
+        self.assertEqual(len(r), 5)  # cert-manager (charts.jetstack.io), the template variable and the wildcards stay out
+
+    def test_flux(self):
+        f = ("apiVersion: source.toolkit.fluxcd.io/v1\nkind: GitRepository\nmetadata:\n  name: bases\nspec:\n"
+             "  url: ssh://git@github.com/acme/k8s-bases\n---\napiVersion: source.toolkit.fluxcd.io/v1beta2\n"
+             "kind: OCIRepository\nmetadata:\n  name: podinfo\nspec:\n  url: oci://ghcr.io/stefanprodan/manifests/podinfo\n---\n"
+             "apiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata:\n  name: acme\nspec:\n"
+             "  type: oci\n  url: ghcr.io/acme/charts\n---\napiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\n"
+             "metadata:\n  name: web\nspec:\n  chart:\n    spec:\n      chart: web\n      sourceRef:\n        kind: HelmRepository\n"
+             "        name: acme\n  values:\n    image:\n      repository: ghcr.io/acme/web\n---\n"
+             "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: local\nspec:\n  chart:\n    spec:\n"
+             "      chart: ./charts/local\n      sourceRef:\n        kind: GitRepository\n        name: bases\n")
+        r, _ = reqs({"clusters/dev/flux.yaml": f})
+        for key in (("flux", "git", "github.com/acme/k8s-bases"), ("flux", "image", "stefanprodan/manifests/podinfo"),
+                    ("flux", "helm", "web"), ("flux", "image", "acme/charts/web"), ("flux", "image", "acme/web")):
+            self.assertIn(key, r)
+        self.assertEqual(len(r), 5)
+
+    def test_terraform_images_and_helm_release(self):
+        tf = ('module "net" {\n  source = "acme/network/google"\n}\n\nresource "google_cloud_run_v2_service" "api" {\n'
+              '  template {\n    containers {\n      image = "europe-docker.pkg.dev/acme-prod/images/api:1"\n    }\n  }\n}\n\n'
+              'resource "aws_ecs_task_definition" "worker" {\n  container_definitions = jsonencode([{\n'
+              '    image = "public.ecr.aws/nginx/nginx:1.25"\n  }])\n}\n\nresource "kubernetes_deployment_v1" "x" {\n'
+              '  spec {\n    image = "${var.image}"\n  }\n}\n\nresource "helm_release" "web" {\n  name = "web"\n'
+              '  repository = "oci://ghcr.io/acme/charts"\n  chart = "web"\n}\n\nresource "google_storage_bucket" "b" {\n'
+              '  image = "not/an-image"\n}\n')
+        r, _ = reqs({"main.tf": tf})
+        self.assertEqual(r[("terraform-image", "image", "acme-prod/images/api")][1], 8)
+        self.assertIn(("terraform-image", "image", "nginx/nginx"), r)
+        self.assertEqual(r[("terraform-helm", "helm", "web")][1], 28)
+        self.assertIn(("terraform-helm", "image", "acme/charts/web"), r)
+        self.assertIn(("terraform", "tfreg", "acme/network/google"), r)
+        self.assertEqual(len(r), 5)
+
+    def test_charts_from_another_owners_repository_never_match_by_name(self):
+        """flagger carries a test copy of stefanprodan's podinfo chart; argo-cd one of dandydeveloper's redis-ha."""
+        ctx = {"path": "fluxcd/flux2", "host": "github.com"}
+        for repo in ("https://stefanprodan.github.io/podinfo", "oci://ghcr.io/stefanprodan/charts", "ghcr.io/stefanprodan/charts",
+                     "https://charts.bitnami.com/bitnami"):
+            self.assertTrue(dm.foreign_chart_repo(repo, ctx), repo)
+        for repo in ("https://fluxcd.github.io/charts", "oci://ghcr.io/fluxcd/charts", "https://charts.acme.example",
+                     "http://github.com/api/packages/fluxcd/helm", ""):
+            self.assertFalse(dm.foreign_chart_repo(repo, ctx), repo)
+        chart = "apiVersion: v2\nname: argo-cd\ndependencies:\n  - name: redis-ha\n    repository: https://dandydeveloper.github.io/charts/\n"
+        r, _ = reqs({"charts/argo-cd/Chart.yaml": chart}, path="argoproj/argo-helm")
+        self.assertEqual(r, {})
+
+    def test_flux_helmrepository_in_another_file(self):
+        repo = ("apiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata:\n  name: podinfo\n  namespace: flux-system\n"
+                "spec:\n  url: https://stefanprodan.github.io/podinfo\n---\napiVersion: source.toolkit.fluxcd.io/v1\n"
+                "kind: HelmRepository\nmetadata:\n  name: acme\nspec:\n  url: https://charts.acme.example\n")
+        rel = ("apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: {0}\nspec:\n  chart:\n    spec:\n"
+               "      chart: {0}\n      sourceRef:\n        kind: HelmRepository\n        name: {1}\n")
+        r, _ = reqs({"infrastructure/sources/repos.yaml": repo, "apps/base/podinfo/release.yaml": rel.format("podinfo", "podinfo"),
+                     "apps/base/api/release.yaml": rel.format("api", "acme"), "apps/base/web/release.yaml": rel.format("web", "elsewhere")})
+        self.assertEqual(r[("flux", "helm", "api")], ("apps/base/api/release.yaml", 8, "api from https://charts.acme.example"))
+        # a HelmRepository in no file of the repository: the chart's name alone, as a heuristic lead
+        self.assertEqual(r[("chart-name", "helm", "web")][2], "web (HelmRepository elsewhere not in this repository)")
+        self.assertIn("chart-name", dm.HEURISTIC_VIAS)
+        self.assertNotIn(("flux", "helm", "podinfo"), r)
+
+    def test_docs_yaml_is_not_a_deployment(self):
+        files = [("manifests/kustomization.yaml", 10), ("docs/operator-manual/application.yaml", 10), ("doc/k8s/app.yaml", 10)]
+        self.assertEqual([p for p, _ in dm.plan_files(files)[0]], ["manifests/kustomization.yaml"])
+
+    def test_zero_indented_lists_belong_to_their_key(self):
+        """argoproj-deployments' argocd/kustomization.yaml: `resources:` with `- url` in column 0."""
+        k = ("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n"
+             "- https://raw.githubusercontent.com/argoproj/argo-cd/master/manifests/ha/install.yaml\n- local.yaml\n"
+             "patches:\n- path: https://raw.githubusercontent.com/argoproj/argo-cd/master/notifications_catalog/install.yaml\n"
+             "images:\n- name: quay.io/argoproj/argocd\n  newName: ghcr.io/argoproj/argo-cd/argocd\n")
+        r, _ = reqs({"argocd/kustomization.yaml": k}, path="argoproj/argoproj-deployments")
+        self.assertEqual(r[("kustomize", "git", "github.com/argoproj/argo-cd")][:2], ("argocd/kustomization.yaml", 4))
+        self.assertEqual(r[("kustomize", "image", "argoproj/argo-cd/argocd")][:2], ("argocd/kustomization.yaml", 10))
+        rows = dm.yaml_walk("a:\n- x\n- y: 1\n  z: 2\nb: 3\n")
+        self.assertEqual([kp for _, kp, _ in rows], [("a",), ("a", "-2"), ("a", "-3", "y"), ("a", "-3", "z"), ("b",)])
+
+    def test_argo_workflows_and_rollouts_run_images(self):
+        w = ("apiVersion: argoproj.io/v1alpha1\nkind: WorkflowTemplate\nmetadata:\n  name: t\nspec:\n  templates:\n"
+             "    - name: main\n      container:\n        image: argoproj/argosay:v2\n")
+        r, _ = reqs({"workflows/t.yaml": w}, path="argoproj/argoproj-deployments")
+        self.assertEqual(r, {("k8s", "image", "argoproj/argosay"): ("workflows/t.yaml", 9, "argoproj/argosay:v2")})
+
+    def test_git_urls_in_manifest_values_are_heuristic(self):
+        y = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: flux\n  annotations:\n"
+             "    docs: https://github.com/fluxcd/flux\nspec:\n  template:\n    spec:\n      containers:\n"
+             "        - name: flux\n          image: fluxcd/flux:1.15.0\n          args:\n"
+             "            - --git-url=git@github.com:fluxcd/flux-get-started\n            - --git-branch=master\n"
+             "            - --registry-exclude-image=*\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: repo\n"
+             "stringData:\n  url: https://github.com/acme/private-config.git\n  homepage: https://example.com/x\n")
+        r, _ = reqs({"base/flux/deployment.yaml": y}, path="fluxcd/multi-tenancy")
+        self.assertEqual(r[("manifest-git", "git", "github.com/fluxcd/flux-get-started")][:2], ("base/flux/deployment.yaml", 14))
+        self.assertIn(("manifest-git", "git", "github.com/acme/private-config"), r)
+        self.assertIn("manifest-git", dm.HEURISTIC_VIAS)
+        self.assertEqual(len(r), 3)  # the image, the two git URLs; the annotation and example.com stay out
+
+    def test_jsonnetfile(self):
+        j = ('{\n  "version": 1,\n  "dependencies": [\n    {\n      "source": {\n        "git": {\n'
+             '          "remote": "https://github.com/acme/jsonnet-libs.git",\n          "subdir": "lib"\n'
+             '        }\n      },\n      "version": "main"\n    },\n    {"source": {"local": {"directory": "vendor"}}}\n  ]\n}\n')
+        r, _ = reqs({"environments/jsonnetfile.json": j})
+        self.assertEqual(r, {("jsonnet", "git", "github.com/acme/jsonnet-libs"):
+                             ("environments/jsonnetfile.json", 7, "https://github.com/acme/jsonnet-libs.git lib")})
+
+    def test_which_yaml_is_read(self):
+        files = [(p, 10) for p in (
+            "deploy/web.yaml", "k8s/base/svc.yml", "src/app/config.yaml", "docs/mkdocs.yml", "web-deployment.yaml",
+            "charts/web/values.yaml", "charts/web/templates/deployment.yaml", "charts/web/crds/crd.yaml",
+            "charts/web/Chart.yaml", ".github/dependabot.yml", "values.yaml", ".pre-commit-config.yaml", "mkdocs.yml")]
+        picked = {p for p, _ in dm.plan_files(files)[0]}
+        self.assertEqual(picked, {"deploy/web.yaml", "k8s/base/svc.yml", "web-deployment.yaml", "charts/web/values.yaml",
+                                  "charts/web/Chart.yaml", "values.yaml"})
+        # a GitOps repository (a kustomization, an argocd / flux directory): all of its YAML
+        gitops = files + [("apps/kustomization.yaml", 10), ("guestbook/ui.yaml", 10)]
+        picked = {p for p, _ in dm.plan_files(gitops)[0]}
+        self.assertTrue({"src/app/config.yaml", "guestbook/ui.yaml", "apps/kustomization.yaml"} <= picked)
+        self.assertFalse({"charts/web/templates/deployment.yaml", ".pre-commit-config.yaml", "mkdocs.yml",
+                          "charts/web/crds/crd.yaml"} & picked)
+        self.assertIs(dm.extractor_for("helmfile.d/10-apps.yaml"), dm.x_deploy_yaml)
+
+    def test_image_edges_say_they_match_by_path(self):
+        self.assertEqual(dm.quality("image", "exact"), "image-path")
+        self.assertEqual(dm.quality("git", "prefix"), "name")
+        self.assertEqual(dm.quality("helm", "exact"), "exact")
 
 
 class Pagination(unittest.TestCase):
@@ -1295,7 +1516,7 @@ class DevBuilds(unittest.TestCase):
 
     def test_heuristic_edges_and_pins_in_the_map(self):
         m = dm.Map()
-        self.assertEqual(dm.HEURISTIC_VIAS, {"script", "ci-script", "testcontainers"})
+        self.assertEqual(dm.HEURISTIC_VIAS, {"script", "ci-script", "testcontainers", "chart-name", "manifest-git"})
         self.assertEqual(m.pins, {})
 
 class CliTransportErrors(unittest.TestCase):

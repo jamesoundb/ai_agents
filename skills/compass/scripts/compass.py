@@ -52,6 +52,11 @@ VIA_TEXT = {
     "earthly": "Earthfile target", "nix": "Nix flake input", "nix-lock": "flake.lock (transitive)",
     "script": "script", "testcontainers": "Testcontainers image", "ci-image": "CI job image / service",
     "ci-needs": "CI needs", "ci-checkout": "CI checkout of another repository", "ci-script": "CI script",
+    "k8s": "Kubernetes manifest image", "helm-values": "Helm values image", "helmfile": "helmfile release",
+    "kustomize": "Kustomize remote base / image / chart", "argocd": "Argo CD source", "flux": "Flux source / release",
+    "terraform-image": "Terraform container image", "terraform-helm": "Terraform helm_release", "jsonnet": "jsonnet-bundler dependency",
+    "chart-name": "Helm chart by name only (its chart repository is not in this repository)",
+    "manifest-git": "git URL in a manifest value",
 }
 
 
@@ -139,7 +144,9 @@ def edge_text(m, e, out=True):
     other = short(m, e["dst"] if out else e["src"])
     where = f"{e['file']}:{e['line']}" if e["line"] else e["file"]
     side = "" if out else f" in {short(m, e['src'])}"
-    guess = ", name match" if e["match"] == "prefix" else ""
+    # image references match by path whatever the registry (dm-registries-static will map registries)
+    q = e.get("quality") or ("name" if e["match"] == "prefix" else e["match"])
+    guess = {"name": ", name match", "image-path": ", image path match"}.get(q, "")
     if e.get("heuristic"):
         guess += ", heuristic"
     return f"{other} ({VIA_TEXT.get(e['via'], e['via'])}: {where}{side}{guess})"

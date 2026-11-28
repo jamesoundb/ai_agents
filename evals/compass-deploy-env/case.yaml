@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "Verify a test environment defined in a GitOps repository: every repository it deploys"
+context:
+  scaffold_script: "scaffold.sh"
