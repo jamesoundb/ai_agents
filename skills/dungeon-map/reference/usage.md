@@ -149,8 +149,15 @@ A page shorter than `per_page` ends the list only once a full page proved the se
 | `Podfile`, `*.podspec`, `Cartfile[.private]` | `cocoapods` podspec name | `cocoapods` each pod, `git` for `:git =>` (cocoapods); `git` for Carthage `github` / `git` lines (carthage) |
 | `MODULE.bazel`, `WORKSPACE[.bazel]`, `*deps*.bzl`, `*repositories*.bzl` | `bazel` module / workspace name | `bazel` each bazel_dep; `git` for git_override / git_repository / new_git_repository remotes and archive_override / http_archive URLs on a code host (bazel) |
 | `cabal.project*`, `build.zig.zon`, `mix.exs`, `rebar.config` | | `git` for source-repository-package locations (cabal), dependency URLs (zig), `git:` / `github:` deps (mix), `{git, URL}` deps (rebar) |
-| `Chart.yaml` | `helm` chart name | `helm` each dependency not from `file://` |
-| `*.tf` | `tfreg` owner/name/provider for a repository named `terraform-<provider>-<name>` | `git` for git / `github.com/...` sources, `tfreg` for registry sources (terraform) |
+| `Chart.yaml` | `helm` chart name | `helm` each dependency not from `file://`; `image` the OCI path of an `oci://` dependency |
+| `*.tf` | `tfreg` owner/name/provider for a repository named `terraform-<provider>-<name>` | `git` for git / `github.com/...` sources, `tfreg` for registry sources (terraform); `image` literal images in `google_cloud_run_service`, `google_cloud_run_v2_service` / `_job`, `aws_ecs_task_definition` and `kubernetes_deployment` / `stateful_set` / `daemon_set` / `cron_job` / `job` / `pod` (terraform-image); `helm` a `helm_release` chart, and `image` its OCI path when the repository is `oci://` (terraform-helm) |
+| Kubernetes YAML: any document with `apiVersion` and `kind` in a deploy YAML file (below); `kind: List` items | | `image` every `image:` outside `metadata` (containers, init and ephemeral containers of workloads, CronJobs, Jobs, Argo Workflows / Rollouts / Events and other custom resources with pod templates) and `*Image` / `image:` blocks with `repository` (k8s). A Helm template (`{{ }}`) gives only its literal images. **Heuristic**: `git` for git repository URLs inside values (`--git-url=git@github.com:o/r`, an Argo CD repository Secret's `url:`, a git-sync `GIT_SYNC_REPO`): `git@` / `ssh://` URLs, `.git` URLs, and host/owner/repo on a code host or the repository's own host (manifest-git) |
+| `values*.yaml` | | `image` `image: repo:tag` scalars and image blocks: `repository`, with `registry` or `global.imageRegistry` in front (helm-values) |
+| `kustomization.yaml` / `.yml`, `Kustomization` | | `git` for remote `resources` / `components` / `bases` / `crds` and remote `patches` paths (`github.com/o/r//path?ref=`, `https://.../r.git//path`, `git@`, raw file URLs on a code host); `image` `images[].newName` (else `name`); `helm` `helmCharts[].name`, with the OCI path of an `oci://` repo (kustomize). Local paths and plain file URLs stay out |
+| `helmfile*.yaml`, `helmfile.d/*.yaml` | | `helm` each release `chart` (`repo/chart`, `oci://`), the OCI path when the repository is `oci: true`; `git` for `bases` / `helmfiles` git URLs and a chart path leaving the repository (helmfile) |
+| Argo CD `Application`, `ApplicationSet`, `AppProject` | | `git` for `source(s).repoURL` with its `path`, generators' `repoURL` and `sourceRepos` without wildcards; `helm` a `chart` with its `repoURL`, and the OCI path when the repoURL is a registry (argocd). Templated URLs (`{{url}}`) stay out |
+| Flux `GitRepository`, `OCIRepository`, `HelmRelease`, `HelmChart` | | `git` for a GitRepository `url`; `image` for an OCIRepository `url`; `helm` a HelmRelease / HelmChart chart from a HelmRepository, looked up in every file of the repository (its OCI path when the HelmRepository is `type: oci`; `chart-name`, heuristic, when it is in none); `image` the images in a HelmRelease's `values` (flux). A `Kustomization`'s `sourceRef` names a source whose URL is already the edge |
+| `jsonnetfile.json` | | `git` each `source.git.remote` (jsonnet-bundler, Tanka; jsonnet) |
 | `.gitlab-ci.yml`, `.gitlab/**/*.yml` | | `git` for `include: project:` and `remote: .../-/raw/...` (ci-include), `trigger:` (ci-trigger), `component:` (ci-component); `$CI_PROJECT_NAMESPACE`, `$CI_SERVER_HOST`/`FQDN` expanded, other variables skipped |
 | `.github/workflows/*`, `.gitea/workflows/*`, `action.yml` | | `git` for `uses: o/r/.github/workflows/x.yml@v` (workflow) and `uses: o/r[/path]@v` (action), on the repository's own host; full URLs as written; `docker://` as `image` |
 | `Dockerfile*`, `*.dockerfile`, `Containerfile` | `image` the repository's path | `image` each `FROM` without registry host and tag; `ARG` defaults substituted; stage aliases, `scratch` and unresolved variables skipped |
@@ -169,6 +176,18 @@ Poetry lockfiles, R `Imports` and Perl module names; Buck2, Pants and Please, wh
 repository declarations need a build tool to evaluate; Bazel `http_archive` URLs that aren't
 source archives on a code host (zlib.net, a mirror); a CMake `add_subdirectory` into a submodule
 (that's the submodule edge).
+
+Deploy YAML: besides the files named above, a YAML file is read as deploy YAML when it is under a
+deployment directory (`k8s`, `kubernetes`, `deploy`, `manifests`, `kustomize`, `overlays`, `base`,
+`components`, `argocd`, `flux`, `gitops`, `clusters`, `apps`, `environments`, `envs`, `helm`,
+`charts`, `releases`, `infra`, `platform`, `tanka`, ...) or named like one (`*deployment*.yaml`,
+`*cronjob*`, `*application*`, `*helmrelease*`, `*k8s*`, ...). In a GitOps repository, one with a
+kustomization, a helmfile or an `argocd` / `flux` directory, every YAML file is. Left out: Helm chart
+`templates/` (their images come from values), `crds/`, Flux's `gotk-components.yaml` install bundle,
+dot-directories (`.github` is read as CI) and tool configs (`mkdocs.yml`, `.golangci.yml`,
+`.pre-commit-config.yaml`, ...). Not covered: Pulumi programs (their package dependencies are read
+as code), Helm `values` set inline in Argo CD Applications, Jsonnet / Tanka `import` paths, cdk8s,
+and images assembled from variables.
 
 Identities are lowercase and carry no port (`localhost:3300/acme/x` and `git@localhost:acme/x`
 are the same repository). Skipped directories: `node_modules`, `vendor`, `third_party`,
@@ -193,16 +212,31 @@ dependencies are not the repository's own.
 - Package-name matches (`npm`, `pypi`, `maven`, `helm`, `tfreg`) are by name only: a public package
   of the same name as an org repository's package would match. The detail column keeps the
   version / repository URL so this can be checked.
+- A Helm chart from another owner's chart repository gives no `helm` name to match: another
+  owner's GitHub Pages site (`https://stefanprodan.github.io/podinfo`), an OCI path under another
+  owner (`oci://ghcr.io/stefanprodan/charts`), or a public chart host (`charts.bitnami.com`,
+  `charts.jetstack.io`, ...). fluxcd/flagger carries a test copy of the podinfo chart, and argo-cd one
+  of `redis-ha`; without this rule every podinfo release would point at flagger. A Flux HelmRelease
+  whose HelmRepository is in no file of the repository, and a helmfile release from a repository the
+  helmfile doesn't declare, give the chart's name alone, as the heuristic `chart-name`.
 - Each edge has a kind, the environment it is needed in (`VIA_KIND`; compass `deps --kinds`):
   `build` (submodule, npm, go, python, maven, gradle, terraform, image), `ci` (ci-include,
-  ci-component, ci-trigger, workflow, action), `deploy` (helm). `dev` and `runtime` are reserved
+  ci-component, ci-trigger, workflow, action), `deploy` (helm, k8s, helm-values, helmfile,
+  kustomize, argocd, flux, terraform-image, terraform-helm, jsonnet). `runtime` is reserved
   for later extractors. A new via must be added to `VIA_KIND` and to compass's `VIA_TEXT`; a test
   checks both.
 - `dev` edges (compose, devcontainer, skaffold, tilt, earthly, nix, nix-lock, script,
   testcontainers) and the CI job edges (ci-image, ci-needs, ci-checkout, ci-script) are
   language-neutral, so compass follows them from any repository.
-- Heuristic edges (`HEURISTIC_VIAS`: script, ci-script, testcontainers) come from regexes over
-  scripts and test code. They carry `heuristic` in the map, and compass prints `, heuristic` after
+- The deploy edges are language-neutral too.
+- Image references match a repository by image path only, whatever the registry:
+  `ghcr.io/acme/web:1` and `registry.acme.example/acme/web` both give `acme/web`, the path of a
+  repository with a Dockerfile. The registry host stays in the edge's detail, and the edge's
+  `quality` is `image-path` (compass prints `, image path match`). Mapping a registry to the
+  repository that publishes to it is dm-registries-static; until then an image whose path differs
+  from its repository's (`quay.io/argoproj/argocd` built by `argoproj/argo-cd`) is no edge.
+- Heuristic edges (`HEURISTIC_VIAS`: script, ci-script, testcontainers, chart-name) come from
+  regexes over scripts and test code, or from a chart name with no known chart repository. They carry `heuristic` in the map, and compass prints `, heuristic` after
   their evidence. Treat them as leads to confirm in the file cited.
 - References into groups / orgs that are not in the map (`Map.outside`, listed by `gaps` with the
   `build` command that adds them): a `git` or `go` reference that resolves to nothing, on a

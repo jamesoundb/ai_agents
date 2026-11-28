@@ -1,0 +1,4 @@
+apiVersion: v2
+name: podinfo
+description: A test copy of stefanprodan's podinfo chart, for the e2e tests
+version: 6.7.0

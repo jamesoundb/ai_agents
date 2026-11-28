@@ -1,0 +1,9 @@
+image:
+  registry: {HOST}
+  repository: {ORG}/svc-api
+  tag: 2.1.0
+redis:
+  image:
+    registry: docker.io
+    repository: bitnami/redis
+    tag: 7.2

@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: infra
+spec:
+  source:
+    repoURL: http://{HOST}/{ORG}/infra-live.git
+    path: envs/prod
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: service
+spec:
+  sources:
+    - repoURL: http://{HOST}/api/packages/{ORG}/helm
+      chart: service-chart
+      targetRevision: 1.2.0
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.15.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dmtest
+spec:
+  sourceRepos:
+    - '*'

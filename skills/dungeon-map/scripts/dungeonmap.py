@@ -45,7 +45,7 @@ except ImportError:  # pragma: no cover - exercised only on 3.10
 SCHEMA = 1
 # What the extractors and select_files read. Bump it whenever either changes: the next build then
 # rescans every repository, so the fix reaches repositories that have not changed since.
-SCANNER = 6
+SCANNER = 7
 # Manifests read per repository. 300 reads all but 3 of open-telemetry's 113 repositories completely
 # (4,032 file reads for the org; reading all of them would take ~4,600, close to GitHub's 5,000 calls
 # an hour). What the cap leaves out is reported as a gap, never dropped silently.
@@ -74,6 +74,10 @@ VIA_KIND = {
     "registry": "build",
     "ci-include": "ci", "ci-component": "ci", "ci-trigger": "ci", "workflow": "ci", "action": "ci",
     "helm": "deploy",
+    # deployment and test environments (dm-deploy-environments)
+    "k8s": "deploy", "helm-values": "deploy", "helmfile": "deploy", "kustomize": "deploy", "argocd": "deploy",
+    "flux": "deploy", "terraform-image": "deploy", "terraform-helm": "deploy", "jsonnet": "deploy",
+    "chart-name": "deploy", "manifest-git": "deploy",
 }
 # The ecosystem of each via. compass deps follows a repository it reached through one ecosystem only
 # through that ecosystem's edges and language-neutral ones (None: submodules, images, Terraform,
@@ -89,7 +93,9 @@ VIA_FAMILY = {
     "npm-lock": "js", "deno": "js", "gems": "ruby", "composer": "php", "pub": "dart", "r-remotes": "r", "cpanfile": "perl",
 }
 # Edges found by regex in scripts and test code: marked heuristic everywhere (compass shows it).
-HEURISTIC_VIAS = {"script", "ci-script", "testcontainers"}
+# chart-name: a Helm chart named by a Flux HelmRelease or a helmfile release whose chart repository
+# is not in the repository, matched by the chart's name alone.
+HEURISTIC_VIAS = {"script", "ci-script", "testcontainers", "chart-name", "manifest-git"}
 # Lockfile evidence: an edge only when it resolves and nothing else links the two repositories.
 LOCK_VIAS = {"npm-lock", "nix-lock"}
 # Code hosts shared by many owners: a Go module path on one is internal only under host/org/.
@@ -1041,34 +1047,37 @@ def yaml_walk(text):
     """A forgiving YAML subset walker (stdlib only): [(line, key path, value)] for every `key: value`
     and every list item. A list item is the path element "-<line>", so the keys of one item (a step's
     `uses:` and its `with: repository:`) share it. Comments and block-scalar bodies are kept as
-    plain items; anchors, flow maps and multi-document files are read loosely."""
-    out, stack = [], []  # stack: [(indent, key)]
+    plain items; anchors, flow maps and multi-document files are read loosely. A list may sit at its
+    key's own indent (`resources:` then `- x` in the same column, common in Kustomize): its items
+    belong to that key."""
+    out, stack = [], []  # stack: [(indent, key, open)]; open: a key with no value of its own
     for n, raw in enumerate(text.splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#") or raw.strip() in ("---", "..."):
             continue
         line = re.sub(r"\s+#.*$", "", raw.rstrip()) if not re.search(r"""['"][^'"]*#""", raw) else raw.rstrip()
         indent = len(line) - len(line.lstrip())
         content = line.strip()
-        while stack and stack[-1][0] >= indent:
+        item = content.startswith("- ") or content == "-"
+        while stack and (stack[-1][0] > indent or (stack[-1][0] == indent and not (item and stack[-1][2]))):
             stack.pop()
-        if content.startswith("- ") or content == "-":
-            stack.append((indent, f"-{n}"))
+        if item:
+            stack.append((indent, f"-{n}", False))
             content = content[1:].strip()
             indent += 2
             if not content:
                 continue
             m = re.match(r"""^(["']?)([\w.\-/@$:{}]+?)\1\s*:(?:\s+(.*))?$""", content)
             if not m:
-                out.append((n, tuple(k for _, k in stack), content.strip("'\"")))
+                out.append((n, tuple(k for _, k, _ in stack), content.strip("'\"")))
                 continue
         else:
             m = re.match(r"""^(["']?)([\w.\-/@$:{}]+?)\1\s*:(?:\s+(.*))?$""", content)
             if not m:
-                out.append((n, tuple(k for _, k in stack) + ("-",), content.strip("'\"")))
+                out.append((n, tuple(k for _, k, _ in stack) + ("-",), content.strip("'\"")))
                 continue
         key, val = m.group(2), (m.group(3) or "").strip()
-        out.append((n, tuple(k for _, k in stack) + (key,), val.strip("'\"")))
-        stack.append((indent, key))
+        out.append((n, tuple(k for _, k, _ in stack) + (key,), val.strip("'\"")))
+        stack.append((indent, key, not val))
     return out
 
 
@@ -1081,9 +1090,9 @@ def yaml_items(val):
 
 
 def image_ref(v):
-    """An image reference as the map's image identity, or None for variables and empty values."""
+    """An image reference as the map's image identity, or None for variables, templates and empty values."""
     v = (v or "").strip().strip("'\"")
-    if not v or "$" in v or " " in v:
+    if not v or "$" in v or " " in v or "{{" in v or "<" in v:
         return None
     return image_path(v)
 
@@ -2534,7 +2543,8 @@ def x_chart(path, text, ctx):
     for ln, item in yaml_list_of_maps(text, "dependencies"):
         name, repo = item.get("name"), item.get("repository", "")
         if name and not repo.startswith("file://"):
-            req.append(("helm", "helm", name.lower(), ln, repo))
+            if not foreign_chart_repo(repo, ctx):  # redis-ha from dandydeveloper.github.io is not argo-cd's copy
+                req.append(("helm", "helm", name.lower(), ln, repo))
             g = git_ident(repo) if repo.startswith("oci://") else None
             if g:
                 req.append(("helm", "image", g.split("/", 1)[1], ln, repo))
@@ -2545,8 +2555,29 @@ TF_SOURCE = re.compile(r'^\s*source\s*=\s*"([^"]+)"')
 
 
 def x_terraform(path, text, ctx):
-    req, in_module = [], False
+    """Module sources; container images (literal strings) in Cloud Run, ECS task definitions and
+    kubernetes_* workloads; helm_release chart + repository."""
+    req, in_module, res, helm = [], False, None, None
+
+    def flush():
+        if helm and "chart" in helm:
+            n, chart = helm["chart"]
+            req.extend(chart_reqs("terraform-helm", chart, (helm.get("repository") or (0, ""))[1], n, ctx))
+
     for i, line in enumerate(text.splitlines(), 1):
+        if re.match(r"^\S", line):  # a top-level statement or a block's closing brace
+            flush()
+            m = TF_IMAGE_RES.match(line)
+            res = m.group(1) if m else None
+            helm = {} if re.match(r'^resource\s+"helm_release"', line) else None
+        if res:
+            m = re.match(r'^\s*"?image"?\s*[=:]\s*"([^"]+)"', line)
+            if m and "${" not in m.group(1) and (img := image_ref(m.group(1))):
+                req.append(("terraform-image", "image", img, i, m.group(1)))
+        elif helm is not None:
+            m = re.match(r'^\s*(chart|repository)\s*=\s*"([^"$]+)"', line)
+            if m:
+                helm[m.group(1)] = (i, m.group(2))
         if re.match(r'^\s*module\s+"', line):
             in_module = True
         elif re.match(r"^\S", line) and not line.startswith("}"):
@@ -2570,6 +2601,7 @@ def x_terraform(path, text, ctx):
             g = git_ident(src)
             if g:
                 req.append(("terraform", "git", g, i, src))
+    flush()
     return [], req
 
 
@@ -2580,6 +2612,384 @@ def tf_provides(repo):
         return []
     owner = repo["path"].lower().split("/")[-2] if "/" in repo["path"] else ""
     return [("tfreg", f"{owner}/{m.group(2)}/{m.group(1)}")]
+
+
+# ------------------------------------------------------------- deployment and test environments
+# (dm-deploy-environments) Kubernetes manifests, Helm values, helmfile, Kustomize, Argo CD, Flux,
+# Terraform and jsonnet-bundler. Images keep their registry host in the detail; they match a
+# repository by image path only (the edge's quality says so) until dm-registries-static maps
+# registries to the repositories that publish to them.
+
+def yaml_docs(text):
+    """[(line offset, document text)] of a multi-document YAML file (split at `---` lines)."""
+    docs, cur, start = [], [], 0
+    for i, line in enumerate(text.splitlines()):
+        if re.match(r"^---(\s|$)", line):
+            if cur:
+                docs.append((start, "\n".join(cur)))
+            cur, start = [], i + 1
+        else:
+            cur.append(line)
+    if cur:
+        docs.append((start, "\n".join(cur)))
+    return docs
+
+
+def yaml_maps(rows):
+    """{parent key path: {key: (line, value)}} of yaml_walk rows: the keys of each mapping together."""
+    maps = {}
+    for n, kp, v in rows:
+        if kp:
+            maps.setdefault(kp[:-1], {}).setdefault(kp[-1], (n, v))
+    return maps
+
+
+def oci_path(url):
+    """oci://ghcr.io/acme/charts/web -> the image path acme/charts/web (registry host dropped)."""
+    u = (url or "").strip().strip("'\"")
+    if "$" in u or "{{" in u:
+        return None
+    return image_path(re.sub(r"^oci://", "", u).rstrip("/")) if u else None
+
+
+# Chart repositories that publish only public charts: a chart from one is never an org repository's,
+# even when an org repository carries a copy of the chart under the same name.
+PUBLIC_CHART_HOSTS = {"charts.bitnami.com", "charts.jetstack.io", "helm.releases.hashicorp.com", "charts.helm.sh",
+                      "registry-1.docker.io", "docker.io", "artifacthub.io", "charts.min.io", "helm.elastic.co",
+                      "helm.datadoghq.com", "helm.cilium.io", "helm.traefik.io", "aws.github.io"}
+
+
+def foreign_chart_repo(repo, ctx):
+    """True when a chart repository belongs to another owner: another owner's GitHub Pages site
+    (https://stefanprodan.github.io/podinfo), an OCI path under another owner
+    (oci://ghcr.io/stefanprodan/charts), or a public chart host. flagger carries a test copy of the
+    podinfo chart, so a podinfo chart from stefanprodan's repository must not match flagger."""
+    if not repo or not ctx:
+        return False
+    org = ctx["path"].split("/", 1)[0].lower()
+    u = re.sub(r"^[a-z]+://", "", repo.strip().lower()).rstrip("/")
+    host, _, rest = u.partition("/")
+    host = host.split(":", 1)[0]
+    m = re.match(r"^([\w-]+)\.github\.io$", host)
+    if m:
+        return m.group(1) != org
+    if host in PUBLIC_CHART_HOSTS:
+        return True
+    if repo.lower().startswith("oci://") or ("://" not in repo and rest):
+        owner = rest.split("/", 1)[0]
+        return bool(owner) and host != ctx.get("host") and owner != org
+    return False
+
+
+def chart_reqs(via, chart, repo, line, ctx=None):
+    """A Helm chart by name (helm:<name>) from a repository URL, plus its OCI path when the chart is
+    in an OCI registry (oci://..., or Argo CD's scheme-less registry/path form). A chart from another
+    owner's repository (foreign_chart_repo) gives only its OCI path, never a name to match."""
+    chart, repo = (chart or "").strip().strip("'\""), (repo or "").strip().strip("'\"")
+    if not chart or "$" in chart or "{{" in chart or chart.startswith((".", "/")):
+        return []
+    name = chart.rstrip("/").rsplit("/", 1)[-1].lower()
+    detail = f"{chart} from {repo}" if repo else chart
+    foreign = foreign_chart_repo(chart if chart.startswith("oci://") else repo, ctx)
+    out = [] if foreign else [(via, "helm", name, line, detail)]
+    oci = chart if chart.startswith("oci://") else None
+    if not oci and (repo.startswith("oci://") or (repo and "://" not in repo and "/" in repo and "." in repo.split("/", 1)[0])):
+        oci = f"{repo.rstrip('/')}/{name}"
+    p = oci_path(oci) if oci else None
+    if p:
+        out.append((via, "image", p, line, oci))
+    return out
+
+
+def remote_base(v):
+    """A Kustomize remote resource / component / base, or a helmfile git URL -> the repository's git
+    identity; None for local paths and plain file URLs (https://example.com/install.yaml)."""
+    v = (v or "").strip().strip("'\"")
+    if not v or v.startswith((".", "/")) or "$" in v or "{{" in v:
+        return None
+    r = raw_url_repo(v)
+    if r:
+        return r
+    v = re.sub(r"(\.git)@[^?]*", r"\1", v)  # helmfile: git::https://host/o/r.git@path/file.yaml?ref=
+    rest = v.split("://", 1)[-1]
+    if re.match(r"^(git@|ssh://|git::)", v) or "//" in rest or re.search(r"[?&](ref|version|timeout)=", v) \
+            or re.search(r"\.git($|[/?])", v):
+        return git_ident(v)
+    if re.match(r"^(https?://)?[a-z0-9-]+(\.[a-z0-9-]+)+/[^/]+/[^/?]+", v, re.I) and not \
+            re.search(r"\.(ya?ml|json)$", v.split("?", 1)[0], re.I):
+        return git_ident(v)
+    return None
+
+
+IMAGE_KEY = re.compile(r"(?i)^(image|\w*Image)$")
+
+
+def image_reqs(via, rows, globals_registry=""):
+    """Images in a manifest or values tree: `image: repo:tag` scalars, and image blocks, mappings
+    named image / *Image with repository (+ registry, falling back to global.imageRegistry)."""
+    out = []
+    for parent, keys in yaml_maps(rows).items():
+        if parent and parent[0] == "metadata":
+            continue  # annotations name images that are not run
+        for k, (n, v) in keys.items():
+            if IMAGE_KEY.match(k) and v and not v.startswith(("|", ">")):
+                img = image_ref(v)
+                if img and (k == "image" or "/" in v or ":" in v):
+                    out.append((via, "image", img, n, v))
+        if parent and IMAGE_KEY.match(parent[-1]) and "repository" in keys:
+            n, repo = keys["repository"]
+            reg = (keys.get("registry") or (0, globals_registry))[1]
+            ref = f"{reg.rstrip('/')}/{repo}" if reg and not repo.startswith(reg) else repo
+            img = image_ref(ref)
+            if img:
+                out.append((via, "image", img, n, ref))
+    return out
+
+
+MANIFEST_GIT = re.compile(r"(?:ssh://|git@)[\w.\-]+[:/][\w.\-/~]+|https?://[\w.\-]+(?::\d+)?/[\w.\-]+/[\w.\-]+(?:\.git\b|/?(?=$|[\s'\",]))")
+
+
+def manifest_git_reqs(rows, ctx):
+    """Heuristic: git repository URLs inside manifest values outside metadata (Flux v1
+    `--git-url=git@github.com:o/r`, an Argo CD repository Secret's `url:`). An https URL counts
+    when it ends in .git or names host/owner/repo on a code host (github.com, gitlab.com, ..., or
+    the repository's own host)."""
+    hosts = SHARED_GO_HOSTS | {(ctx or {}).get("host", "")}
+    out = []
+    for n, kp, v in rows:
+        if not kp or kp[0] == "metadata" or not v or "$" in v or "{{" in v:
+            continue
+        for u in MANIFEST_GIT.findall(v):
+            if u.startswith("http") and not u.endswith(".git") and u.split("/")[2].split(":")[0] not in hosts:
+                continue
+            g = git_ident(u)
+            if g and g.count("/") >= 2:
+                out.append(("manifest-git", "git", g, n, u))
+    return out
+
+
+def kustomize_reqs(rows, ctx=None):
+    out = []
+    for parent, keys in yaml_maps(rows).items():
+        top = parent[0] if parent else ""
+        if top in ("resources", "components", "bases", "patchesStrategicMerge", "crds") and len(parent) == 1:
+            for n, v in keys.values():
+                g = remote_base(v)
+                if g:
+                    out.append(("kustomize", "git", g, n, v))
+        elif top in ("patches", "patchesJson6902") and len(parent) == 2 and "path" in keys:
+            n, v = keys["path"]
+            g = remote_base(v)
+            if g:
+                out.append(("kustomize", "git", g, n, v))
+        elif top == "images" and len(parent) == 2:
+            n, v = keys.get("newName") or keys.get("name") or (0, "")
+            img = image_ref(v)
+            if img:
+                out.append(("kustomize", "image", img, n, v))
+        elif top == "helmCharts" and len(parent) == 2 and "name" in keys:
+            n, name = keys["name"]
+            out += chart_reqs("kustomize", name, (keys.get("repo") or (0, ""))[1], n, ctx)
+    # flow lists: resources: [a, b]
+    for n, kp, v in rows:
+        if len(kp) == 1 and kp[0] in ("resources", "components", "bases") and v.startswith("["):
+            out += [("kustomize", "git", g, n, i) for i in yaml_items(v) if (g := remote_base(i))]
+    return out
+
+
+def helmfile_reqs(path, rows, ctx):
+    maps = yaml_maps(rows)
+    repos = {}  # repository name -> (url, oci)
+    for parent, keys in maps.items():
+        if parent and parent[0] == "repositories" and "name" in keys:
+            url = (keys.get("url") or (0, ""))[1]
+            repos[keys["name"][1]] = ("oci://" + url if (keys.get("oci") or (0, ""))[1] == "true"
+                                      and not url.startswith("oci://") else url)
+    out = []
+    for parent, keys in maps.items():
+        top = parent[0] if parent else ""
+        if top == "releases" and "chart" in keys:
+            n, chart = keys["chart"]
+            if chart.startswith("../"):
+                g = sibling_repo(path, chart, ctx)
+                if g:
+                    out.append(("helmfile", "git", g, n, chart))
+            elif "/" in chart and not chart.startswith(("oci://", ".", "/")):
+                rn, name = chart.split("/", 1)
+                out += chart_reqs("helmfile" if rn in repos else "chart-name", name, repos.get(rn, rn), n, ctx)
+            else:
+                out += chart_reqs("helmfile", chart, "", n, ctx)
+        elif top in ("bases", "helmfiles"):
+            for k, (n, v) in keys.items():
+                if k.startswith("-") or k == "path":
+                    g = remote_base(v)
+                    if g:
+                        out.append(("helmfile", "git", g, n, v))
+    return out
+
+
+def argocd_reqs(kind, rows, ctx=None):
+    out = []
+    for parent, keys in yaml_maps(rows).items():
+        if not parent or parent[0] != "spec":
+            continue
+        if "repoURL" in keys:
+            n, url = keys["repoURL"]
+            if "chart" in keys:
+                out += chart_reqs("argocd", keys["chart"][1], url, keys["chart"][0], ctx)
+            else:
+                g = git_ident(url) if re.match(r"^(https?|ssh|git)://|^git@", url) and "{{" not in url else None
+                if g:
+                    where = f" path {keys['path'][1]}" if "path" in keys else ""
+                    out.append(("argocd", "git", g, n, f"{url}{where}"))
+        if kind == "AppProject" and parent[-1] == "sourceRepos":
+            for k, (n, v) in keys.items():
+                if k.startswith("-") and "*" not in v:
+                    g = git_ident(v)
+                    if g:
+                        out.append(("argocd", "git", g, n, v))
+    for n, kp, v in rows:  # sourceRepos: [a, b]
+        if kind == "AppProject" and kp[-1:] == ("sourceRepos",) and v.startswith("["):
+            out += [("argocd", "git", g, n, i) for i in yaml_items(v) if "*" not in i and (g := git_ident(i))]
+    return out
+
+
+def flux_reqs(path, kind, rows, helm_repos, ctx):
+    maps = yaml_maps(rows)
+    spec = maps.get(("spec",), {})
+    out = []
+    if kind == "GitRepository" and "url" in spec:
+        n, url = spec["url"]
+        g = git_ident(url)
+        if g:
+            out.append(("flux", "git", g, n, url))
+    elif kind == "OCIRepository" and "url" in spec:
+        n, url = spec["url"]
+        p = oci_path(url)
+        if p:
+            out.append(("flux", "image", p, n, url))
+    elif kind in ("HelmRelease", "HelmChart"):
+        cs = maps.get(("spec", "chart", "spec"), {}) if kind == "HelmRelease" else spec
+        ref = maps.get(("spec", "chart", "spec", "sourceRef") if kind == "HelmRelease" else ("spec", "sourceRef"), {})
+        if "chart" in cs and (ref.get("kind") or (0, "HelmRepository"))[1] == "HelmRepository":
+            n, chart = cs["chart"]
+            src = (ref.get("name") or (0, ""))[1]
+            if src in helm_repos:
+                out += chart_reqs("flux", chart, helm_repos[src], n, ctx)
+            else:  # the HelmRepository is in another file: deploy_finish looks it up in the whole repository
+                ctx.setdefault("_flux_pending", []).append((path, n, chart, src))
+                ctx.setdefault("_finish", set()).add(deploy_finish)
+        if kind == "HelmRelease":  # spec.values: the release's Helm values
+            out += image_reqs("flux", [(n, kp[2:], v) for n, kp, v in rows if kp[:2] == ("spec", "values")])
+    return out
+
+
+def x_deploy_yaml(path, text, ctx):
+    """Deployment and test environment YAML: Kubernetes manifests (every `image:` outside metadata,
+    in any apiVersion + kind document: workloads, CronJobs, custom resources with pod templates),
+    Argo CD and Flux objects, kustomization.yaml, helmfile and Helm values files."""
+    b = os.path.basename(path).lower()
+    values = b.startswith("values")
+    # a Helm template (values files may hold {{ }} for tpl: they stay structured, row by row)
+    templated = not values and bool(re.search(r"(?<!\$)\{\{", text))
+    if b in ("kustomization.yaml", "kustomization.yml", "kustomization"):
+        return [], kustomize_reqs(yaml_walk(text), ctx)
+    if b.startswith("helmfile") or "/helmfile.d/" in f"/{path}":
+        return [], helmfile_reqs(path, yaml_walk(text), ctx)
+    docs = [(off, [(n + off, kp, v) for n, kp, v in yaml_walk(doc)]) for off, doc in yaml_docs(text)]
+    helm_repos = {}  # Flux HelmRepository name -> url (oci:// when type: oci), within this file
+    for _, rows in docs:
+        maps = yaml_maps(rows)
+        top, spec = maps.get((), {}), maps.get(("spec",), {})
+        if (top.get("kind") or (0, ""))[1] == "HelmRepository" and "url" in spec:
+            url = spec["url"][1]
+            oci = (spec.get("type") or (0, ""))[1] == "oci" and not url.startswith("oci://")
+            helm_repos[(maps.get(("metadata",), {}).get("name") or (0, ""))[1]] = ("oci://" + url) if oci else url
+    ctx.setdefault("_flux_repos", {}).update(helm_repos)
+    req = []
+    for _, rows in docs:
+        top = yaml_maps(rows).get((), {})
+        api, kind = (top.get("apiVersion") or (0, ""))[1], (top.get("kind") or (0, ""))[1]
+        if api and kind:
+            if api.startswith("argoproj.io/") and kind in ("Application", "ApplicationSet", "AppProject"):
+                req += argocd_reqs(kind, rows, ctx)
+            elif "toolkit.fluxcd.io/" in api:  # a HelmRelease's values: read by flux_reqs
+                req += flux_reqs(path, kind, rows, helm_repos, ctx)
+            elif api.startswith("kustomize.config.k8s.io/"):
+                req += kustomize_reqs(rows, ctx)
+            elif not templated:  # workloads, Argo Workflows / Rollouts / Events, other custom resources
+                req += image_reqs("k8s", rows) + manifest_git_reqs(rows, ctx)
+        elif values:
+            g = yaml_maps(rows)
+            reg = (g.get(("global",), {}).get("imageRegistry") or g.get(("global", "image"), {}).get("registry")
+                   or (0, ""))[1]
+            req += image_reqs("helm-values", [r for r in rows if r[1][:1] != ("global",)], reg)
+    if templated:  # a Helm template: only literal images (the rest comes from values)
+        for n, line in enumerate(text.splitlines(), 1):
+            m = re.match(r"^\s*-?\s*image:\s*['\"]?([^'\"\s{]+)['\"]?\s*$", line)
+            if m and (img := image_ref(m.group(1))):
+                req.append(("k8s", "image", img, n, m.group(1)))
+    return [], req
+
+
+def deploy_finish(ctx):
+    """Flux HelmReleases whose HelmRepository is defined in another file of the repository. One that
+    is in no file of it (another repository's flux-system) leaves only the chart's name: chart-name,
+    heuristic (fluxcd/webui's podinfo would otherwise be flagger's test copy of the chart)."""
+    req = []
+    for path, n, chart, src in ctx.get("_flux_pending", ()):
+        url = ctx.get("_flux_repos", {}).get(src)
+        req += [(via, ns, ident, path, line, detail if url is not None else f"{detail} (HelmRepository {src} not in this repository)")
+                for via, ns, ident, line, detail in chart_reqs("flux" if url is not None else "chart-name", chart, url or "", n, ctx)]
+    return [], req
+
+
+def x_jsonnetfile(path, text, ctx):
+    """jsonnetfile.json (jsonnet-bundler, Tanka): git dependencies."""
+    try:
+        deps = json.loads(text).get("dependencies") or []
+    except (ValueError, AttributeError):
+        return [], []
+    lines, req = text.splitlines(), []
+    for d in deps:
+        remote = (((d or {}).get("source") or {}).get("git") or {}).get("remote")
+        g = git_ident(remote) if isinstance(remote, str) else None
+        if g:
+            n = next((i for i, line in enumerate(lines, 1) if remote in line), 0)
+            sub = (d["source"]["git"].get("subdir") or "")
+            req.append(("jsonnet", "git", g, n, f"{remote} {sub}".strip()))
+    return [], req
+
+
+# Files that look like deploy YAML by place or name. A GitOps repository (one with a kustomization,
+# a helmfile, or argocd / flux directories) has all its YAML read.
+DEPLOY_DIR = re.compile(r"(^|/)(k8s|kube|kubernetes|deploy|deploys|deployment|deployments|manifests?|kustomize|overlays?"
+                        r"|bases?|components|argo|argocd|argo-cd|flux|flux-system|gitops|clusters?|apps|applications"
+                        r"|environments?|envs?|helm|charts?|releases|infra|infrastructure|platform|tanka)/", re.I)
+DEPLOY_NAME = re.compile(r"(?i)(deployment|statefulset|daemonset|cronjob|job|pod|application|appset|app-of-apps"
+                         r"|helmrelease|gitrepository|ocirepository|manifest|k8s|kube)[\w.\-]*\.ya?ml$")
+GITOPS_MARK = re.compile(r"(^|/)(kustomization\.ya?ml|helmfile[\w.\-]*\.ya?ml)$|(^|/)(argocd|argo-cd|flux-system|flux)/", re.I)
+NOT_DEPLOY = re.compile(r"(?i)(^|/)(crds?/|docs?/|website/|[^/]*\.(gotmpl|tpl)$|gotk-components\.ya?ml$|\.pre-commit[\w.\-]*$"
+                        r"|mkdocs\.ya?ml$|codecov\.ya?ml$|\.?golangci[\w.\-]*$|\.?goreleaser[\w.\-]*$|chart\.ya?ml$"
+                        r"|\.?yamllint[\w.\-]*$|openapi[\w.\-]*$|swagger[\w.\-]*$|renovate[\w.\-]*$|\.?markdownlint[\w.\-]*$)")
+
+
+def deploy_candidate(path, gitops, chart_dirs):
+    """A YAML file with no other extractor, read as deploy YAML: in a GitOps repository, or by place
+    or name elsewhere. Chart templates (images come from values), CRDs, Flux's own install bundle
+    and dot-directories (.github: read as CI) are left out."""
+    if not re.search(r"\.ya?ml$", path, re.I) or NOT_DEPLOY.search(path) or re.search(r"(^|/)\.", path):
+        return False
+    parts = path.split("/")
+    for i, seg in enumerate(parts[:-1]):  # charts/web/templates/deployment.yaml of charts/web/Chart.yaml
+        if seg == "templates" and "/".join(parts[:i]) in chart_dirs:
+            return False
+    return gitops or bool(DEPLOY_DIR.search(path) or DEPLOY_NAME.search(os.path.basename(path)))
+
+
+TF_IMAGE_RES = re.compile(r'^resource\s+"(google_cloud_run_service|google_cloud_run_v2_service|google_cloud_run_v2_job'
+                          r'|aws_ecs_task_definition|kubernetes_(?:deployment|stateful_set|daemon_set|daemonset|cron_job'
+                          r'|job|pod)(?:_v1|_v2)?)"')
 
 
 def ci_value(s):
@@ -2852,6 +3262,12 @@ def extractor_for(path):
         return x_other_git_deps
     if b == "Chart.yaml":
         return x_chart
+    if bl in ("kustomization.yaml", "kustomization.yml") or b == "Kustomization" \
+            or re.match(r"^helmfile[\w.\-]*\.ya?ml$", bl) or (path.startswith("helmfile.d/") and bl.endswith((".yaml", ".yml"))) \
+            or (re.match(r"^values[\w.\-]*\.ya?ml$", bl) and not re.search(r"(^|/)\.", path)):
+        return x_deploy_yaml
+    if b == "jsonnetfile.json":
+        return x_jsonnetfile
     if b.endswith(".tf"):
         return x_terraform
     if path == ".gitlab-ci.yml" or (path.startswith(".gitlab/") and bl.endswith((".yml", ".yaml"))):
@@ -2871,8 +3287,10 @@ def plan_files(files, max_files=MAX_FILES):
     Dockerfiles and workflows. The picked files are returned shallowest first (the order they are read).
     """
     found, large, testcode = [], [], 0
+    gitops = any(GITOPS_MARK.search(p) and not SKIP_DIRS.search(p) for p, _ in files)
+    chart_dirs = {os.path.dirname(p) for p, _ in files if os.path.basename(p) == "Chart.yaml"}
     for path, size in sorted(files, key=lambda f: (f[0].count("/"), f[0])):
-        x = extractor_for(path)
+        x = extractor_for(path) or (x_deploy_yaml if deploy_candidate(path, gitops, chart_dirs) else None)
         if x is x_testcontainers:  # test code lives under src/test/: only vendored code is skipped
             if re.search(r"(^|/)(node_modules|vendor|third_party|_?examples?|samples?)/", path, re.I) or testcode >= TESTCODE_MAX:
                 continue
@@ -3013,7 +3431,8 @@ def extract(texts, ctx):
     (jvm_finish): (provides, requires [(via, ns, ident, file, line, detail)])."""
     provides, requires = [], []
     for path, text in texts.items():
-        x = extractor_for(path)
+        # YAML with no extractor of its own was picked as deploy YAML (plan_files, deploy_candidate)
+        x = extractor_for(path) or (x_deploy_yaml if re.search(r"\.ya?ml$", path, re.I) else None)
         if not x:
             continue
         p, r = x(path, text, ctx)
@@ -3307,6 +3726,13 @@ def find_graphs(cache=None):
     return sorted(out)
 
 
+def quality(ns, how):
+    """How sure a match is: exact, name (a path prefix), or image-path. An image reference matches a
+    repository by its path alone, whatever the registry (ghcr.io/acme/web and
+    registry.example/acme/web both give acme/web), until dm-registries-static maps registries."""
+    return "image-path" if ns == "image" else ("name" if how == "prefix" else how)
+
+
 def load_map(cache=None, hosts=None):
     m = Map()
     provides = {}  # (ns, ident) -> {repo keys}
@@ -3416,7 +3842,7 @@ def load_map(cache=None, hosts=None):
                 continue
             seen.add((src, dst, via))
             m.edges.append({"src": src, "dst": dst, "via": via, "kind": kind, "ns": ns, "ident": ident, "file": f,
-                            "line": line, "detail": detail, "match": how, "src_graph": gk,
+                            "line": line, "detail": detail, "match": how, "quality": quality(ns, how), "src_graph": gk,
                             "heuristic": via in HEURISTIC_VIAS})
     linked = {(e["src"], e["dst"]) for e in m.edges}
     for src, via, ns, ident, f, line, detail, gk in lock_rows:
@@ -3431,7 +3857,7 @@ def load_map(cache=None, hosts=None):
                 continue
             linked.add((src, dst))
             m.edges.append({"src": src, "dst": dst, "via": via, "kind": VIA_KIND[via], "ns": ns, "ident": ident,
-                            "file": f, "line": line, "detail": detail, "match": how, "src_graph": gk, "heuristic": False})
+                            "file": f, "line": line, "detail": detail, "match": how, "quality": quality(ns, how), "src_graph": gk, "heuristic": False})
     return m
 
 
