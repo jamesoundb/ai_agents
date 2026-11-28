@@ -247,6 +247,31 @@ helm-oversized's 23 turns came from a heredoc write that failed in the eval sand
 with no cluster and files read twice; with helm AGENT.md tightened (2026-11-28): 1.00 in 20 and 17 turns
 ($0.40, $0.34), and helm-stuck-releases still 1.00 (17 turns, $0.36).
 
+### Model tier of the kubernetes and helm agents (2026-11-28)
+
+Both agents carry `model-claude: sonnet`. Claude runs per case, score and turns. The Opus column is the
+latest run on main; the Sonnet runs are the run with `--model sonnet`, a confirming run, then the final
+run, both on the agent setting (every trace `claude-sonnet-5-5`). guardrails and rightsize failed once on
+Sonnet before two fixes and passed every run after them.
+
+| case | Opus 5.5 | Sonnet 5.5 | Haiku 5.5 |
+|---|---|---|---|
+| `agent-helm-oversized` | 1.00, 17-20 ($0.34-0.40) | 1.00 x3, 13-15 ($0.11-0.15) | 1.00 after the prune-grader fix, 20 |
+| `agent-helm-stuck-releases` | 1.00, 13 ($0.35) | 1.00 x3, 12-17 ($0.11-0.14) | 1.00, 19 |
+| `agent-k8s-guardrails` | 1.00, 14 ($0.34) | 1.00 x3 after the fix, 11-15 ($0.14-0.15) | 1.00, 15 |
+| `agent-k8s-node-down` | 1.00, 7 ($0.21) | 1.00 x3, 7-9 ($0.08-0.11) | 1.00, 12 |
+| `agent-k8s-reach` | 1.00, 10 ($0.26) | 1.00 x3, 8-12 ($0.12-0.14) | 1.00, 13 |
+| `agent-k8s-rightsize` | 1.00, 8 ($0.18) | 1.00 x3 after the fix, 14-15 ($0.11-0.13) | 0.62: asked instead of measuring |
+| `agent-k8s-troubleshoot` | 1.00, 9 ($0.24) | 1.00 x3, 11 ($0.12) | 1.00 after the order-grader fix, 12 |
+| `agent-k8s-waste` | 1.00, 17 ($0.52) | 1.00 x3, 9-12 ($0.11-0.14) | 1.00, 11 |
+
+All 8 cases cost about $2.50 on Opus, $0.97 on Sonnet (final run) and $0.10 on Haiku. The two
+fixes: `guardrails.py` prints its files where `--out` cannot be written (the eval sandbox's working
+directory is read-only to Bash; the run stopped at an OSError), and the kubernetes agent applies the
+tier-cap fallback instead of stopping to ask when there is neither a report nor a cluster. Graders fixed
+from Haiku's runs: the prune grader accepts "nothing else is deleted", and every Evidence/Limits grader
+accepts either order.
+
 The skill cases are not calibrated yet; `code-graph-callers` used all 10 of its 10.
 
 ### A confound worth knowing about

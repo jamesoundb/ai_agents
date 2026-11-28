@@ -13,7 +13,9 @@ Per namespace it writes:
                            or janitor/expires annotation. Merge it into kube-janitor's rules ConfigMap.
   <ns>-janitor.yaml        (with --standalone-janitor) self-contained CronJob + RBAC for clusters
                            WITHOUT kube-janitor; do not run both.
-Plain-text YAML output; verify with `kubectl apply --dry-run=client -f`.
+Plain-text YAML output; verify with `kubectl apply --dry-run=client -f`. `--out -` prints the files
+instead (each after a `# file: <name>` line), and so does an --out that cannot be written: a sandboxed
+shell may not write the working directory, where an edit/write tool still can.
 """
 import argparse
 import json
@@ -55,7 +57,20 @@ def main(argv=None):
     data = json.load(open(a.tiers))
     tiers = data.get("tiers", data)
     small, medium, large = tiers["small"], tiers["medium"], tiers["large"]
-    os.makedirs(a.out, exist_ok=True)
+    # Where the files cannot be written (`claude plugin eval` 2026-11-28: the working directory is read-only
+    # to the shell, and the run stopped at an OSError), print them for an edit/write tool to save.
+    to_stdout = a.out == "-"
+    if not to_stdout:
+        try:
+            os.makedirs(a.out, exist_ok=True)
+            probe = os.path.join(a.out, ".guardrails-write-test")
+            open(probe, "w").close()
+            os.remove(probe)
+        except OSError as e:
+            print(f"guardrails: cannot write {a.out} ({e.strerror}); printing the files instead: save each one "
+                  f"under {a.out}/ with an edit/write tool, then run the check below", file=sys.stderr)
+            to_stdout = True
+    out_dir = "./guardrails" if a.out == "-" else a.out
     written = []
     for ns in [n for n in a.namespaces.split(",") if n]:
         v = {"namespace": ns, "tier_label": a.tier_label, "ttl": f"{a.ttl_hours}h", "janitor_image": a.janitor_image,
@@ -69,15 +84,18 @@ def main(argv=None):
              "quota_pods": a.concurrent_pods * 2, "quota_jobs": a.concurrent_pods * 4,
              "small_tier_json": json.dumps(small), "medium_tier_json": json.dumps(medium), "large_tier_json": json.dumps(large)}
         for tpl, suffix in (("limitrange.yaml", "limitrange"), ("resourcequota.yaml", "resourcequota")) + ((("kube-janitor-rule.yaml", "kube-janitor-rule"),) if a.kube_janitor_rule else ()) + ((("janitor.yaml", "janitor"),) if a.janitor else ()):
-            out = os.path.join(a.out, f"{ns}-{suffix}.yaml")
-            with open(out, "w", encoding="utf-8") as f:
-                f.write(render(tpl, v))
+            out = os.path.join(out_dir, f"{ns}-{suffix}.yaml")
+            if to_stdout:
+                print(f"# file: {out}\n{render(tpl, v).rstrip()}\n")
+            else:
+                with open(out, "w", encoding="utf-8") as f:
+                    f.write(render(tpl, v))
             written.append(out)
     for w in written:
-        print("wrote " + w)
+        print(("to write: " if to_stdout else "wrote ") + w)
     print(f"\ntiers: small {small}, medium {medium}, large {large}; quota = medium x {a.concurrent_pods} pods")
     objs = " ".join(w for w in written if not w.endswith("-kube-janitor-rule.yaml"))   # the rules entry is not an object
-    print("check: k8s-manifest-review run.sh <the namespaces' manifests> " + a.out + " --build  (ADM rules: what these reject, block or expire)")
+    print("check: k8s-manifest-review run.sh <the namespaces' manifests> " + out_dir + " --build  (ADM rules: what these reject, block or expire)")
     print("verify: kubeconform -strict " + objs + "  (offline) or kubectl apply --dry-run=server -f on them against a reachable cluster; then hand to GitOps, never apply from this skill")
     return 0
 

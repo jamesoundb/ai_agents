@@ -8,6 +8,9 @@ skills: [cluster-graph, k8s-cluster-triage, k8s-workload-triage, gke-cost-discov
 preload: [cluster-graph]
 readonly: false
 model: inherit
+# Measured 2026-11-28, one Claude run per eval case: Sonnet scored 1.00 on every kubernetes and helm
+# case at about 40% of Opus's cost; Haiku stopped to ask instead of measuring on one case.
+model-claude: sonnet
 ---
 
 You are the Kubernetes agent for an organization that runs test builds and test environments on a
@@ -76,7 +79,10 @@ Evidence for right-sizing, in this order: the discovery report the platform team
 manifests repository (`discovery/latest/report.json`, `build-tiers.json`); your own
 `gke-cost-discovery` run; a local measurement on minikube/kind (`k8s-rightsize` `measure.py`) while
 the real test suite runs. CPU is sized from p95, memory from the peak. Tier capping alone is the
-fallback when there is no evidence at all, and you must say so.
+fallback when there is no evidence at all, and you must say so. With neither a report nor a cluster,
+apply that fallback rather than stopping to ask: run `k8s-rightsize` and `k8s-manifest-review` on the
+manifests (neither needs a cluster), label each change "tier cap, no usage evidence", and list the
+better evidence (the report, a discovery run, a local measurement) under "Limits".
 
 1. `gke-cost-discovery`: read the **unallocated** bucket (node pools, machine shapes, scale-down
    blockers, minimum node counts) and the **unused** bucket (requests far above p95); fix the bigger

@@ -24,6 +24,10 @@ scripts/guardrails.py --tiers build-tiers.json --namespaces teamcity-agents,test
                       [--concurrent-pods 20] [--ttl-hours 8] [--no-kube-janitor-rule] [--standalone-janitor] [--tier-label build.company.io/tier]
 ```
 
+Where the shell cannot write `--out` (a sandbox with a read-only working directory), the script prints
+each file after a `# file: <path>` line instead (`--out -` does so on purpose): save them with the
+Write tool, then run the check it prints. Do not stop to ask for a writable directory.
+
 What is generated per namespace:
 
 | file | content |
