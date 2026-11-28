@@ -1423,7 +1423,7 @@ def cmd_snapshot(args, quiet=False, memory=False):
             f"kubegraph: cannot write the snapshot: {e.filename or path}: {e.strerror} (tried {tried}). "
             f"Nothing written here persists to the next call, so ask in one call instead: the query itself "
             f"with {src} (for example `why OBJ {src}`) builds the graph in memory; or pass --db PATH in a "
-            f"directory that is kept")
+            f"directory that is kept") from None   # the message is the answer; the OSError chain is noise
     if args.save:
         save_dir(args.save, resources, lists, meta)
     if quiet:
