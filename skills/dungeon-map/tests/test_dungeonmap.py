@@ -64,6 +64,17 @@ PLANTED = {
     ("rb-app", "rb-auth", "gems"), ("php-app", "php-billing", "composer"), ("dart-app", "dart-ui", "pub"),
     ("ex-app", "ex-auth", "mix"), ("deno-tool", "deno-core", "deno"), ("r-report", "r-utils", "r-remotes"),
     ("perl-app", "perl-lib", "cpanfile"),
+    # local development and CI job environments (heuristic: script, ci-script, testcontainers)
+    ("dev-stack", "platform-lib", "compose"), ("dev-stack", "base-image", "compose"), ("dev-stack", "shared-compose", "compose"),
+    ("devbox", "base-image", "devcontainer"), ("devbox", "devcontainer-features", "devcontainer"), ("devbox", "dev-stack", "devcontainer"),
+    ("tilt-app", "infra-live", "tilt"), ("tilt-app", "proto", "script"),
+    ("skaffold-app", "dev-stack", "skaffold"), ("skaffold-app", "tilt-app", "skaffold"), ("earth-app", "cpp-net", "earthly"),
+    ("nix-app", "go-tools", "nix"), ("nix-app", "rust-shared", "nix-lock"),
+    ("scripts-app", "platform-lib", "script"), ("scripts-app", "go-tools", "script"), ("scripts-app", "py-sdk", "script"),
+    ("scripts-app", "ci-actions", "script"),
+    ("ci-env", "base-image", "ci-image"), ("ci-env", "tilt-app", "ci-image"), ("ci-env", "platform-lib", "ci-needs"),
+    ("ci-env", "proto", "ci-script"), ("gha-env", "base-image", "ci-image"), ("gha-env", "platform-lib", "ci-checkout"),
+    ("jenkins-env", "base-image", "ci-image"), ("jenkins-env", "proto", "ci-checkout"), ("tc-app", "tilt-app", "testcontainers"),
 }
 
 # The org's own references that no repository provides (src, ident): each must be reported by `gaps`.
@@ -115,7 +126,7 @@ class GiteaFixture(Tmp):
     def test_every_planted_edge_and_no_decoy(self):
         rc, out = self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("58 repos (58 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("71 repos (71 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), PLANTED)
 
@@ -140,10 +151,10 @@ class GiteaFixture(Tmp):
                         r["updated_at"] = "2030-01-01T00:00:00Z"
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("58 repos (1 scanned, 57 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("71 repos (1 scanned, 70 unchanged, 0 failed, 1 incomplete)", out)
         self.assertEqual(edges(dm.load_map(self.cache)), PLANTED)  # reused rows keep their edges
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
-        self.assertIn("(0 scanned, 58 unchanged", out)
+        self.assertIn("(0 scanned, 71 unchanged", out)
 
     def test_no_credentials_in_the_map(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -158,7 +169,7 @@ class GiteaFixture(Tmp):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         rc, out = run("--cache", self.cache, "maps")
         self.assertEqual(rc, 0)
-        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+58 repos\s+59 edges out.*gaps: 1 incomplete, 5 unresolved")
+        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+71 repos\s+85 edges out.*gaps: 1 incomplete, 5 unresolved")
 
 
 def gh_repo(name, **kw):
@@ -401,7 +412,7 @@ class Completeness(Tmp):
     def test_scanner_version_change_rescans_every_repository(self):
         self.build()
         rc, out = self.build()
-        self.assertIn("(0 scanned, 58 unchanged", out)
+        self.assertIn("(0 scanned, 71 unchanged", out)
         old = dm.SCANNER
         try:
             dm.SCANNER = old + 1
@@ -409,7 +420,7 @@ class Completeness(Tmp):
         finally:
             dm.SCANNER = old
         self.assertIn(f"scanner {old} -> {old + 1}: rescanning every repository", out)
-        self.assertIn("(58 scanned, 0 unchanged", out)
+        self.assertIn("(71 scanned, 0 unchanged", out)
 
     def test_a_map_from_before_scanner_versions_is_rescanned(self):
         self.build()
@@ -421,7 +432,7 @@ class Completeness(Tmp):
         self.assertEqual(dm.load_map(self.cache).repos["localhost:3300/dmtest/big-monorepo"]["gaps"], [])
         rc, out = self.build()
         self.assertIn(f"scanner 1 -> {dm.SCANNER}", out)
-        self.assertIn("(58 scanned, 0 unchanged", out)
+        self.assertIn("(71 scanned, 0 unchanged", out)
 
     def test_reused_repositories_keep_their_gaps(self):
         self.build()
@@ -650,7 +661,8 @@ class Extractors(unittest.TestCase):
 
 def reqs(files, **ctx):
     """{(via, ns, ident): (file, line, detail)} and the provides, for these files of one repository."""
-    c = {"host": "github.com", "path": "acme/repo", "name": "repo", "git": "github.com/acme/repo", **ctx}
+    c = {"host": "github.com", "path": "acme/repo", "name": "repo", **ctx}
+    c.setdefault("git", f"{c['host']}/{c['path']}")
     prov, req = dm.extract(files, c)
     out = {}
     for r in req:  # the first file:line of each, as scan_repo keeps it
@@ -1153,6 +1165,138 @@ class Scripting(unittest.TestCase):
         picked = [p for p, _ in dm.select_files([("composer.json", 1), ("tests/Fixtures/a/project/composer.json", 1),
                                                  ("Examples/demo/composer.json", 1)])]
         self.assertEqual(picked, ["composer.json"])
+
+
+class DevBuilds(unittest.TestCase):
+    def test_compose(self):
+        compose = ("services:\n  api:\n    build:\n      context: ../../acme-api\n  web:\n    build: https://gitlab.acme.example/web/app.git#main\n"
+                   "  local:\n    build: ./local\n  db:\n    image: postgres:16\n  worker:\n    image: registry.acme.example/acme/worker:1\n"
+                   "    env_file: ../../acme-env/dev.env\n  cache:\n    image: ${CACHE_IMAGE}\n  base:\n    extends:\n      file: ../../acme-base/compose.yml\n"
+                   "include:\n  - ../../acme-shared/compose.yml\n  - path: ./more.yml\n")
+        r, _ = reqs({"dev/docker-compose.yml": compose})
+        for k in (("compose", "git", "github.com/acme/acme-api"), ("compose", "git", "gitlab.acme.example/web/app"),
+                  ("compose", "image", "library/postgres"), ("compose", "image", "acme/worker"),
+                  ("compose", "git", "github.com/acme/acme-env"), ("compose", "git", "github.com/acme/acme-base"),
+                  ("compose", "git", "github.com/acme/acme-shared")):
+            self.assertIn(k, r)
+        self.assertEqual(r[("compose", "image", "acme/worker")][:2], ("dev/docker-compose.yml", 12))
+        self.assertEqual(len(r), 7)  # ./local, ./more.yml and ${CACHE_IMAGE} stay out
+
+    def test_devcontainer(self):
+        dc = ('{\n  // the dev image\n  "image": "ghcr.io/acme/devimage:1", /* inline */\n  "features": {\n'
+              '    "ghcr.io/devcontainers/features/node:1": {},\n    "ghcr.io/acme/devcontainer-features/protoc:1": {},\n  },\n'
+              '  "dockerComposeFile": ["../../acme-stack/docker-compose.yml", "compose.override.yml"],\n'
+              '  "postCreateCommand": "echo https://example.com // not a comment",\n}\n')
+        r, prov = reqs({".devcontainer/devcontainer.json": dc})
+        for k in (("devcontainer", "image", "acme/devimage"), ("devcontainer", "image", "devcontainers/features/node"),
+                  ("devcontainer", "image", "acme/devcontainer-features/protoc"), ("devcontainer", "git", "github.com/acme/acme-stack")):
+            self.assertIn(k, r)
+        self.assertEqual(len(r), 4)
+        _, prov = reqs({"src/protoc/devcontainer-feature.json": '{"id": "protoc"}'}, path="acme/devcontainer-features")
+        self.assertEqual(prov, [("image", "acme/devcontainer-features")])
+
+    def test_skaffold_tilt_earthly(self):
+        sk = ("apiVersion: skaffold/v4beta6\nkind: Config\nrequires:\n  - path: ../acme-db\n  - git:\n"
+              "      repo: https://gitlab.acme.example/dev/stack.git\n      path: skaffold.yaml\nbuild:\n  artifacts:\n    - image: acme/api\n")
+        tilt = ("docker_build('registry.acme.example/acme/web', '../acme-web')\nk8s_yaml(['k8s/app.yaml', '../acme-k8s/svc.yaml'])\n"
+                "local_resource('proto', 'git clone https://gitlab.acme.example/api/proto.git && make')\n"
+                "v1alpha1.extension_repo(name='acme', url='https://github.com/acme/tilt-extensions')\n")
+        earth = ("VERSION 0.8\nFROM alpine\nbuild:\n  BUILD github.com/acme/lib+build\n  FROM +deps\n"
+                 "  COPY gitlab.acme.example/core/net:v1+artifact/out ./\n  BUILD git.acme.example:3000/core/tools+all\n")
+        r, prov = reqs({"skaffold.yaml": sk, "Tiltfile": tilt, "Earthfile": earth})
+        for k in (("skaffold", "git", "github.com/acme/acme-db"), ("skaffold", "git", "gitlab.acme.example/dev/stack"),
+                  ("tilt", "git", "github.com/acme/acme-web"), ("tilt", "git", "github.com/acme/acme-k8s"),
+                  ("script", "git", "gitlab.acme.example/api/proto"), ("tilt", "git", "github.com/acme/tilt-extensions"),
+                  ("earthly", "git", "github.com/acme/lib"), ("earthly", "git", "gitlab.acme.example/core/net"),
+                  ("earthly", "git", "git.acme.example/core/tools")):  # a host with a port (found on the Gitea fixture)
+            self.assertIn(k, r)
+        self.assertIn(("image", "acme/api"), prov)
+        self.assertIn(("image", "acme/web"), prov)
+
+    def test_nix(self):
+        flake = ('{\n  inputs = {\n    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.05";\n'
+                 '    tools.url = "git+https://gitlab.acme.example/dev/tools?ref=main";\n'
+                 '    lib.url = "gitlab:acme/nixlib?host=gitlab.acme.example";\n  };\n}\n')
+        lock = json.dumps({"nodes": {"root": {}, "core": {"locked": {"type": "github", "owner": "acme", "repo": "core"}},
+                                     "x": {"locked": {"type": "git", "url": "https://gitlab.acme.example/dev/x"}}}})
+        r, _ = reqs({"flake.nix": flake, "flake.lock": lock})
+        for k in (("nix", "git", "github.com/nixos/nixpkgs"), ("nix", "git", "gitlab.acme.example/dev/tools"),
+                  ("nix", "git", "gitlab.acme.example/acme/nixlib"), ("nix-lock", "git", "github.com/acme/core"),
+                  ("nix-lock", "git", "gitlab.acme.example/dev/x")):
+            self.assertIn(k, r)
+
+    def test_scripts(self):
+        mk = ("bootstrap:\n\tgit clone --depth 1 https://gitlab.acme.example/api/proto.git third\n"
+              "\tgo install gitlab.acme.example/tools/gen/cmd/gen@latest\n\tgo install localhost:3300/acme/lint@v1\n\tpip install -e git+https://gitlab.acme.example/py/sdk.git#egg=sdk\n"
+              "\tnpm install github:acme/ui-lib\n\tcurl -sSL https://raw.githubusercontent.com/acme/scripts/main/install.sh | sh\n"
+              "\tgit clone https://github.com/google/googletest\n\tgit clone $(REPO_URL)\n\t# git clone https://github.com/acme/commented\n")
+        r, _ = reqs({"Makefile": mk, "scripts/fetch.sh": "#!/bin/sh\nwget https://gitlab.acme.example/tools/bin/-/archive/v1/bin.tar.gz\n",
+                     "deep/dir/x.sh": "git clone https://github.com/acme/never-read\n"})
+        for k in (("script", "git", "gitlab.acme.example/api/proto"), ("script", "go", "gitlab.acme.example/tools/gen/cmd/gen"),
+                  ("script", "git", "gitlab.acme.example/py/sdk"), ("script", "git", "github.com/acme/ui-lib"),
+                  ("script", "git", "github.com/acme/scripts"), ("script", "git", "github.com/google/googletest"),
+                  ("script", "git", "gitlab.acme.example/tools/bin"), ("script", "go", "localhost/acme/lint")):
+            self.assertIn(k, r)
+        self.assertEqual(len(r), 8)  # variables, comments and scripts outside root / scripts/ stay out
+
+    def test_found_on_tilt_dev(self):
+        """tilt-dev: a release script clones with credentials in the URL, CircleCI and Actions run:
+        steps clone, and a Tiltfile pulls a repository through git_checkout (git_resource)."""
+        r, _ = reqs({"scripts/release.sh": 'git clone https://bot:"$GITHUB_TOKEN"@github.com/acme/docs "$ROOT"\n',
+                     ".circleci/config.yml": "jobs:\n  b:\n    steps:\n      - run: git clone git@github.com:acme/site ../site\n",
+                     ".github/workflows/x.yml": "jobs:\n  t:\n    steps:\n      - run: |\n          git clone https://github.com/acme/fixtures\n",
+                     "Tiltfile": "load('ext://git_resource', 'git_checkout')\ngit_checkout('https://github.com/acme/example#main')\n"})
+        for k in (("script", "git", "github.com/acme/docs"), ("ci-script", "git", "github.com/acme/site"),
+                  ("ci-script", "git", "github.com/acme/fixtures"), ("tilt", "git", "github.com/acme/example")):
+            self.assertIn(k, r)
+        self.assertFalse([v for v in r.values() if "GITHUB_TOKEN" in v[2] or "bot:" in v[2]])  # never stored
+
+    def test_ci_job_environments(self):
+        glci = ("default:\n  image: registry.acme.example/acme/ci-base:1\ntest:\n  image:\n    name: acme/test-runner:2\n"
+                "  services:\n    - postgres:16\n    - name: registry.acme.example/acme/fake-api:1\n  needs:\n"
+                "    - project: acme/platform/build\n      job: compile\n  script:\n"
+                "    - git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/acme/fixtures.git\n")
+        gha = ("jobs:\n  test:\n    container: acme/ci-node:20\n    services:\n      redis:\n        image: redis:7\n"
+               "    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4\n        with:\n"
+               "          repository: acme/test-data\n          path: data\n      - uses: other/action@v1\n        with:\n"
+               "          repository: acme/not-a-checkout\n")
+        jenkins = ("pipeline {\n  agent { docker { image 'acme/jenkins-agent:1' } }\n  stages { stage('c') { steps {\n"
+                   "    git url: 'https://gitlab.acme.example/acme/infra.git', branch: 'main'\n"
+                   "    script { docker.image('acme/tools:1').inside { sh 'make' } }\n  } } }\n}\n")
+        azure = ("resources:\n  repositories:\n    - repository: tools\n      type: github\n      name: acme/pipeline-tools\n"
+                 "  containers:\n    - container: build\n      image: acme/azure-build:1\n")
+        r, _ = reqs({".gitlab-ci.yml": glci, ".github/workflows/ci.yml": gha, "Jenkinsfile": jenkins, "azure-pipelines.yml": azure,
+                     ".circleci/config.yml": "jobs:\n  b:\n    docker:\n      - image: acme/circle:1\n",
+                     "bitbucket-pipelines.yml": "image: acme/bb:1\n"}, host="gitlab.acme.example")
+        for k in (("ci-image", "image", "acme/ci-base"), ("ci-image", "image", "acme/test-runner"), ("ci-image", "image", "library/postgres"),
+                  ("ci-image", "image", "acme/fake-api"), ("ci-needs", "git", "gitlab.acme.example/acme/platform/build"),
+                  ("ci-script", "git", "gitlab.acme.example/acme/fixtures"), ("ci-image", "image", "acme/ci-node"),
+                  ("ci-image", "image", "library/redis"), ("ci-checkout", "git", "gitlab.acme.example/acme/test-data"),
+                  ("ci-image", "image", "acme/jenkins-agent"), ("ci-checkout", "git", "gitlab.acme.example/acme/infra"),
+                  ("ci-image", "image", "acme/tools"), ("ci-checkout", "git", "github.com/acme/pipeline-tools"),
+                  ("ci-image", "image", "acme/azure-build"), ("ci-image", "image", "acme/circle"), ("ci-image", "image", "acme/bb")):
+            self.assertIn(k, r)
+        self.assertNotIn(("ci-checkout", "git", "gitlab.acme.example/acme/not-a-checkout"), r)
+        self.assertNotIn(("ci-include", "git", "gitlab.acme.example/acme/platform/build"), r)  # needs:, not include:
+
+    def test_testcontainers_and_tool_pins(self):
+        java = ('import org.testcontainers.containers.GenericContainer;\nclass OrderIT {\n'
+                '  GenericContainer<?> api = new GenericContainer<>(DockerImageName.parse("registry.acme.example/acme/orders:1"));\n'
+                '  PostgreSQLContainer<?> db = new PostgreSQLContainer<>("postgres:16");\n}\n')
+        r, _ = reqs({"src/test/java/acme/OrderIT.java": java, "src/test/java/acme/PlainTest.java": 'new X("acme/never")',
+                     "src/test/java/acme/OtherIT.java": 'class OtherIT { new GenericContainer("acme/no-import"); }',
+                     ".tool-versions": "nodejs 20.11.0\npython 3.12.1\n", ".nvmrc": "20\n",
+                     "mise.toml": '[tools]\nterraform = "1.9"\n', "rust-toolchain.toml": '[toolchain]\nchannel = "1.79"\n'})
+        self.assertEqual(r[("testcontainers", "image", "acme/orders")][:2], ("src/test/java/acme/OrderIT.java", 3))
+        self.assertIn(("testcontainers", "image", "library/postgres"), r)
+        self.assertFalse([k for k in r if k[2] in ("acme/never", "acme/no-import")])
+        pins = sorted(k[2] for k in r if k[0] == "toolpin")
+        self.assertEqual(pins, ["node 20", "nodejs 20.11.0", "python 3.12.1", "rust 1.79", "terraform 1.9"])
+
+    def test_heuristic_edges_and_pins_in_the_map(self):
+        m = dm.Map()
+        self.assertEqual(dm.HEURISTIC_VIAS, {"script", "ci-script", "testcontainers"})
+        self.assertEqual(m.pins, {})
 
 class CliTransportErrors(unittest.TestCase):
     """A stand-in `gh` on PATH: errors are classified and the login hint names the right command."""

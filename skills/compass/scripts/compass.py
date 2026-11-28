@@ -48,6 +48,10 @@ VIA_TEXT = {
     "cabal": "Cabal source package", "zig": "Zig dependency", "mix": "Mix dependency", "rebar": "rebar3 dependency",
     "npm-lock": "npm lockfile (transitive)", "deno": "Deno import", "gems": "Ruby gem", "composer": "Composer package",
     "pub": "Dart / Flutter package", "r-remotes": "R remote", "cpanfile": "cpanfile git dependency",
+    "compose": "Compose service", "devcontainer": "devcontainer", "skaffold": "Skaffold requires", "tilt": "Tiltfile",
+    "earthly": "Earthfile target", "nix": "Nix flake input", "nix-lock": "flake.lock (transitive)",
+    "script": "script", "testcontainers": "Testcontainers image", "ci-image": "CI job image / service",
+    "ci-needs": "CI needs", "ci-checkout": "CI checkout of another repository", "ci-script": "CI script",
 }
 
 
@@ -136,6 +140,8 @@ def edge_text(m, e, out=True):
     where = f"{e['file']}:{e['line']}" if e["line"] else e["file"]
     side = "" if out else f" in {short(m, e['src'])}"
     guess = ", name match" if e["match"] == "prefix" else ""
+    if e.get("heuristic"):
+        guess += ", heuristic"
     return f"{other} ({VIA_TEXT.get(e['via'], e['via'])}: {where}{side}{guess})"
 
 
@@ -319,6 +325,9 @@ def cmd_show(a):
         print(f"  used by ({len(inc)}):" + ("" if inc else " nothing in the map"))
         for e in inc:
             print(f"    {edge_text(m, e, False)}")
+        pins = m.pins.get(k) or []
+        if pins:
+            print("  toolchain: " + ", ".join(f"{p} ({f}:{n})" for p, f, n in pins))
         unr = m.unresolved_from(k)
         if unr:
             print(f"  internal references with no repository in the map ({len(unr)}):")

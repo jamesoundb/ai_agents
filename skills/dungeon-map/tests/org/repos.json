@@ -365,5 +365,83 @@
   "topics": [
    "perl"
   ]
+ },
+ "dev-stack": {
+  "description": "Local development stack in Compose",
+  "topics": [
+   "dev"
+  ]
+ },
+ "shared-compose": {
+  "description": "Shared Compose services",
+  "topics": [
+   "dev"
+  ]
+ },
+ "devcontainer-features": {
+  "description": "Devcontainer features",
+  "topics": [
+   "dev"
+  ]
+ },
+ "devbox": {
+  "description": "Devcontainer for the Go developers",
+  "topics": [
+   "dev"
+  ]
+ },
+ "tilt-app": {
+  "description": "Service developed with Tilt",
+  "topics": [
+   "dev"
+  ]
+ },
+ "skaffold-app": {
+  "description": "Service developed with Skaffold",
+  "topics": [
+   "dev"
+  ]
+ },
+ "earth-app": {
+  "description": "Service built with Earthly",
+  "topics": [
+   "dev"
+  ]
+ },
+ "nix-app": {
+  "description": "Service with a Nix dev shell",
+  "topics": [
+   "dev"
+  ]
+ },
+ "scripts-app": {
+  "description": "Service set up by Makefile and scripts",
+  "topics": [
+   "dev"
+  ]
+ },
+ "ci-env": {
+  "description": "Integration jobs with CI services",
+  "topics": [
+   "ci"
+  ]
+ },
+ "gha-env": {
+  "description": "Actions jobs that check out a second repository",
+  "topics": [
+   "ci"
+  ]
+ },
+ "jenkins-env": {
+  "description": "Jenkins pipeline of the legacy jobs",
+  "topics": [
+   "ci"
+  ]
+ },
+ "tc-app": {
+  "description": "Java service with Testcontainers tests",
+  "topics": [
+   "java"
+  ]
  }
 }

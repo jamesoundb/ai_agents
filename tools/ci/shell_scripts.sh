@@ -7,6 +7,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 git ls-files -z | while IFS= read -r -d '' f; do
   case "$f" in
+    # dungeon-map's test org is data: tests/seed_gitea.py fills in {HOST} / {ORG} before any of
+    # its files exists as a script, so ShellCheck would only flag the placeholders
+    skills/dungeon-map/tests/org/*) ;;
     *.sh) echo "$f" ;;
     *)
       if [ -f "$f" ] && head -n 1 -- "$f" | grep -qE '^#!.*[/ ](ba|da)?sh([[:space:]]|$)'; then

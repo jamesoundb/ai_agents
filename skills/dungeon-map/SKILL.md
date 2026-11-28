@@ -23,8 +23,10 @@ dependencies, Ruby gems, Composer, Dart / Flutter, Hex, Deno, R and Perl git sou
 Gradle (version catalogs, convention plugins, plugin ids, composite builds), sbt, Clojure, .NET
 (PackageReference, ProjectReference to sibling repositories, packages.config, paket), C and C++
 (CMake FetchContent / ExternalProject / CPM / find_package, Conan, vcpkg, Meson wraps), Rust (Cargo),
-Swift (SwiftPM, CocoaPods, Carthage), Bazel, Haskell / Zig / Elixir / Erlang git dependencies, Helm chart
-dependencies, Terraform module sources (git URLs and registry names), GitLab CI `include:` /
+Swift (SwiftPM, CocoaPods, Carthage), Bazel, Haskell / Zig / Elixir / Erlang git dependencies, local
+development environments (Compose, devcontainers, Skaffold, Tilt, Earthly, Nix flakes, repositories
+that Makefiles and scripts clone, Testcontainers images), CI job images, services and checkouts,
+toolchain pins, Helm chart dependencies, Terraform module sources (git URLs and registry names), GitLab CI `include:` /
 `trigger:` / components, GitHub and Gitea workflow and action `uses:`, Dockerfile `FROM` images
 built in the org.
 

@@ -43,9 +43,17 @@ Call it by its full path, one command per call, nothing piped or chained after i
    repositories it touches; an environment needs all of them.
    - Pick the kinds:
      - `build`: package managers, submodules, Terraform modules, base images;
-     - `ci`: includes, components, actions, reusable workflows;
+     - `ci`: includes, components, actions, reusable workflows, job images and services, other
+       repositories a job checks out;
+     - `dev`: Compose stacks, devcontainers, Skaffold, Tilt, Earthly, Nix, repositories that
+       scripts clone, Testcontainers images;
      - `deploy`: Helm charts.
-     A local build is `--kinds build`; a CI-like run adds `ci`. Leave the flag off for everything.
+     A local build is `--kinds build`. A local stack that runs ("I can't run A locally") is
+     `--kinds build,dev`, and a CI-like run adds `ci`. Leave the flag off for everything.
+   - `, heuristic` after an edge's evidence means it was found by regex in a script or in test
+     code. Name it as likely, and confirm it in the cited file:line before relying on it.
+   - `show` prints the toolchain a repository pins (`.tool-versions`, `.nvmrc`, ...), so the
+     developer knows which versions the build expects.
    - Every repository comes with the chain of evidence that pulls it in. A cycle is listed once
      under `cycles`.
    - A polyglot repository reached through one ecosystem (a Java app using a monorepo's Maven

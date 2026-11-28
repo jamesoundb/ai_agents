@@ -1,0 +1,12 @@
+services:
+  api:
+    build:
+      context: ../platform-lib
+  worker:
+    image: {HOST}/{ORG}/base-image:1
+  db:
+    image: postgres:16
+  cache:
+    image: redis:7
+include:
+  - ../shared-compose/compose.yml

@@ -1,0 +1,15 @@
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: {HOST}/{ORG}/base-image:1
+    services:
+      redis:
+        image: redis:7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: {ORG}/platform-lib
+          path: platform-lib
