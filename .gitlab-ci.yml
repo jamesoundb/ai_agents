@@ -30,8 +30,15 @@ variables:
   PIP_ROOT_USER_ACTION: ignore
   # Release tags: vMAJOR.MINOR.PATCH with an optional -suffix (v1.2.0, v1.3.0-rc.1)
   RELEASE_TAG_RE: '/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/'
+  # Which runner takes the jobs (docs/ci-runner.md). Our own runner (tools/ci/runner/setup_runner.py)
+  # takes only jobs tagged ai-agents-local. GitLab has no runner priority: untagged jobs would go to
+  # whichever runner asks first, shared runners included, and use the namespace's compute minutes.
+  # Fallback to gitlab.com's shared runners: set the project CI/CD variable RUNNER_TAG to
+  # saas-linux-small-amd64 (it overrides this default, MR pipelines included), then retry.
+  RUNNER_TAG: ai-agents-local
 
 default:
+  tags: [$RUNNER_TAG]
   image: $PYTHON_IMAGE         # Debian-based: has bash; skills need Python 3.10+
   interruptible: true          # a newer push to the same branch cancels the older pipeline
   # Shared runners pull images through one Artifact Registry quota; on 2026-11-24 four jobs died
@@ -83,6 +90,7 @@ repo-checks:
   script:
     - python3 tools/ci/check_repo.py      # frontmatter, agent->skill references, AGENTS.md in sync
     - python3 tools/ci/test_create_release.py   # the release job's API call, against a local stand-in
+    - python3 tools/ci/test_setup_runner.py     # the project runner's set-up: token only in config.toml
     # Structural check of the behavioral eval suite. Does NOT run the evals (that needs the
     # claude CLI and spends API credits) -- it catches malformed graders, uncompilable regexes
     # and missing fixtures before anyone pays for a run.

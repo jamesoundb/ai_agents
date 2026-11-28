@@ -426,7 +426,9 @@ for fixes.
 ## Contributing
 
 Changes go through a merge request. The pipeline (`.gitlab-ci.yml`) runs on every MR and must pass
-before merging. Every job is a script, so you can run the same checks before you push:
+before merging. Its jobs run on a project runner tagged `ai-agents-local`, not on gitlab.com's
+shared runners: see [docs/ci-runner.md](docs/ci-runner.md) to set one up and for the fallback to
+shared runners. Every job is a script, so you can run the same checks before you push:
 
 ```bash
 python3 tools/ci/check_repo.py          # frontmatter, agent->skill references, AGENTS.md in sync
@@ -438,6 +440,7 @@ python3 skills/cluster-graph/tests/test_kubegraph.py   # cluster-graph: one test
 python3 skills/dungeon-map/tests/test_dungeonmap.py    # dungeon-map: Gitea replay, GitHub/GitLab API shapes, extractors
 python3 skills/compass/tests/test_compass.py           # compass: plan, handoff states, seed, stale map
 python3 tools/ci/test_create_release.py # the release job's API call, against a local stand-in
+python3 tools/ci/test_setup_runner.py   # the project runner's set-up, with a stand-in glab
 tools/ci/smoke.sh                       # every skill script runs on fixtures and synthetic data
 tools/ci/setup_check.sh                 # engine set-up from an empty cache, offline use, uv, no-write message
 ```
