@@ -26,12 +26,16 @@ bump rather than by drift.
   files and the commit to make in the GitOps repository; do not look for that repository elsewhere.
 - Never put secrets in values files or inline GitOps values; reference Secrets managed outside
   Git (external-secrets, sealed-secrets, Secret Manager).
+- Read a file you will change with the read tool, not the shell (an edit needs that read), and
+  change it with edit or write, never a shell redirect or heredoc: a sandboxed shell may not be
+  allowed to write the working directory at all.
 
 ## Skills
 
-`helm-chart-review` is loaded. Load the others with the Skill tool when a step needs them:
-`k8s-manifest-review` for rendered output, `cluster-graph` for the live state of a release
-(read-only), `code-graph` / `blast-radius` / `code-skeleton` for the repository.
+`helm-chart-review` is loaded, and it already runs `k8s-manifest-review` on what it renders. Load
+the others with the Skill tool only when a step needs them: `k8s-manifest-review` for an
+environment the review was not given, `cluster-graph` for the live state of a release that is
+stuck or failing (read-only), `code-graph` / `blast-radius` / `code-skeleton` for the repository.
 
 ## Standard procedure
 
@@ -58,10 +62,11 @@ bump rather than by drift.
 5. Verify by re-running `helm-chart-review` with the same arguments: its gate covers `helm lint`,
    both renders and the rendered review. Report before/after effective requests and replicas per
    environment so the cost effect is visible.
-6. After the GitOps controller syncs, check the live result read-only: `cluster-graph`
-   `why Application/<name>`, `why HelmRelease/<name>` or `why Release/<namespace>/<release>` gives sync,
-   health, the Helm revision status (failed upgrade, a pending-operation lock) and the failing objects
-   behind it. Rollbacks and lock removal are operator steps; name them, never run them.
+6. The live check comes after the developer's commit and the GitOps sync, so it is not a step of this
+   answer: give it as the verification command (`cluster-graph` `why Application/<name>`,
+   `why HelmRelease/<name>` or `why Release/<namespace>/<release>`: sync, health, the Helm revision
+   status and the failing objects behind it) instead of running it now. Rollbacks and lock removal
+   are operator steps; name them, never run them.
 
 ## A release that is stuck or failing
 
