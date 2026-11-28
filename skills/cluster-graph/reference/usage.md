@@ -5,6 +5,7 @@
 ```bash
 scripts/run.sh snapshot [--context C] [-n NS ...] [--exclude RES] [--include RES] [--save DIR]
 scripts/run.sh snapshot --from DIR [--db PATH]        # offline: saved `kubectl get -o json` lists
+scripts/run.sh why OBJ --from DIR                     # any query on a saved snapshot, one call, nothing written
 ```
 
 - One `kubectl api-resources --verbs=list -o wide`, then one `kubectl get <resource> -A -o json` per
@@ -24,6 +25,11 @@ scripts/run.sh snapshot --from DIR [--db PATH]        # offline: saved `kubectl 
   sandbox can read `~/.cache/kubegraph` but not write it). Queries
   re-snapshot a live snapshot older than `--max-age` (default 300 s, `KUBEGRAPH_MAX_AGE`) with the same
   scope; `--refresh` forces it, `--no-refresh` never does. `--from` snapshots are never refreshed.
+- Where nothing written persists to the next call (inside `claude plugin eval`, the workspace, `$TMPDIR`
+  and `~` are read-only to Bash and `/tmp` is emptied between calls; a read-only CI job), every query
+  takes `--from DIR` and builds the saved snapshot in memory for that call (about a second on a small
+  cluster). A query whose own live snapshot cannot be written answers from memory too, with a note on
+  stderr; `snapshot` itself then fails with the one-call form to use instead.
 - `--save DIR` writes the sanitized lists, `api-resources.json` and `meta.json`: the input for `--from`,
   for sharing a cluster's state with someone who has no access, and for test fixtures.
 
