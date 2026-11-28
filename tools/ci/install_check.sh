@@ -58,6 +58,12 @@ check "AGENTS.md has the managed block"      grep -q 'BEGIN managed by install.s
 check "CLAUDE.md imports AGENTS.md"          grep -qx '@AGENTS.md' "$PROJ/CLAUDE.md"
 check "skill symlinks resolve"               test -f "$PROJ/.claude/skills/code-graph/SKILL.md"
 check "project: graph hook in settings.local.json" grep -q "code-graph/scripts/autobuild.sh" "$PROJ/.claude/settings.local.json"
+# A model name is per harness (model-<harness>, falling back to model): the navigator runs on the cheapest tier.
+check "claude navigator runs on haiku"          grep -qx 'model: haiku' "$PROJ/.claude/agents/ast-treesitter.md"
+check "antigravity navigator inherits (agy ignores agent models)" grep -qx 'model: inherit' "$PROJ/.agents/agents/ast-treesitter/agent.md"
+check "copilot navigator keeps the session model" bash -c '! grep -q "^model:" "$0"' "$PROJ/.github/agents/ast-treesitter.agent.md"
+check "other claude agents keep the session model" bash -c '! grep -q "^model:" "$0"' "$PROJ/.claude/agents/terraform.md"
+check "other antigravity agents inherit"        grep -qx 'model: inherit' "$PROJ/.agents/agents/terraform/agent.md"
 
 run_install "$WORK/uninstall.log" "$REPO/install.sh" --harness all --target "$PROJ" --uninstall
 check "uninstall leaves the project clean"   test -z "$(git -C "$PROJ" status --porcelain)"

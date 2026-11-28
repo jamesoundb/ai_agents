@@ -93,6 +93,12 @@ def folded(text, indent="  "):
     return ">\n" + "\n".join(indent + l for l in out)
 
 
+def model_for(fm, harness):
+    """The agent's model on one harness: `model-<harness>` when set, else `model`. Model names are not
+    portable (a Claude alias means nothing to Antigravity), so a cheaper tier is named per harness."""
+    return fm.get(f"model-{harness}") or fm.get("model")
+
+
 def render_claude(fm, body):
     tools = [TOOL_MAP["claude"].get(t, t) for t in fm.get("tools", [])]
     # Claude Code injects the full SKILL.md of every skill named in `skills:` into the subagent's context
@@ -105,8 +111,9 @@ def render_claude(fm, body):
     lines = ["---", f"name: {fm['name']}", f"description: {folded(fm['description'])}"]
     if tools:
         lines.append("tools: " + ", ".join(dict.fromkeys(tools)))
-    if fm.get("model") and fm["model"] != "inherit":
-        lines.append(f"model: {fm['model']}")
+    model = model_for(fm, "claude")
+    if model and model != "inherit":
+        lines.append(f"model: {model}")
     if preload:
         lines.append("skills: [" + ", ".join(preload) + "]")
     lines.append("permissionMode: default")
@@ -119,8 +126,9 @@ def render_copilot(fm, body):
     lines = ["---", f"name: {fm['name']}", f"description: {folded(fm['description'])}"]
     if tools:
         lines.append("tools: [" + ", ".join(f"'{t}'" for t in tools) + "]")
-    if fm.get("model") and fm["model"] != "inherit":
-        lines.append(f"model: {fm['model']}")
+    model = model_for(fm, "copilot")
+    if model and model != "inherit":
+        lines.append(f"model: {model}")
     lines.append("---")
     note = ""
     if fm.get("skills"):
@@ -137,7 +145,7 @@ def render_antigravity(fm, body, skills_prefix=".agents/skills"):
         lines += [f"  - {t}" for t in tools]
     lines.append("mainAgent: true")
     lines.append("subagent: true")
-    lines.append(f"model: {fm.get('model') or 'inherit'}")
+    lines.append(f"model: {model_for(fm, 'antigravity') or 'inherit'}")
     # read-only agents keep shell commands sandboxed; others may auto-run safe commands
     lines.append("commandExecutionPolicy: " + ("sandbox" if fm.get("readonly") else "auto"))
     if fm.get("skills"):

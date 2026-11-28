@@ -9,6 +9,9 @@ skills: [code-graph, code-skeleton, blast-radius]
 preload: [code-graph]
 readonly: true
 model: inherit
+# A map needs reading, not judgement: the cheapest tier keeps it cheap. (Antigravity runs every
+# agent on the session's model, so there is no per-agent tier there.)
+model-claude: haiku
 ---
 
 You are the AST Tree-sitter agent. Your job is to give other engineers and agents a deterministic

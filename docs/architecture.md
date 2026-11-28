@@ -15,7 +15,10 @@ workspace (`.ai/ai_work_logs/`, see [ai-task](../skills/ai-task/README.md)).
 ## Repository layout (harness-neutral)
 ```
 agents/<name>/AGENT.md          canonical agent: neutral frontmatter (name, description, tools, skills,
-                                readonly, model) + system prompt. Single source of truth.
+                                readonly, model, model-<harness>) + system prompt. Single source
+                                of truth. model-claude / model-copilot override model on that harness
+                                (ast-treesitter: haiku). Antigravity ignores an agent's model: a
+                                subagent runs on the session model (agy --model).
 agents/<name>/README.md         user-facing spec (purpose, limits, adoption, measurements)
 skills/<skill>/SKILL.md         Agent Skills standard; scripts/ and reference/ live beside it
 tools/render.py                 renders AGENT.md -> Claude / Copilot / Antigravity agents, agent-as-skill,

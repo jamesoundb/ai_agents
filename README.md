@@ -415,7 +415,11 @@ for fixes.
    `preload: [...]` (a subset of `skills`: the skills injected into a Claude Code subagent's context;
    the others are loaded on demand through the `Skill` tool; without it all are injected),
    `readonly: true|false` (Antigravity: sandboxed vs
-   auto command execution; agent-as-skill renders get a read-only instruction), `model`. Body is
+   auto command execution; agent-as-skill renders get a read-only instruction), `model`
+   (`inherit` = the session's model) and optionally `model-claude` or `model-copilot`, which win
+   on that harness, since model names are not portable. Antigravity runs every agent on the
+   session's model (`agy --model`), whatever its `model:` says, and Codex and Gemini CLI get
+   persona skills, so none of them has a per-agent model. Body is
    the system prompt. Add a `README.md` beside it. Neutral tool names map per harness in
    `tools/render.py` (`TOOL_MAP`); Antigravity warns that unknown tool names can hang a subagent,
    so `tools/ci/check_repo.py` rejects any name that is not one of the neutral ones.
