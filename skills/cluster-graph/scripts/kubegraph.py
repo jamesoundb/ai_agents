@@ -9,6 +9,7 @@ from that snapshot, refreshing it first when it is older than --max-age.
 
   kubegraph.py snapshot [--context C] [-n NS ...] [--save DIR]   collect and build
   kubegraph.py snapshot --from DIR                                 build from saved `kubectl get -o json` lists
+  kubegraph.py why OBJ --from DIR       any query on a saved snapshot in one call, built in memory
   kubegraph.py health [-n NS]           unhealthy objects grouped by their top owner, cluster-scoped first
   kubegraph.py why OBJ...               cause chain: owners, children, dependencies, events, logs, next step
   kubegraph.py show OBJ...              card: status, resources, owner, children, uses, used by
@@ -1226,6 +1227,17 @@ class Builder:
         if os.path.exists(tmp):
             os.remove(tmp)
         db = sqlite3.connect(tmp)
+        self.fill(db, meta)
+        db.close()
+        os.replace(tmp, path)
+
+    def memory(self, meta):
+        """The same database in memory, for one call where nothing can be written or kept."""
+        db = sqlite3.connect(":memory:")
+        self.fill(db, meta)
+        return db
+
+    def fill(self, db, meta):
         db.executescript("""
             CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE nodes(id TEXT PRIMARY KEY, kind TEXT, grp TEXT, ns TEXT, name TEXT, health TEXT,
@@ -1251,8 +1263,6 @@ class Builder:
             CREATE INDEX n_name ON nodes(name); CREATE INDEX n_ns ON nodes(ns); CREATE INDEX ev_obj ON events(obj);
         """)
         db.commit()
-        db.close()
-        os.replace(tmp, path)
 
 
 BUILTIN_KINDS = {"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "Ingress",
@@ -1372,7 +1382,11 @@ def collect(ctx, namespaces, include, exclude, timeout, jobs):
     return resources, lists, errors, server
 
 
-def cmd_snapshot(args, quiet=False):
+def cmd_snapshot(args, quiet=False, memory=False):
+    """Build the graph and write it to its database; returns the path. memory=True (a query's --from) builds
+    it in memory and returns the connection. A query's snapshot (quiet) that cannot be written anywhere is
+    kept in memory for that call: inside `claude plugin eval` the workspace, $TMPDIR and ~ are read-only to
+    Bash and /tmp is emptied between calls (2026-11-24/26), and snapshot then died in os.makedirs."""
     t0 = time.time()
     if args.from_dir:
         resources, lists, meta_in = load_dir(args.from_dir)
@@ -1393,8 +1407,23 @@ def cmd_snapshot(args, quiet=False):
     meta = {"context": ctx, "taken_at": now, "server": server, "errors": errors, "source": source,
             "namespaces": args.namespace or [], "include": args.include or [], "exclude": args.exclude or [],
             "version": VERSION}
+    if memory:
+        return b.memory(meta)
     path = db_path(args, ctx)
-    b.write(path, meta)
+    try:
+        b.write(path, meta)
+    except OSError as e:
+        tried = path if args.db else ", ".join(DB_DIRS)
+        if quiet:
+            print(f"kubegraph: cannot write a snapshot ({tried}: {e.strerror}); kept in memory for this call",
+                  file=sys.stderr)
+            return b.memory(meta)
+        src = f"--from {args.from_dir}" if args.from_dir else f"--context {ctx}"
+        raise SystemExit(
+            f"kubegraph: cannot write the snapshot: {e.filename or path}: {e.strerror} (tried {tried}). "
+            f"Nothing written here persists to the next call, so ask in one call instead: the query itself "
+            f"with {src} (for example `why OBJ {src}`) builds the graph in memory; or pass --db PATH in a "
+            f"directory that is kept") from None   # the message is the answer; the OSError chain is noise
     if args.save:
         save_dir(args.save, resources, lists, meta)
     if quiet:
@@ -1407,7 +1436,7 @@ def cmd_snapshot(args, quiet=False):
           f"{counts.get('fail', 0)} fail, {counts.get('warn', 0)} warn, {len(b.events)} event groups "
           f"in {time.time() - t0:.1f}s -> {path}")
     if args.from_dir and not args.db:
-        print(f"  query it with --context {ctx} (offline: never refreshed)")
+        print(f"  query it with --context {ctx} (offline: never refreshed), or in one call with --from {args.from_dir}")
     for e in errors[:10]:
         print(f"  not collected: {e}")
     if len(errors) > 10:
@@ -1453,7 +1482,7 @@ def load_dir(d):
 
 class Graph:
     def __init__(self, path):
-        self.db = sqlite3.connect(path)
+        self.db = path if isinstance(path, sqlite3.Connection) else sqlite3.connect(path)
         self.meta = {k: json.loads(v) for k, v in self.db.execute("SELECT key, value FROM meta")}
         self.nodes = {}
         for row in self.db.execute("SELECT id, kind, grp, ns, name, health, reason, summary, created FROM nodes"):
@@ -2748,6 +2777,10 @@ def q_reach(g, a):
 # --------------------------------------------------------------------------- CLI
 
 def open_graph(a):
+    if getattr(a, "from_dir", None):   # a saved snapshot queried directly: built in memory, nothing written
+        sa = argparse.Namespace(context=a.context, from_dir=a.from_dir, save=None, db=None, namespace=None,
+                                include=None, exclude=None, timeout=a.timeout, jobs=a.jobs)
+        return Graph(cmd_snapshot(sa, quiet=True, memory=True))
     ctx = a.context
     if a.db:
         path = a.db
@@ -2775,7 +2808,7 @@ def open_graph(a):
     return Graph(cmd_snapshot(sa, quiet=True))
 
 
-GLOBAL_OPTS = ("--context", "--db", "--timeout", "--jobs", "--max-age")
+GLOBAL_OPTS = ("--context", "--db", "--timeout", "--jobs", "--max-age", "--from")
 GLOBAL_FLAGS = ("--refresh", "--no-refresh")
 
 
@@ -2818,6 +2851,8 @@ def main(argv=None):
     q.add_argument("--refresh", action="store_true", help="re-snapshot before answering")
     q.add_argument("--no-refresh", action="store_true", help="never re-snapshot (offline)")
     q.add_argument("--max-age", type=int, default=MAX_AGE, help="re-snapshot when older (seconds)")
+    q.add_argument("--from", dest="from_dir",
+                   help="a saved snapshot directory, built in memory for this one call (nothing written)")
     q.add_argument("--max-rows", type=int, default=None)
     q.add_argument("--all", action="store_true", help="lift section caps")
     q.add_argument("--repo", help="repository whose YAML manifests define the objects (default: the git checkout of the cwd)")

@@ -537,6 +537,47 @@ class ReadOnlyCache(unittest.TestCase):
         q = self.cli("--context", "agents-test", "health", "-n", "kg-faults", tmpdir=bad_tmp, cwd=ws)
         self.assertEqual(q.returncode, 0, q.stderr[-800:])
 
+    def nothing_writable(self):
+        """~/.cache, $TMPDIR and ./.kubegraph all unusable: `claude plugin eval` 2026-11-26, where the
+        workspace is read-only to Bash too and /tmp is emptied between calls."""
+        bad_tmp = os.path.join(self.tmp, "tmpfile")
+        open(bad_tmp, "w").close()
+        ws = os.path.join(self.tmp, "ws")
+        os.makedirs(ws)
+        open(os.path.join(ws, ".kubegraph"), "w").close()
+        return bad_tmp, ws
+
+    def test_snapshot_with_nothing_writable_says_how_to_ask_in_one_call(self):
+        # It died with an OSError traceback in Builder.write; the agent then read the JSON by hand.
+        bad_tmp, ws = self.nothing_writable()
+        r = self.cli("snapshot", "--from", FIXTURE, tmpdir=bad_tmp, cwd=ws)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("kubegraph: cannot write the snapshot", r.stderr)
+        self.assertIn(f"`why OBJ --from {FIXTURE}`", r.stderr)
+
+    def test_query_from_a_saved_snapshot_in_one_call_writes_nothing(self):
+        bad_tmp, ws = self.nothing_writable()
+        before = sorted(os.walk(self.tmp))
+        q = self.cli("why", "deploy/uses-pvc", "--from", FIXTURE, "--no-logs", tmpdir=bad_tmp, cwd=ws)
+        self.assertEqual(q.returncode, 0, q.stderr[-800:])
+        self.assertIn("cause: StorageClass/does-not-exist missing", q.stdout)
+        self.assertEqual(sorted(os.walk(self.tmp)), before)                  # no database anywhere
+        w = self.cli("--from", FIXTURE, "waste", tmpdir=bad_tmp, cwd=ws)    # option before the command too
+        self.assertEqual(w.returncode, 0, w.stderr[-800:])
+        self.assertIn("disks nothing mounts", w.stdout)
+
+    def test_query_snapshot_that_cannot_be_written_is_kept_in_memory(self):
+        # A query's own (live) snapshot: answered from memory rather than failing.
+        sa = argparse_ns(context=None, from_dir=FIXTURE, save=None, namespace=None, include=None, exclude=None,
+                         timeout=30, jobs=1)
+        sa.db = os.path.join(self.home, ".cache", "kubegraph", "x.db")        # under a plain file
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            got = kg.cmd_snapshot(sa, quiet=True)
+        self.assertIsInstance(got, sqlite3.Connection)
+        self.assertIn("kept in memory for this call", err.getvalue())
+        self.assertEqual(kg.Graph(got).h("PersistentVolumeClaim/kg-faults/data-pending")[:2], ("fail", "ProvisioningFailed"))
+
 
 class SnapshotDirs(unittest.TestCase):
     """A sandbox can read ~/.cache/kubegraph but not write it, so snapshot writes elsewhere ($TMPDIR).

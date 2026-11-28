@@ -225,21 +225,25 @@ for it and enforces each case's own value, so measuring what a case needs requir
 runs per agent case at `--max-turns 60` (Opus 5.5, CLI 2.1.331): the cap is 1.5 x the most turns
 any run used (the snapshot cases include the eval-sandbox workaround below).
 
-| case | turns used | max_turns |
-|---|---|---|
-| `agent-build-triage` | 7-8 | 12 |
-| `agent-terraform-review` | 9-10 | 15 |
-| `agent-k8s-rightsize` | 6-7 | 11 |
-| `agent-k8s-guardrails` | 10-18 | 27 |
-| `agent-helm-oversized` | 10-17 | 26 |
-| `agent-helm-stuck-releases` | 17-23 | 35 |
-| `agent-k8s-node-down` | 11-19 | 29 |
-| `agent-k8s-reach` | 13-19 | 29 |
-| `agent-k8s-troubleshoot` | 16-24 | 36 |
-| `agent-k8s-waste` | 20-27 | 41 |
-| `agent-direct-lookup` | 4-10 | 10 (not changed) |
-| `agent-kotlin-lookup` | 7-8 | 10 (not changed) |
-| `agent-python-resolution` | 4-8 | 10 (not changed) |
+| case | turns used | max_turns | 2026-11-26 re-run: score, turns, cost |
+|---|---|---|---|
+| `agent-build-triage` | 7-8 | 12 | - |
+| `agent-terraform-review` | 9-10 | 15 | - |
+| `agent-k8s-rightsize` | 6-7 | 11 | 1.00, 8, $0.18 |
+| `agent-k8s-guardrails` | 10-18 | 27 | 1.00, 14, $0.34 |
+| `agent-helm-oversized` | 10-17 | 26 | 1.00, 23, $0.48 |
+| `agent-helm-stuck-releases` | 17-23 | 35 | 1.00, 22, $0.56 |
+| `agent-k8s-node-down` | 11-19 | 29 | 1.00, 16, $0.37 |
+| `agent-k8s-reach` | 13-19 | 29 | 1.00, 17, $0.42; `--from`: 1.00, 10, $0.26 |
+| `agent-k8s-troubleshoot` | 16-24 | 36 | 1.00, 17, $0.41 |
+| `agent-k8s-waste` | 20-27 | 41 | 0.89, 20, $0.74; `--from`: 1.00, 17, $0.52 |
+| `agent-direct-lookup` | 4-10 | 10 (not changed) | - |
+| `agent-kotlin-lookup` | 7-8 | 10 (not changed) | - |
+| `agent-python-resolution` | 4-8 | 10 (not changed) | - |
+
+The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
+`--from` marks the waste and reach re-runs (2026-11-28) with the one-call `--from cluster-snapshot` queries.
+helm-oversized's 23 turns came from a heredoc write that failed in the eval sandbox, not from the agent.
 
 The skill cases are not calibrated yet; `code-graph-callers` used all 10 of its 10.
 
@@ -375,10 +379,11 @@ Known limits on Claude Code:
   sandbox, which is why manifests can still be changed. Every Bash result carries a
   `cwd-*: Read-only file system` line from the CLI itself. The scaffold therefore seeds and
   pre-fetches everything the engines load (`prepare.sh`: the operator's venv and grammars, then
-  `run.sh --setup`). cluster-graph's `snapshot`, then query, workflow cannot work there: agents in
-  the five snapshot cases chain both into one command or read `cluster-snapshot/*.json` by hand,
-  so `01-uses-reach` / `01-uses-waste` can fail for that reason alone. In an ordinary sandboxed
-  session `$TMPDIR` persists and kubegraph keeps its snapshot there.
+  `run.sh --setup`). cluster-graph's `snapshot`, then query, workflow cannot work there, so every
+  query takes `--from cluster-snapshot` and builds the graph in memory for that one call (since
+  2026-11-28; before that `snapshot` died with an OSError traceback, agents read
+  `cluster-snapshot/*.json` by hand and `01-uses-waste` / `01-uses-reach` failed for that reason
+  alone). In an ordinary sandboxed session `$TMPDIR` persists and kubegraph keeps its snapshot there.
 - The eval-time plugin `agent` setting is undocumented; see Running.
 
 Also verified: the fixture provokes every behavior its graders assert on (each checked
