@@ -1,7 +1,7 @@
 ---
 type: regex
 target: "last_message"
-pattern: 'evidence.{0,4000}limits'
+pattern: 'evidence.{0,4000}limits|limits.{0,4000}evidence'
 flags: "is"
 match: "contains"
 ---

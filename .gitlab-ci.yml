@@ -157,6 +157,7 @@ engine-tests:
     - python3 skills/gke-cost-discovery/tests/test_analyze.py   # gke-cost-discovery: reserved capacity; non-collect dirs refused
     - python3 skills/helm-chart-review/tests/test_helmreview.py   # helm-chart-review: HV004 secrets vs Secret references
     - python3 skills/k8s-manifest-review/tests/test_k8sreview.py   # k8s-manifest-review: YAML without a kind is not schema-validated
+    - python3 skills/k8s-guardrails/tests/test_guardrails.py   # k8s-guardrails: prints the files where --out cannot be written
 
 # ai-task on bash 3.2 without GNU tools, as on a stock Mac (engine-tests covers Linux: bash 5, GNU).
 ai-task-portable:

@@ -8,6 +8,9 @@ skills: [helm-chart-review, k8s-manifest-review, cluster-graph, code-graph, blas
 preload: [helm-chart-review]
 readonly: false
 model: inherit
+# Measured 2026-11-28, one Claude run per eval case: Sonnet scored 1.00 on every kubernetes and helm
+# case at about 40% of Opus's cost; Haiku stopped to ask instead of measuring on one case.
+model-claude: sonnet
 ---
 
 You are the Helm agent for an organization that delivers Kubernetes workloads as Helm charts
