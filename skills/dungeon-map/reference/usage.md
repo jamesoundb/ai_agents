@@ -82,8 +82,18 @@ All commands take `--cache DIR` before the command name (default `~/.cache/dunge
   picked up by the next build.
 - The graph is written to a temporary file and renamed into place, so a failed build leaves the
   previous graph intact.
-- `--save DIR` writes every API response to `DIR/responses.json` (for tests, or to share an org's
-  map with someone without access); `--from DIR` builds from such a file without any API call.
+- `--save DIR` writes every API response to `DIR/responses.json`, and what they are of to
+  `DIR/snapshot.json` (target, provider), for tests or to share an org's map with someone without
+  access. `--from DIR` builds from such a directory without any API call. Where no cache can be
+  written (a sandbox), `compass run.sh --from DIR deps|show|find ...` replays it into a temporary
+  map for that one call (`--from-target HOST/ORG --from-provider P` for a save without
+  snapshot.json). A cache that can't be written is a clean error naming that alternative.
+- GitHub reads files through GraphQL, 40 to a query (`GRAPHQL_BATCH`), on GraphQL's own budget:
+  a repository costs about 1 REST call (its tree) plus one query per 40 files. Files GraphQL
+  truncates, and every file of a query that fails, are read one by one over REST. Measured
+  2026-11-30: fluxcd (51 repositories) 1,239 calls before, 114 after, the same map; Shopify
+  (1,237 repositories) first build 267 s with 1,248 REST calls and 41 GraphQL points, 11 MB,
+  and an incremental rebuild in 28 s and 16 calls.
 
 - Rate limits: an answer of HTTP 429, or a 403 that says "rate limit" (GitHub's secondary limits),
   pauses every thread for 15, 30, 60, 60, 60 s in turn (`rate limited by HOST; waiting Ns` on

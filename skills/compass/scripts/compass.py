@@ -13,11 +13,15 @@ calls a provider API. The workspace is the nearest parent of the working directo
 --workspace) that contains .ai/, as for ai-task.
 """
 import argparse
+import contextlib
+import io
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "dungeon-map", "scripts"))
@@ -691,6 +695,12 @@ def main(argv=None):
     # --cache works before the command (as in dungeon-map) or after it; SUPPRESS keeps the
     # subcommand's default from overwriting a value given before the command.
     ap.add_argument("--cache", default=None, help=f"dungeon-map cache (default {dm.CACHE})")
+    ap.add_argument("--from", dest="from_dir", metavar="DIR",
+                    help="query a saved snapshot (dungeon-map build --save DIR) directly: the map is built in a "
+                         "temporary directory for this one call, so no cache has to be writable")
+    ap.add_argument("--from-target", metavar="HOST/ORG", help="with --from: the org the snapshot is of, when "
+                                                              "DIR has no snapshot.json (older saves)")
+    ap.add_argument("--from-provider", choices=dm.PROVIDERS, help="with --from and --from-target: its provider")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--cache", default=argparse.SUPPRESS, help=f"dungeon-map cache (default {dm.CACHE})")
     common.add_argument("--host", action="append", help="only graphs of this host (repeatable)")
@@ -729,8 +739,34 @@ def main(argv=None):
     sd = sub.add_parser("seed", parents=[common, ws], help="write map facts into the repositories' reference files")
     sd.add_argument("repos", nargs="+")
     a = ap.parse_args(argv)
-    return {"status": cmd_status, "find": cmd_find, "show": cmd_show, "plan": cmd_plan,
-            "handoff": cmd_handoff, "deps": cmd_deps, "seed": cmd_seed}[a.cmd](a)
+    run = {"status": cmd_status, "find": cmd_find, "show": cmd_show, "plan": cmd_plan,
+           "handoff": cmd_handoff, "deps": cmd_deps, "seed": cmd_seed}[a.cmd]
+    if not a.from_dir:
+        return run(a)
+    return from_snapshot(a, run)
+
+
+def from_snapshot(a, run):
+    """Replay a saved snapshot into a temporary map, run the command on it, and remove it again:
+    for a teammate's `build --save` when nothing writable survives between calls (an eval sandbox)."""
+    target, provider = dm.snapshot_target(a.from_dir)
+    target, provider = a.from_target or target, a.from_provider or provider
+    if not target:
+        print(f"compass: {a.from_dir} has no {dm.SNAPSHOT_FILE}; say what it is a snapshot of: "
+              "--from-target HOST/ORG --from-provider github|gitlab|gitea")
+        return 2
+    tmp = tempfile.mkdtemp(prefix="compass-from-")
+    try:
+        argv = ["--cache", tmp, "build", target, "--from", a.from_dir] + (["--provider", provider] if provider else [])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            rc = dm.main(argv)
+        if rc:
+            print(f"compass: could not read the snapshot in {a.from_dir}: {err.getvalue().strip()[-300:]}")
+            return rc
+        a.cache = tmp
+        return run(a)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

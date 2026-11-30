@@ -31,7 +31,9 @@ Call it by its full path, one command per call, nothing piped or chained after i
    | clone commands for repositories you already chose | `handoff REPO... --slug S` |
    | which maps exist and how old they are | `status` |
 
-   REPO is a path (`acme/payments-api`), a bare name when it is unique, or a URL.
+   REPO is a path (`acme/payments-api`), a bare name when it is unique, or a URL. To query a
+   teammate's saved snapshot (`dungeon-map build --save DIR`) without a writable cache, put
+   `--from DIR` before the command: the map is replayed for that one call.
 2. **Judge the proposal.** `plan` proposes up to 3 repositories (`--max`) whose name, topics,
    description or README match the problem's words, with the matched words as the reason, and lists
    their direct dependencies and dependents as `related`, each with the file:line that links them.
