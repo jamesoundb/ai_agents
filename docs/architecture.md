@@ -82,10 +82,13 @@ Per-harness folder paths live in one place, `loose_layout()` and `agent_file()`,
 install/uninstall. Every detected install is pre-flighted before any is written. Loose installs
 are then pruned (`prune_stale`) of our files whose agent or skill no longer exists in the repo,
 except the harness's own plugin folder (Claude's sits in `~/.claude/skills/ai-agents`); plugins
-are rebuilt whole anyway. An install that holds every agent in the repo counts as full:
-its skill list becomes every skill, so new skills arrive with `--update`. Narrowed installs keep
-their lists. New agents are only reported, because a full install missing a new agent cannot be
-told apart from one narrowed with `--agents`.
+are rebuilt whole anyway. Every agent file gets a second marker line saying how the install
+chose: `EVERY_AGENT` ("every agent", made without `--agents`/`--skills`) or `CHOSEN` (narrowed with
+either). On `--update` an "every agent" install gets every agent in the repo, new ones included
+(minus an agent whose file is the developer's own, which is kept), and every skill; a "chosen" one
+keeps its lists, and new agents and skills are only reported. A file with neither line comes from
+an install made before them: holding every agent it counts as full and is marked then. The line is
+what tells a new agent from one left out on purpose: both look the same on disk.
 Installs linked into another clone are skipped with the path; in an install that mixes links into
 both clones, the other clone's skills are named and left out of the refresh (`D_OTHER_SKILLS`).
 An agent file without the marker is kept and named. `--update --force` takes over exactly those

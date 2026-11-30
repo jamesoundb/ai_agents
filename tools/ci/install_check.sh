@@ -230,6 +230,7 @@ HOME="$UH" run_install "$WORK/u4.log" "$UR/install.sh" --harness copilot --scope
 echo "UPSTREAM-EDIT-7f3" >> "$UR/agents/ast-treesitter/AGENT.md"
 rm -rf "$UR/agents/build-pipeline" "$UR/skills/teamcity-config-review"
 mkdir -p "$UR/skills/zz-new-skill"; printf -- '---\nname: zz-new-skill\ndescription: test.\n---\nbody\n' > "$UR/skills/zz-new-skill/SKILL.md"
+mkdir -p "$UR/agents/zz-new-agent"; printf -- '---\nname: zz-new-agent\ndescription: test.\ntools: [read]\nmodel: inherit\n---\nbody\n' > "$UR/agents/zz-new-agent/AGENT.md"
 HOME="$UH" run_install "$WORK/upd.log" "$UR/install.sh" --update
 for f in .claude/agents/ast-treesitter.md .gemini/config/agents/ast-treesitter/agent.md \
          .gemini/config/skills/ast-treesitter/SKILL.md .gemini/extensions/ai-agents/skills/ast-treesitter/SKILL.md; do
@@ -249,6 +250,32 @@ check "full install gets the new skill"          test -L "$UH/.claude/skills/zz-
 check "full install gets it as a plugin too"     test -e "$UH/.gemini/extensions/ai-agents/skills/zz-new-skill"
 check "narrowed install: new skill not added"    test ! -e "$UH/.copilot/skills/zz-new-skill"
 check "narrowed install: new skill named"        grep -q 'not in this install: agents: .*skills: zz-new-skill' "$WORK/upd.log"
+# An agent added upstream reaches every install made without --agents (each is marked "every agent"),
+# loose, plugin and agents-as-skills alike; an install narrowed with --agents only names it.
+check "full install gets the new agent"          test -f "$UH/.claude/agents/zz-new-agent.md"
+check "full antigravity install gets it"         test -f "$UH/.gemini/config/agents/zz-new-agent/agent.md" -a -f "$UH/.gemini/config/skills/zz-new-agent/SKILL.md"
+check "full plugin install gets it"              test -f "$UH/.gemini/extensions/ai-agents/skills/zz-new-agent/SKILL.md"
+check "narrowed install: new agent not added"    test ! -e "$UH/.copilot/agents/zz-new-agent.agent.md"
+check "narrowed install: new agent named"        grep -q 'not in this install: agents: .*zz-new-agent' "$WORK/upd.log"
+# A full install made before the "every agent" mark holds every agent: --update marks it, so the
+# next agent added upstream reaches it too.
+UL="$WORK/upd-legacy"; mkdir -p "$UL"
+HOME="$UL" run_install "$WORK/ul1.log" "$UR/install.sh" --harness claude --scope user
+for f in "$UL"/.claude/agents/*.md; do grep -v 'ai_agents install: every agent' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
+check "legacy full install starts unmarked"      test -z "$(grep 'every agent' "$UL/.claude/agents/terraform.md")"
+HOME="$UL" run_install "$WORK/ul2.log" "$UR/install.sh" --update
+check "update marks a legacy full install"       grep -q 'ai_agents install: every agent' "$UL/.claude/agents/terraform.md"
+# An install narrowed with --skills alone is narrowed too: --update adds no new agent and no new skill.
+USR="$WORK/upd-repo-skills"; copy_repo "$USR"; USH="$WORK/upd-skills"; mkdir -p "$USH"
+HOME="$USH" run_install "$WORK/us1.log" "$USR/install.sh" --harness claude --scope user --skills code-graph
+mkdir -p "$USR/agents/zz-later-agent" "$USR/skills/zz-later-skill"
+printf -- '---\nname: zz-later-agent\ndescription: test.\ntools: [read]\nmodel: inherit\n---\nbody\n' > "$USR/agents/zz-later-agent/AGENT.md"
+printf -- '---\nname: zz-later-skill\ndescription: test.\n---\nbody\n' > "$USR/skills/zz-later-skill/SKILL.md"
+HOME="$USH" run_install "$WORK/us2.log" "$USR/install.sh" --update
+check "--skills install: new agent not added"    test ! -e "$USH/.claude/agents/zz-later-agent.md"
+check "--skills install: new skill not added"    test ! -e "$USH/.claude/skills/zz-later-skill"
+check "--skills install: no other skill added"   test ! -e "$USH/.claude/skills/dungeon-map"
+check "--skills install: new ones named"         grep -q 'not in this install: agents: .*zz-later-agent.*skills: .*zz-later-skill' "$WORK/us2.log"
 check "update keeps their skill"                 grep -qx MINE "$UH/.agents/skills/my-own-skill/SKILL.md"
 check "update keeps their symlink"               test "$(readlink "$UH/.agents/skills/linked")" = "$UH/elsewhere/linked"
 check "update keeps their config/skills link"    test -L "$UH/.gemini/config/skills"

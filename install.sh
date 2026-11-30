@@ -130,6 +130,7 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 # Which agents/skills to install: explicit lists or everything in the repo.
 if [ -n "$ONLY_AGENTS" ]; then AGENTS="${ONLY_AGENTS//,/ }"; else AGENTS="$(for d in "$AGENTS_SRC"/*/; do basename "$d"; done | tr "\n" " ")"; fi
+if [ -n "$ONLY_AGENTS$ONLY_SKILLS" ]; then EVERY=0; else EVERY=1; fi
 # install-agents is the bootstrap skill of this repo; it is only installed when named explicitly.
 if [ -n "$ONLY_SKILLS" ]; then SKILLS="${ONLY_SKILLS//,/ }"; else SKILLS="$(for d in "$SKILLS_SRC"/*/; do n="$(basename "$d")"; [ "$n" = install-agents ] || printf '%s ' "$n"; done)"; fi
 # Agents declare the skills they need; make sure those are included.
@@ -149,6 +150,14 @@ log() { printf '  %s\n' "$*"; }
 # before markers existed, when its content is exactly what we render now). --force overrides.
 MARKER="<!-- installed by ai_agents install.sh; edit the repo and re-run the installer instead -->"
 MARKER_FILE=".installed-by-ai-agents"
+# A second line in every agent file says how the install chose its agents and skills. Made without
+# --agents/--skills it had everything, so --update gives it the agents and skills added upstream;
+# narrowed with either, --update keeps its lists. Nothing else can tell a new agent from one left
+# out on purpose. EVERY (1 or 0) says which line the install being written gets; files with neither
+# line come from installs made before the lines existed.
+EVERY_AGENT="<!-- ai_agents install: every agent (install.sh --update adds new ones) -->"
+CHOSEN="<!-- ai_agents install: chosen agents and skills (install.sh --update keeps the lists) -->"
+marker_lines() { printf '%s\n' "$MARKER"; if [ "${EVERY:-0}" = 1 ]; then printf '%s\n' "$EVERY_AGENT"; else printf '%s\n' "$CHOSEN"; fi; }
 # Codex, Gemini CLI and Antigravity can share one skills folder (Codex and Gemini CLI at user scope,
 # Codex and Antigravity in a project, or a folder linked to another) and write identical files
 # there, so a loose install of theirs also lists its tool in this file for --update.
@@ -242,7 +251,7 @@ write_rendered() {  # write_rendered <renderer> <agent> <out_file> [extra render
   guard_agent "$1" "$2" "$3" ${4:+"$4"}
   [ "$DRY" = 1 ] && return 0   # pre-flight: create nothing, so a refusal leaves no trace
   mkdir -p "$(dirname "$3")"
-  { python3 "$RENDER" "$1" "$AGENTS_SRC/$2/AGENT.md" ${4:+"$4"}; printf '%s\n' "$MARKER"; } > "$3"
+  { python3 "$RENDER" "$1" "$AGENTS_SRC/$2/AGENT.md" ${4:+"$4"}; marker_lines; } > "$3"
   log "agent  $3  <- rendered ($1)"
 }
 
@@ -407,9 +416,9 @@ install_plugin() {  # install_plugin <harness>
       codex|gemini) mkdir -p "$PD/skills/$a"; out="$PD/skills/$a/SKILL.md"; r=skill ;;  # persona skills
     esac
     if [ "$r" = antigravity ]; then
-      { python3 "$RENDER" antigravity "$AGENTS_SRC/$a/AGENT.md" "$prefix"; printf '%s\n' "$MARKER"; } > "$out"
+      { python3 "$RENDER" antigravity "$AGENTS_SRC/$a/AGENT.md" "$prefix"; marker_lines; } > "$out"
     else
-      { python3 "$RENDER" "$r" "$AGENTS_SRC/$a/AGENT.md"; printf '%s\n' "$MARKER"; } > "$out"
+      { python3 "$RENDER" "$r" "$AGENTS_SRC/$a/AGENT.md"; marker_lines; } > "$out"
     fi
   done
   if has_code_graph; then
@@ -745,7 +754,7 @@ detect_install() {  # detect_install <harness> <plugin|loose>: sets D_PLUGIN D_M
   # The two kinds are detected separately: a harness can have both (a plugin added next to a
   # regular install), and each must be refreshed.
   local h="$1" kind="$2" s a f
-  D_PLUGIN=0; D_MODE="link"; D_AGENTS=""; D_SKILLS=""; D_AS=0; D_OTHER=""; D_OTHER_SKILLS=""; D_UNMARKED=""
+  D_PLUGIN=0; D_MODE="link"; D_AGENTS=""; D_SKILLS=""; D_AS=0; D_OTHER=""; D_OTHER_SKILLS=""; D_UNMARKED=""; D_UNMARKED_AGENTS=""; D_EVERY=0; D_CHOSEN=0
   if [ "$kind" = plugin ]; then
     { [ "$h" = gemini ] && [ "$SCOPE" = project ]; } && return 0
     plugin_layout "$h"
@@ -762,7 +771,8 @@ detect_install() {  # detect_install <harness> <plugin|loose>: sets D_PLUGIN D_M
           copilot) f="$PD/agents/$a.agent.md" ;;
           *) f="$PD/skills/$a/SKILL.md" ;;
         esac
-        [ -f "$f" ] && D_AGENTS="$D_AGENTS $a"
+        [ -f "$f" ] || continue
+        D_AGENTS="$D_AGENTS $a"; grep -qxF "$EVERY_AGENT" "$f" && D_EVERY=1; grep -qxF "$CHOSEN" "$f" && D_CHOSEN=1
       done
     fi
     return 0
@@ -782,12 +792,12 @@ detect_install() {  # detect_install <harness> <plugin|loose>: sets D_PLUGIN D_M
   done
   for a in $ALL_AGENTS; do
     f="$(agent_file "$h" "$a")"
-    if marked_file "$f"; then D_AGENTS="$D_AGENTS $a"
+    if marked_file "$f"; then D_AGENTS="$D_AGENTS $a"; grep -qxF "$EVERY_AGENT" "$f" && D_EVERY=1; grep -qxF "$CHOSEN" "$f" && D_CHOSEN=1
     elif [ -f "$f" ]; then
       # an agent file without our marker: an install older than the marker, or the developer's
       # own file. Taken over only with --force; otherwise named so the developer can decide.
       if [ "$FORCE" = 1 ]; then D_AGENTS="$D_AGENTS $a"; TAKEOVER_FILES="${TAKEOVER_FILES:-} $f"
-      else D_UNMARKED="$D_UNMARKED $f"; fi
+      else D_UNMARKED="$D_UNMARKED $f"; D_UNMARKED_AGENTS="$D_UNMARKED_AGENTS $a"; fi
     fi
     [ "$h" = antigravity ] && marked_file "$SK/$a/SKILL.md" && D_AS=1
   done
@@ -907,17 +917,21 @@ if [ "$UPDATE" = 1 ]; then
       log "keep   $f: no installer marker (an install older than the marker, or your own file);"
       log "       not updated. If it is ours, add --force to take it over"
     done
-    # An install holding every agent in the repo was a full install: give it every skill, so
-    # skills added upstream arrive with --update. A narrowed install (--agents/--skills) keeps its
-    # lists. A newly added agent cannot be told apart from a narrowed one, so it is only named.
-    if [ -z "$(missing_from "$D_AGENTS" "$ALL_AGENTS")" ]; then
+    # An install marked "every agent" (made without --agents/--skills) gets the agents added
+    # upstream: every agent but one whose file is the developer's own (named above, kept as it is).
+    # One with neither line (made before them) holding every agent in the repo was a full install
+    # too, and is marked now. A full install also gets every skill, so skills added upstream arrive
+    # with --update. A narrowed install ("chosen") keeps its lists; new ones are only named.
+    if [ "$D_EVERY" = 1 ]; then D_AGENTS="$(missing_from "$D_UNMARKED_AGENTS" "$ALL_AGENTS")"
+    elif [ "$D_CHOSEN" = 0 ] && [ -z "$(missing_from "$D_AGENTS" "$ALL_AGENTS")" ]; then D_EVERY=1; fi
+    if [ "$D_EVERY" = 1 ]; then
       for s in $(missing_from install-agents "$ALL_SKILLS"); do
         case " $D_SKILLS " in *" $s "*) ;; *) D_SKILLS="$D_SKILLS $s" ;; esac
       done
     fi
     FOUND="$FOUND $h:$kind"
     # bash 3.2 has no associative arrays: one variable set per install (harness + kind)
-    eval "U_${h}_${kind}_PLUGIN=\$D_PLUGIN U_${h}_${kind}_MODE=\$D_MODE U_${h}_${kind}_AGENTS=\$D_AGENTS U_${h}_${kind}_SKILLS=\$D_SKILLS U_${h}_${kind}_AS=\$D_AS U_${h}_${kind}_OTHER=\$D_OTHER_SKILLS"
+    eval "U_${h}_${kind}_PLUGIN=\$D_PLUGIN U_${h}_${kind}_MODE=\$D_MODE U_${h}_${kind}_AGENTS=\$D_AGENTS U_${h}_${kind}_SKILLS=\$D_SKILLS U_${h}_${kind}_AS=\$D_AS U_${h}_${kind}_OTHER=\$D_OTHER_SKILLS U_${h}_${kind}_EVERY=\$D_EVERY"
   done; done
   # During --update, --force only takes over the unmarked agent files detection named
   # (TAKEOVER_FILES); every other path keeps the normal guard, so a developer's own same-named
@@ -926,7 +940,7 @@ if [ "$UPDATE" = 1 ]; then
   [ -n "$FOUND" ] || { echo "update: nothing installed from this clone at scope=$SCOPE; install first (see --help)"; exit 0; }
   use_detected() {  # load the stored detection for install <harness>:<kind> into run_harnesses' variables
     local u="${1%%:*}_${1#*:}"
-    eval "PLUGIN=\$U_${u}_PLUGIN MODE=\$U_${u}_MODE AGENTS=\$U_${u}_AGENTS AGENT_SKILLS=\$U_${u}_AS"
+    eval "PLUGIN=\$U_${u}_PLUGIN MODE=\$U_${u}_MODE AGENTS=\$U_${u}_AGENTS AGENT_SKILLS=\$U_${u}_AS EVERY=\$U_${u}_EVERY"
     eval "SKILLS=\$U_${u}_SKILLS OTHER_SKILLS=\$U_${u}_OTHER"
     SKILLS="$(with_declared_skills "$AGENTS" "$SKILLS")"
     # links into another clone stay as they are, even where a full install would add the skill
