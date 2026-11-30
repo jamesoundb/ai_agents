@@ -91,9 +91,21 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   For a Service whose selector matches nothing it prints the closest pod label sets.
 - `why` and `show` print where the repository defines the
   object (`defined at path:line`, pods and ReplicaSets mapped to their top owner), or `not defined in this
-  repository`. Plain YAML only (block or flow `metadata`, up to 3,000 files); Helm templates and Kustomize
-  name transforms are not resolved. The repository is `--repo DIR`, else the git checkout of the working
-  directory, else the working directory itself (never `$HOME` or `/`). `--no-repo` skips the scan.
+  repository`. YAML files (block or flow `metadata`, up to 3,000 files), plus what renders them:
+  - **Helm:** an object a Helm release deployed points at its chart template,
+    `chart/templates/deployment.yaml:2 (template of chart kg-shop 0.1.0, Release/kg-helm/kg-cart; values:
+    chart/values.yaml)`: the release's own record names the template (its `# Source:` lines), and the chart
+    is found by its `Chart.yaml` name; the fix usually belongs in a values file, not the template. A chart
+    that is not in the repository: `not defined in this repository: rendered by kg-shop/templates/... (chart
+    kg-shop 0.1.0, Release/...)`. At snapshot time the release record is decoded in memory and only the chart
+    name, version and the template of each rendered object are kept; its values and manifest are not.
+  - **Kustomize:** an object an overlay renamed, moved or patched points at the base file with the overlays
+    that change it, `base/web.yaml:2 (kustomize overlays/kg: namePrefix ok-, patch overlays/kg/replicas.yaml,
+    namespace kg-faults)`. Followed: resources/bases/components, namePrefix, nameSuffix, namespace, patches,
+    patchesStrategicMerge, patchesJson6902. Not followed: remote resources, generators (hashed names),
+    replacements.
+  The repository is `--repo DIR`, else the git checkout of the working directory, else the working directory
+  itself (never `$HOME` or `/`). `--no-repo` skips the scan.
 - For a `missing` cause, `why` lists the existing objects of that kind with the closest names (same
   namespace first, same name in another namespace flagged, the default StorageClass marked); for
   `missing key`, the keys the ConfigMap/Secret does have. Webhook configurations get one line per

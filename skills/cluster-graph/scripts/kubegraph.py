@@ -21,17 +21,21 @@ from that snapshot, refreshing it first when it is older than --max-age.
   kubegraph.py overview                 namespaces: pods, requests vs usage, unhealthy counts
 
 Read-only by construction: kubectl() refuses any verb other than get, api-resources, logs, version and
-`config current-context`. Secret values are never stored (data/stringData are reduced to key names),
-ConfigMaps keep key names only, the last-applied annotation and managedFields are dropped, and string
+`config current-context`. Secret values are never stored (data/stringData are reduced to key names; a
+Helm release record keeps its chart name and version and the template of each rendered object, decoded in
+memory, never its values or manifest), ConfigMaps keep key names only, the last-applied annotation and managedFields are dropped, and string
 values under credential-like keys are redacted. Stdlib only, Python 3.10+.
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import concurrent.futures as cf
 import datetime as dt
 import difflib
 import fnmatch
+import gzip
 import json
 import os
 import re
@@ -289,6 +293,74 @@ def _redact(node, parent_key=""):
             _redact(v, parent_key)
 
 
+HELM_SOURCES_CAP = 2000     # rendered objects kept per release revision
+
+
+def _doc_kind_name(doc):
+    """(kind, name) of one YAML document, from its top-level `kind:` and `metadata` (block or flow); line-based."""
+    kind = name = None
+    in_md, md_indent = False, None
+    for l in doc.splitlines():
+        m = _YAML_TOP.match(l)
+        if m and kind is None:
+            kind = m.group(1)
+            continue
+        if l.startswith("metadata:"):
+            rest = l[len("metadata:"):].strip()
+            if rest.startswith("{"):
+                mn = re.search(_FLOW_KEY.format("name"), rest)
+                name = name or (mn.group(1) if mn else None)
+            else:
+                in_md = True
+            continue
+        if in_md:
+            if l and not l[0].isspace():
+                in_md = False
+                continue
+            if not l.strip() or l.strip().startswith("#"):
+                continue
+            indent = len(l) - len(l.lstrip())
+            md_indent = md_indent or indent
+            m = re.match(r"\s+name:\s*['\"]?([^'\"\s#]+)", l)
+            if indent == md_indent and m:
+                name = name or m.group(1)
+    return kind, name
+
+
+def helm_release_payload(obj):
+    """Which chart template rendered each object of a Helm 3 release revision (storage Secret type
+    helm.sh/release.v1, or a ConfigMap labelled owner=helm: base64 of gzip of the release JSON, base64 once
+    more as Secret data). Decoded in memory while the object is sanitized; only the chart's name and version
+    and [kind, name, template path] per rendered object (the manifest's `# Source:` lines, hooks included)
+    are returned. The values (`config`), the manifest and everything else are dropped with the data."""
+    blob = (obj.get("data") or {}).get("release")
+    if not isinstance(blob, str):
+        return None
+    try:
+        raw = base64.b64decode(blob)
+        if obj.get("kind") == "Secret":
+            raw = base64.b64decode(raw)
+        if raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+        rel = json.loads(raw)
+    except (ValueError, OSError, EOFError, binascii.Error):
+        return None
+    if not isinstance(rel, dict):
+        return None
+    cmd = (rel.get("chart") or {}).get("metadata") or {}
+    sources = []
+    for doc in re.split(r"^---[ \t]*$", rel.get("manifest") or "", flags=re.M):
+        src = re.search(r"^# Source: (\S+)", doc, re.M)
+        kind, name = _doc_kind_name(doc)
+        if src and kind and name:
+            sources.append([kind, name, src.group(1)])
+    for h in rel.get("hooks") or []:
+        if isinstance(h, dict) and h.get("path") and h.get("kind") and h.get("name"):
+            sources.append([h["kind"], h["name"], h["path"]])
+    return {"chart": str(cmd.get("name") or ""), "version": str(cmd.get("version") or ""),
+            "sources": sources[:HELM_SOURCES_CAP]}
+
+
 def sanitize(obj):
     """Strip what must not be stored (secret values) and what only costs space."""
     md = obj.get("metadata") or {}
@@ -298,6 +370,11 @@ def sanitize(obj):
         ann[LAST_APPLIED] = "<dropped>"
     kind = obj.get("kind")
     if (kind == "Secret" or kind == "ConfigMap") and "dataKeys" not in obj:   # idempotent: --save re-sanitizes
+        owner = ((md.get("labels") or {}).get("owner") or "").lower()
+        if obj.get("type") == "helm.sh/release.v1" or (kind == "ConfigMap" and owner == "helm"):
+            h = helm_release_payload(obj)
+            if h:
+                obj["helmRelease"] = h
         keys = sorted(set((obj.get("data") or {}).keys()) | set((obj.get("stringData") or {}).keys())
                       | set((obj.get("binaryData") or {}).keys()))
         for k in ("data", "stringData", "binaryData"):
@@ -844,15 +921,20 @@ class Builder:
             modified = lb.get("modifiedAt")
             when = float(modified) if modified and modified.isdigit() else ts(md.get("creationTimestamp"))
             revs.setdefault((ns, name), []).append((int(ver) if ver.isdigit() else 0,
-                                                    (lb.get("status") or lb.get("STATUS") or "").lower(), when, md.get("creationTimestamp")))
+                                                    (lb.get("status") or lb.get("STATUS") or "").lower(), when, md.get("creationTimestamp"),
+                                                    o.get("helmRelease")))
         if revs:
             self.kind_groups.setdefault("Release", set()).add("helm.sh")
         for (ns, name), rows in revs.items():
-            rows.sort()
             i = self.oid("Release", "helm.sh", ns, name)
+            rows.sort(key=lambda r: r[:3])
             self.objs[i] = {"apiVersion": "helm.sh/v3", "kind": "Release",
                             "metadata": {"name": name, "namespace": ns, "creationTimestamp": rows[0][3]},
-                            "revisions": [[v, st, w] for v, st, w, _c in rows]}
+                            "revisions": [[v, st, w] for v, st, w, _c, _h in rows]}
+            payload = next((h for *_r, h in reversed(rows) if h), None)   # the latest revision that has one
+            if payload:
+                self.objs[i]["chart"] = {"name": payload["chart"], "version": payload["version"]}
+                self.objs[i]["sources"] = payload["sources"]
             self.meta[i] = ["Release", "helm.sh", ns, name]
 
     def link_delivery(self):
@@ -1676,6 +1758,16 @@ def scan_manifests(root):
                 lines = f.read().splitlines()
         except OSError:
             continue
+        if os.path.basename(rel) == "Chart.yaml":   # a Helm chart: its name finds the templates a release used
+            for n, l in enumerate(lines, 1):
+                m = re.match(r"name:\s*['\"]?([^'\"\s#]+)", l)
+                if m:
+                    d = os.path.dirname(rel) or "."
+                    values = [f for f in files if os.path.dirname(f) == os.path.dirname(rel)
+                              and re.match(r"values[\w.-]*\.ya?ml$", os.path.basename(f))]
+                    idx.setdefault(("#chart", m.group(1)), []).append((d, n, None, ", ".join(sorted(values)[:3])))
+                    break
+            continue
         kind = name = ns = None
         kline, in_md, md_indent = 0, False, None
         for n, l in enumerate(lines, 1):
@@ -1713,12 +1805,132 @@ def scan_manifests(root):
                     elif m:
                         ns = ns or m.group(2)
         _index_doc(idx, rel, kind, name, ns, kline)
+    _kustomize_index(root, files[:MANIFEST_CAP], idx)
     return idx
 
 
 def _index_doc(idx, rel, kind, name, ns, kline):
+    if kind:   # every document of the file, templated names included: chart templates and Kustomize resources
+        idx.setdefault(("#doc", rel), []).append((kind, name, ns, kline))
     if kind and name and "{{" not in name:
         idx.setdefault((kind, name), []).append((rel, kline, ns))
+
+
+# ---- Kustomize: objects a kustomization renames, moves or patches, indexed under the name they get
+
+_KUST_FILES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
+_KUST_LISTS = ("resources", "bases", "components", "patches", "patchesStrategicMerge", "patchesJson6902")
+
+
+def _read_kustomization(path):
+    """resources (bases, components), patches and the name/namespace transforms of one kustomization file.
+    Line-based, for the subset of YAML kustomization files use: scalars, block and flow lists, list items
+    that are maps (`- path: x`, a `target:` with kind/name)."""
+    k = {"resources": [], "patches": [], "namePrefix": "", "nameSuffix": "", "namespace": ""}
+    try:
+        with open(path, errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return k
+
+    def add(key, v):
+        if key in ("resources", "bases", "components"):
+            k["resources"].append(v)
+        elif key == "patchesStrategicMerge":
+            k["patches"].append({"path": v})
+
+    key, item = None, None
+    for l in lines:
+        if not l.strip() or l.lstrip().startswith("#"):
+            continue
+        top = re.match(r"([A-Za-z0-9]+):\s*(.*)$", l)
+        if top:
+            key, val, item = top.group(1), top.group(2).strip(), None
+            if key in ("namePrefix", "nameSuffix", "namespace"):
+                k[key] = val.split("#")[0].strip().strip("'\"")
+            elif key in _KUST_LISTS and val.startswith("["):
+                for v in val.strip("[]").split(","):
+                    if v.strip().strip("'\""):
+                        add(key, v.strip().strip("'\""))
+            continue
+        if key not in _KUST_LISTS:
+            continue
+        kv = r"(path|kind|name):\s*['\"]?([^'\"#\s]+)"
+        m = re.match(r"\s*-\s+(.*)$", l)
+        if m:
+            mm = re.match(kv, m.group(1).strip())
+            if key in ("resources", "bases", "components", "patchesStrategicMerge") and not mm:
+                add(key, m.group(1).strip().strip("'\""))
+            elif key in ("patches", "patchesJson6902", "patchesStrategicMerge"):
+                item = {}
+                k["patches"].append(item)
+                if mm:
+                    item[mm.group(1)] = mm.group(2)
+            continue
+        m = re.match(r"\s+" + kv, l)
+        if m and item is not None:
+            item.setdefault(m.group(1), m.group(2))
+    return k
+
+
+def _kustomize_index(root, files, idx):
+    """For every kustomization in the repository, the objects it outputs under their final name and namespace
+    (namePrefix/nameSuffix/namespace of every level applied, inner first), each pointing at the base file:line
+    that declares it, with a note naming the kustomizations that renamed, moved or patched it. Remote
+    resources, generators (hashed ConfigMap/Secret names) and replacements are not followed."""
+    kust = {os.path.dirname(rel) or ".": _read_kustomization(os.path.join(root, rel))
+            for rel in files if os.path.basename(rel) in _KUST_FILES}
+    if not kust:
+        return
+    docs = {key[1]: v for key, v in idx.items() if key[0] == "#doc"}
+    memo = {}
+
+    def produce(d, stack):
+        if d not in memo:
+            if d in stack or len(stack) > 10:
+                return []
+            k, out = kust[d], []
+            for r in k["resources"]:
+                if "://" in r or r.startswith("git@"):
+                    continue
+                p = os.path.normpath(os.path.join(d, r))
+                if p in kust:
+                    out += produce(p, stack + [d])
+                else:
+                    out += [{"kind": kd, "name": nm, "ns": ns, "rel": p, "line": ln, "notes": []}
+                            for kd, nm, ns, ln in docs.get(p, []) if nm and "{{" not in nm]
+            change = {}
+            for pt in k["patches"]:
+                pf = os.path.normpath(os.path.join(d, pt["path"])) if pt.get("path") else None
+                if pt.get("kind") or pt.get("name"):
+                    targets = [(pt.get("kind"), pt.get("name"))]
+                else:
+                    targets = [(kd, nm) for kd, nm, _ns, _ln in docs.get(pf, [])] if pf else []
+                for n_, e in enumerate(out):
+                    if any((not tk or tk == e["kind"]) and (not tn or tn == e["name"]) for tk, tn in targets):
+                        change.setdefault(n_, []).append(f"patch {pf or 'inline'}")
+            for n_, e in enumerate(out):
+                c = list(change.get(n_, []))
+                if k["namePrefix"] or k["nameSuffix"]:
+                    e["name"] = k["namePrefix"] + e["name"] + k["nameSuffix"]
+                    c.insert(0, ", ".join(f"{x} {k[x]}" for x in ("namePrefix", "nameSuffix") if k[x]))
+                if k["namespace"] and k["namespace"] != e["ns"]:
+                    e["ns"] = k["namespace"]
+                    c.append(f"namespace {k['namespace']}")
+                if c:
+                    e["notes"].append(f"{d}: {', '.join(c)}")
+            memo[d] = out
+        return [dict(e, notes=list(e["notes"])) for e in memo[d]]
+
+    seen = set()
+    for d in sorted(kust):
+        for e in produce(d, []):
+            if not e["notes"]:
+                continue   # unchanged: the plain index already has it
+            row = (e["rel"], e["line"], e["ns"], "kustomize " + "; ".join(e["notes"]))
+            if (e["kind"], e["name"], row) not in seen:
+                seen.add((e["kind"], e["name"], row))
+                idx.setdefault((e["kind"], e["name"]), []).append(row)
 
 
 def manifest_of(g, i):
@@ -1728,15 +1940,62 @@ def manifest_of(g, i):
         return ""
     r = g.root(i) if g.nodes[i][1] in ("Pod", "ReplicaSet", "Job") else i
     kind, ns, name = g.nodes[r][1], g.nodes[r][3], g.nodes[r][4]
-    locs = [f"{p}:{n}" for p, n, mns in g.manifests.get((kind.split(".")[0], name), []) if not mns or not ns or mns == ns]
+    rows = [e for e in g.manifests.get((kind.split(".")[0], name), []) if not e[2] or not ns or e[2] == ns]
+    noted = {(e[0], e[1]) for e in rows if len(e) > 3}
+    rows = [e for e in rows if len(e) > 3 or (e[0], e[1]) not in noted]   # a kustomize note beats the bare base
+    rows.sort(key=lambda e: len(e) <= 3)
+    locs = list(dict.fromkeys(f"{e[0]}:{e[1]}" + (f" ({e[3]})" if len(e) > 3 else "") for e in rows))
+    if not locs:
+        h = helm_template(g, r)
+        if h and h[0]:
+            locs = [h[0]]
     return ", ".join(locs[:2]) if locs else None
+
+
+def helm_template(g, r):
+    """For an object a Helm release deployed: (its chart template in the repository as 'path:line (template of
+    chart C V, Release/NS/NAME; values: ...)' or None when the chart is not in the repository, and
+    'TEMPLATE (chart C V, Release/NS/NAME)'). The release's `# Source:` paths start with the chart's name
+    (`kg-shop/templates/deployment.yaml`, a subchart `parent/charts/sub/templates/x.yaml`)."""
+    kind, name = g.nodes[r][1], g.nodes[r][4]
+    for s_, t, _d in g.inn.get(r, []):
+        if t != "deploys" or g.nodes.get(s_, [0, ""])[1] != "Release":
+            continue
+        rel = g.raw(s_) or {}
+        src = next((x[2] for x in rel.get("sources") or [] if x[0] == kind and x[1] == name), None)
+        if not src:
+            continue
+        ch = rel.get("chart") or {}
+        desc = f"chart {ch.get('name', '?')} {ch.get('version', '')}".rstrip() + f", {s_}"
+        parts = src.split("/")
+        tries = [(parts[0], parts[1:])]
+        for k_ in range(len(parts) - 2, 0, -1):   # a subchart can also be its own chart in the repository
+            if parts[k_ - 1] == "charts":
+                tries.append((parts[k_], parts[k_ + 1:]))
+        for chart, rest in tries:
+            for d, _ln, _ns, values in (g.manifests or {}).get(("#chart", chart), []):
+                path = os.path.normpath(os.path.join(d, *rest))
+                docs = (g.manifests or {}).get(("#doc", path))
+                if docs is None:
+                    continue
+                line = next((ln for kd, _nm, _ns2, ln in docs if kd == kind), 1)
+                return (f"{path}:{line} (template of {desc}" + (f"; values: {values}" if values else "") + ")",
+                        f"{src} ({desc})")
+        return None, f"{src} ({desc})"
+    return None
 
 
 def where(g, i):
     m = manifest_of(g, i)
     if m == "":
         return ""
-    return f"defined at {m}" if m else "not defined in this repository"
+    if m:
+        return f"defined at {m}"
+    r = g.root(i) if g.nodes[i][1] in ("Pod", "ReplicaSet", "Job") else i
+    h = helm_template(g, r)
+    if h:
+        return f"not defined in this repository: rendered by {h[1]}"
+    return "not defined in this repository"
 
 
 def candidates(g, i, n=3):
