@@ -89,6 +89,17 @@ holds no credentials.
   convention. A virtual or remote registry (Artifactory virtual, Nexus group, CodeArtifact
   upstream) can't be seen in repository files: when the developer names one, record it with
   `run.sh registries HOST/ORG --virtual VIRTUAL=LOCAL` (no credentials; see `reference/usage.md`).
+- References still unresolved into the org's registries (images named at run time, copied
+  between registries): `run.sh provenance` asks the registries where they come from (OCI source
+  labels, Artifact Registry provenance, Artifactory build info, npm metadata). It's optional,
+  read-only, and uses only the developer's own logins, never a token:
+  - `gcloud auth login` (then `gcloud auth configure-docker HOST`) for Artifact Registry / gcr.io;
+  - `aws sso login` (with `docker-credential-ecr-login`) for ECR;
+  - `jf login` for Artifactory;
+  - `az login` (then `az acr login --name NAME`) for Azure;
+  - `docker login HOST` through a credential helper for the rest.
+  Lookups it couldn't make are gaps naming the login command: ask the developer to run it,
+  then run `provenance` again. Never export credentials or put them in a command.
 - Edges come only from files the map read (up to 300 manifests per repository, `--max-files`;
   `node_modules/`, `vendor/`, `testdata/`, `fixtures/`, `examples/`, `samples/` and test source sets
   such as `src/test/` skipped). A public package or

@@ -56,8 +56,9 @@ Call it by its full path, one command per call, nothing piped or chained after i
      get what those images and charts are built from. Leave the flag off for everything.
    - After an edge's evidence: `, via REGISTRY` means the artifact matched the repository that
      publishes it to that registry (the strongest match). `, image path match` means an image
-     matched a repository by its path only, whatever the registry. `, name only` means only the
-     name matched, under a registry the org publishes to. Say so for the last two when you report
+     matched a repository by its path only, whatever the registry. `, provenance: ...` means the
+     registry itself records the source (an OCI label, build info; `dungeon-map provenance`).
+     `, name only` means only the name matched, under a registry the org publishes to. Say so for the last two when you report
      them.
    - `, heuristic` after an edge's evidence means it was found by regex in a script or in test
      code, or matched a Helm chart by name with no known chart repository. Name it as likely, and confirm it in the cited file:line before relying on it.

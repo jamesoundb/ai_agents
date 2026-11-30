@@ -333,6 +333,46 @@ Matching, strongest first (the edge's `quality`; compass prints it after the evi
 Not read: images a release workflow tags only through variables computed at run time, registry
 names set in CI/CD variables of the provider, and `settings.xml` mirrors.
 
+## Provenance (live registry lookups)
+
+Some publishing never shows in repository files: central pipelines, tags computed at run time,
+images copied between registries. The registry often records where an artifact came from.
+`run.sh provenance [HOST/ORG...]` asks it. The command is optional and read-only, and uses only the
+developer's own CLI logins; it never reads, pipes or stores a token.
+
+| What | Asked through | Evidence recorded |
+|---|---|---|
+| any image (OCI) | `crane digest` / `config` / `manifest`, or `oras resolve` / `manifest fetch-config` / `manifest fetch`; auth is docker's credential helpers | label `org.opencontainers.image.source` (or `org.label-schema.vcs-url`, `io.artifacthub.package.source`), `.revision`, then manifest annotations; the digest |
+| Artifact Registry | `gcloud artifacts docker images describe REF --show-provenance` | the git source in the build provenance materials |
+| ECR | `aws ecr batch-get-image` (aws signs the request) | manifest annotations; labels through crane with `docker-credential-ecr-login` |
+| Artifactory | `jf rt curl` the manifest's `build.name` / `build.number`, then the build info | `vcs[].url`, `.revision` |
+| npm | `npm view NAME repository --registry URL` | the package's `repository` URL |
+
+- **What is looked up:** unresolved image references, unresolved npm packages whose scope
+  resolves from an org registry, and image edges matched only by name. `--all-images` also checks
+  image edges matched by path. `--max-lookups` caps a run (default 200).
+- **Results:** stored in `provenance.json` next to `map.db`, so a rebuild keeps them. They're
+  keyed by reference, with the digest; `--refresh` asks again.
+- **At load:** a traced reference becomes an edge with the consumer's own via (so `--kinds` still
+  applies) and quality `provenance`. compass prints `, provenance: label ... on sha256:...`. A
+  name-only or path-matched image edge is confirmed, or moved to the repository the registry
+  names.
+- **When a lookup can't run, it's a gap, not an error.**
+  - Not logged in (401 / 403 / denied): the gap names the login command for that registry.
+  - No CLI: the gap names the CLI to install.
+  - `run.sh gaps` lists both.
+- **Rate limits** (429, TOOMANYREQUESTS) are waited out: 15, 30, then 60 s.
+
+Logins (each opens the browser or uses SSO; nothing is exported):
+
+| Registry | Login |
+|---|---|
+| Artifact Registry, gcr.io | `gcloud auth login`, then `gcloud auth configure-docker HOST` |
+| ECR | `aws sso login`, with `docker-credential-ecr-login` as the credHelper for the registry host in `~/.docker/config.json` |
+| Artifactory | `jf login` (or `docker login HOST`) |
+| Azure Container Registry | `az login`, then `az acr login --name NAME` |
+| others (ghcr.io, Quay, Harbor, Nexus, ...) | `docker login HOST` with a credential helper (`credsStore` / `credHelpers`), so the password isn't stored in `config.json` |
+
 ## Cache layout
 
 ```
@@ -342,6 +382,7 @@ names set in CI/CD variables of the provider, and `settings.xml` mirrors.
   gitlab.example.com/platform/ci/map.db           # subgroup: meta.parent = platform
   localhost_3300/dmtest/map.db                    # ':' in a host becomes '_'
   github.com/acme/registries.json                 # optional: run.sh registries (virtual registries)
+  github.com/acme/provenance.json                 # optional: run.sh provenance (registry lookups, gaps)
 ```
 
 Tables: `meta` (provider, host, org, parent, built_at, api_calls, schema, scanner, max_files,

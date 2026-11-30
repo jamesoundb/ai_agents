@@ -4040,6 +4040,7 @@ class Map:
         self.outside = []  # {src, via, kind, ns, ident, file, line, host, provider, group}
         self.pins = {}     # repo key -> [(tool and version, file, line)]: the toolchain it expects
         self.registries = None  # Registries: what is published where, and registries.json
+        self.provenance_gaps = []  # registry lookups skipped (not logged in, no CLI): run.sh provenance
 
     def out_edges(self, key):
         return [e for e in self.edges if e["src"] == key]
@@ -4079,13 +4080,13 @@ def quality(ns, how):
     a repository publishes to), exact, name (a path prefix), image-path (an image matched by its path
     convention, whatever the registry: ghcr.io/acme/web and registry.example/acme/web both give
     acme/web), name-only (the artifact's name alone, under a registry the org publishes to)."""
-    if how in ("registry", "name-only"):
+    if how in ("registry", "name-only", "provenance"):
         return how
     return "image-path" if ns == "image" else ("name" if how == "prefix" else how)
 
 
 REGISTRIES_FILE = "registries.json"
-QUALITY_RANK = {"registry": 0, "exact": 1, "name": 2, "image-path": 3, "name-only": 4}
+QUALITY_RANK = {"registry": 0, "provenance": 1, "exact": 2, "name": 3, "image-path": 4, "name-only": 5}
 
 
 class Registries:
@@ -4212,6 +4213,49 @@ class Registries:
         if cons and all(public_pkg_registry(c) for c in cons) and not any(public_pkg_registry(p) for p in pub):
             return "drop", None
         return "name-only", sorted(pub)[0]
+
+
+def apply_provenance(m, lookup):
+    """What `run.sh provenance` found in the registries: an unresolved reference with a traced
+    source becomes an edge (the consumer's own via, quality provenance, the evidence); a name-only
+    or path-matched image edge is confirmed or moved to the repository the registry names."""
+    prov = {}
+    for gk, meta in m.graphs.items():
+        st = read_provenance(meta)
+        prov.update(st.get("lookups") or {})
+        m.provenance_gaps += [{"graph": gk, "ref": ref, **g} for ref, g in sorted((st.get("gaps") or {}).items())]
+    if not prov:
+        return
+
+    def traced(ref):
+        r = prov.get((ref or "").strip().strip("'\"").replace("oci://", ""))
+        g = git_ident(r["source"]) if r and r.get("source") else None
+        return (lookup("git", g)[0], r) if g else (set(), None)
+
+    def evidence(r):
+        return {"source": r["source"], "revision": r.get("revision", ""), "evidence": r.get("evidence", ""),
+                "digest": r.get("digest", "")}
+
+    keep = []
+    for u in m.unresolved:
+        dsts, r = traced(u["detail"] if u["ns"] == "image" else u["ident"]) if u["ns"] in ("image", "npm") else (set(), None)
+        dsts = {d for d in dsts if d != u["src"]}
+        if not dsts:
+            keep.append(u)
+            continue
+        for dst in sorted(dsts):
+            m.edges.append({"src": u["src"], "dst": dst, "via": u["via"], "kind": u["kind"], "ns": u["ns"], "ident": u["ident"],
+                            "file": u["file"], "line": u["line"], "detail": u["detail"], "match": "provenance",
+                            "quality": "provenance", "src_graph": u["src_graph"], "heuristic": False, "registry": None,
+                            "provenance": evidence(r)})
+    m.unresolved = keep
+    for e in m.edges:
+        if e["ns"] == "image" and e["quality"] in ("name-only", "image-path"):
+            dsts, r = traced(e["detail"])
+            if dsts and e["dst"] not in dsts:
+                e["dst"] = sorted(dsts)[0]  # the registry's record beats a guess by name or path
+            if dsts:
+                e.update({"match": "provenance", "quality": "provenance", "provenance": evidence(r)})
 
 
 def load_map(cache=None, hosts=None):
@@ -4366,6 +4410,7 @@ def load_map(cache=None, hosts=None):
                             "line": line, "detail": detail, "match": how, "quality": quality(ns, h), "src_graph": gk,
                             "heuristic": via in HEURISTIC_VIAS, "registry": reg or used})
             edge_at[(src, dst, via)] = m.edges[-1]
+    apply_provenance(m, lookup)
     linked = {(e["src"], e["dst"]) for e in m.edges}
     for src, via, ns, ident, f, line, detail, gk in lock_rows:
         dsts, how = lookup(ns, ident)
@@ -4531,6 +4576,12 @@ def cmd_gaps(a):
             print("  references into groups / orgs of this host that are not in the map:")
             for o in sorted(out, key=lambda o: (o["src"], o["ident"])):
                 print(f"    {o['src'].split('/', 1)[1]} -> {outside_text(o)}")
+    pg = [g for g in m.provenance_gaps if not want or g["graph"].lower() in want]
+    if pg:
+        total += len(pg)
+        print(f"registry lookups skipped (run.sh provenance): {len(pg)}")
+        for g in pg:
+            print(f"  {g['ref']}: " + (f"not readable ({g['status']}); log in: {g['login']}" if g.get("login") else g.get("detail", "")))
     if not total:
         print("no gaps: every repository was read completely and every internal reference resolves")
     for ns, pre, n in m.internal_hints:
@@ -4555,6 +4606,304 @@ def cmd_maps(a):
         gaps = f", gaps: {inc} incomplete, {unr} unresolved" if inc or unr else ""
         print(f"  {gk:<40} {meta['provider']:<6} {meta['repos']:>4} repos  {out:>4} edges out  "
               f"built {meta['built_at']} ({age_text(meta['built_at'])}){par}{subs}{gaps}")
+    return 0
+
+
+# ---------------------------------------------------------------- provenance (dm-registries-live)
+# Some publishing never shows in repository files: central pipelines, tags computed at run time,
+# images copied between registries. The registry often records the answer (OCI labels, Artifact
+# Registry provenance, Artifactory build info, npm metadata). `run.sh provenance` asks it, through
+# the developer's own CLI logins (crane / oras with docker's credential helpers, gcloud, aws, jf,
+# npm). It never reads, pipes or stores a token. Results live in provenance.json next to the map
+# (a rebuild keeps them), keyed by reference and digest.
+
+PROVENANCE_FILE = "provenance.json"
+SOURCE_LABELS = ("org.opencontainers.image.source", "org.label-schema.vcs-url", "io.artifacthub.package.source")
+REVISION_LABELS = ("org.opencontainers.image.revision", "org.label-schema.vcs-ref")
+PROV_AUTH = re.compile(r"UNAUTHORIZED|DENIED|authentication required|\b40[13]\b|no basic auth credentials|not logged in|"
+                       r"ExpiredToken|Unauthenticated|reauthenticat|UnrecognizedClient|AccessDenied|E401|E403|login required", re.I)
+PROV_MISSING = re.compile(r"MANIFEST_UNKNOWN|NAME_UNKNOWN|\b404\b|not found|ImageNotFound|RepositoryNotFound|E404", re.I)
+PROV_RATE = re.compile(r"\b429\b|TOOMANYREQUESTS|Throttl|rate.?limit", re.I)
+PROV_WAITS = (15, 30, 60)
+
+
+def registry_login(ref):
+    """The login command that lets the developer's CLIs read this registry."""
+    host = re.sub(r"^\w+://", "", ref).split("/", 1)[0]
+    h = host.split(":", 1)[0].lower()
+    if h.endswith(".pkg.dev") or h.endswith("gcr.io"):
+        return f"gcloud auth login && gcloud auth configure-docker {h}"
+    if ".dkr.ecr." in h:
+        return "aws sso login, with docker-credential-ecr-login as the credHelper for this host in ~/.docker/config.json"
+    if h.endswith(".azurecr.io"):
+        return f"az login && az acr login --name {h.split('.', 1)[0]}"
+    if h.endswith(".jfrog.io") or "artifactory" in ref:
+        return f"jf login (or docker login {host})"
+    return f"docker login {host}"
+
+
+def source_of(labels):
+    """(source URL, revision, the label it came from) from OCI labels / annotations."""
+    labels = labels or {}
+    for k in SOURCE_LABELS:
+        v = labels.get(k)
+        if isinstance(v, str) and v.strip():
+            rev = next((labels[r] for r in REVISION_LABELS if isinstance(labels.get(r), str)), "")
+            return v.strip(), rev, k
+    return None
+
+
+class ProvenanceLookup:
+    """Runs the registry CLIs for one reference. Each method returns a result dict
+    {source, revision, evidence, digest} or {status: auth|missing|error|no-source, detail}."""
+
+    def __init__(self, timeout=60, sleep=time.sleep):
+        self.timeout, self.sleep, self.calls = timeout, sleep, 0
+        self.have = {c: shutil.which(c) for c in ("crane", "oras", "gcloud", "aws", "jf", "npm")}
+
+    def run(self, argv):
+        """(rc, stdout, stderr), retrying a rate limit after 15 / 30 / 60 s."""
+        for wait in PROV_WAITS + (None,):
+            self.calls += 1
+            try:
+                r = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                return 1, "", str(e)
+            if r.returncode == 0 or wait is None or not PROV_RATE.search(r.stderr + r.stdout):
+                return r.returncode, r.stdout, r.stderr
+            print(f"dungeon-map: registry rate limit ({argv[0]}); waiting {wait}s, then continuing", file=sys.stderr)
+            self.sleep(wait)
+        return 1, "", "rate limited"
+
+    @staticmethod
+    def failure(err):
+        if PROV_AUTH.search(err):
+            return "auth"
+        if PROV_MISSING.search(err):
+            return "missing"
+        return "error"
+
+    def image(self, ref):
+        host = ref.split("/", 1)[0].split(":", 1)[0].lower()
+        if host.endswith(".pkg.dev") and self.have["gcloud"]:
+            r = self.gar(ref)
+            if r.get("source") or r.get("status") in ("auth", "missing"):
+                return r
+        if ".dkr.ecr." in host and self.have["aws"]:
+            r = self.ecr(ref)
+            if r.get("source") or r.get("status") == "missing":
+                return r
+        if (host.endswith(".jfrog.io") or "artifactory" in ref) and self.have["jf"]:
+            r = self.artifactory(ref)
+            if r.get("source"):
+                return r
+        if self.have["crane"]:
+            return self.oci("crane", ref)
+        if self.have["oras"]:
+            return self.oci("oras", ref)
+        return {"status": "no-cli", "detail": "install crane (go-containerregistry) or oras to read image labels"}
+
+    def oci(self, tool, ref):
+        if tool == "crane":
+            cmds = (["crane", "digest", ref], ["crane", "config", ref], ["crane", "manifest", ref])
+        else:
+            cmds = (["oras", "resolve", ref], ["oras", "manifest", "fetch-config", ref], ["oras", "manifest", "fetch", ref])
+        rc, digest, err = self.run(cmds[0])
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip().splitlines()[-1][:300] if err.strip() else tool}
+        digest = digest.strip()
+        rc, out, err = self.run(cmds[1])
+        labels = {}
+        if not rc:
+            try:
+                cfg = json.loads(out)
+                labels = (cfg.get("config") or {}).get("Labels") or {}
+            except ValueError:
+                pass
+        got = source_of(labels)
+        if got:
+            return {"source": got[0], "revision": got[1], "evidence": f"label {got[2]}", "digest": digest}
+        rc, out, err = self.run(cmds[2])
+        if not rc:
+            try:
+                ann = json.loads(out).get("annotations") or {}
+            except ValueError:
+                ann = {}
+            got = source_of(ann)
+            if got:
+                return {"source": got[0], "revision": got[1], "evidence": f"annotation {got[2]}", "digest": digest}
+        return {"status": "no-source", "detail": "no source label or annotation", "digest": digest}
+
+    def gar(self, ref):
+        """Artifact Registry's own record: SLSA provenance materials (the git source of the build)."""
+        rc, out, err = self.run(["gcloud", "artifacts", "docker", "images", "describe", ref, "--show-provenance", "--format=json"])
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip()[-300:]}
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return {"status": "error", "detail": "gcloud printed no JSON"}
+        digest = ((d.get("image_summary") or {}).get("digest") or "")
+        for uri in re.findall(r'"uri"\s*:\s*"((?:git\+)?(?:https?|ssh)://[^"]+)"', json.dumps(d)):
+            u = re.sub(r"^git\+", "", uri).split("@", 1)[0]
+            if git_ident(u):
+                return {"source": u, "revision": "", "evidence": "Artifact Registry build provenance", "digest": digest}
+        return {"status": "no-source", "detail": "no provenance materials", "digest": digest}
+
+    def ecr(self, ref):
+        """ECR's manifest through `aws ecr batch-get-image` (aws signs the request): its annotations."""
+        m = re.match(r"^(\d+)\.dkr\.ecr\.([\w-]+)\.amazonaws\.com(?:\.cn)?/([^:@]+)(?::([^@]+))?(?:@(.+))?$", ref)
+        if not m:
+            return {"status": "error", "detail": "not an ECR reference"}
+        image_id = f"imageDigest={m.group(5)}" if m.group(5) else f"imageTag={m.group(4) or 'latest'}"
+        rc, out, err = self.run(["aws", "ecr", "batch-get-image", "--registry-id", m.group(1), "--region", m.group(2),
+                                 "--repository-name", m.group(3), "--image-ids", image_id, "--output", "json"])
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip()[-300:]}
+        try:
+            img = (json.loads(out).get("images") or [{}])[0]
+            man = json.loads(img.get("imageManifest") or "{}")
+        except ValueError:
+            return {"status": "error", "detail": "aws printed no JSON"}
+        if not img:
+            return {"status": "missing", "detail": "ImageNotFound"}
+        digest = (img.get("imageId") or {}).get("imageDigest", "")
+        got = source_of(man.get("annotations"))
+        if got:
+            return {"source": got[0], "revision": got[1], "evidence": f"annotation {got[2]}", "digest": digest}
+        return {"status": "no-source", "detail": "no source annotation in the ECR manifest", "digest": digest}
+
+    def artifactory(self, ref):
+        """Artifactory: the manifest's build.name / build.number properties, then that build's vcs."""
+        host, _, rest = ref.partition("/")
+        repo_key, _, image = rest.partition("/")
+        name, _, tag = image.rpartition(":") if ":" in image.split("/")[-1] else (image, "", "latest")
+        rc, out, err = self.run(["jf", "rt", "curl", "-s", "-XGET", f"/api/storage/{repo_key}/{name}/{tag}/manifest.json?properties"])
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip()[-300:]}
+        try:
+            props = json.loads(out).get("properties") or {}
+        except ValueError:
+            return {"status": "error", "detail": "jf printed no JSON"}
+        bname, bnum = (props.get("build.name") or [""])[0], (props.get("build.number") or [""])[0]
+        if not (bname and bnum):
+            return {"status": "no-source", "detail": "no build.name / build.number property"}
+        rc, out, err = self.run(["jf", "rt", "curl", "-s", "-XGET", f"/api/build/{urllib.parse.quote(bname)}/{bnum}"])
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip()[-300:]}
+        try:
+            vcs = (json.loads(out).get("buildInfo") or {}).get("vcs") or []
+        except ValueError:
+            vcs = []
+        for v in vcs:
+            if v.get("url"):
+                return {"source": v["url"], "revision": v.get("revision", ""), "evidence": f"Artifactory build info {bname}/{bnum}",
+                        "digest": ""}
+        return {"status": "no-source", "detail": f"build {bname}/{bnum} has no vcs"}
+
+    def npm(self, name, registry):
+        if not self.have["npm"]:
+            return {"status": "no-cli", "detail": "install npm to read package metadata"}
+        argv = ["npm", "view", name, "repository", "version", "--json"] + (["--registry", registry] if registry else [])
+        rc, out, err = self.run(argv)
+        if rc:
+            return {"status": self.failure(err), "detail": err.strip()[-300:]}
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return {"status": "error", "detail": "npm printed no JSON"}
+        repo = d.get("repository") if isinstance(d, dict) else None
+        url = repo.get("url") if isinstance(repo, dict) else repo if isinstance(repo, str) else None
+        if url:
+            return {"source": url, "revision": "", "evidence": "npm package metadata repository", "digest": d.get("version", "")}
+        return {"status": "no-source", "detail": "no repository field"}
+
+
+def provenance_path(meta):
+    return os.path.join(os.path.dirname(meta["path"]), PROVENANCE_FILE)
+
+
+def read_provenance(meta):
+    try:
+        with open(provenance_path(meta), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def provenance_targets(m, all_images=False, names=()):
+    """(graph, kind, ref, registry) to look up: unresolved image references, name-only image
+    edges, unresolved npm packages from an org registry; with all_images every image reference."""
+    seen, out = set(), []
+
+    def add(gk, kind, ref, reg=""):
+        if (kind, ref) not in seen:
+            seen.add((kind, ref))
+            out.append((gk, kind, ref, reg))
+
+    for u in m.unresolved:
+        if names and u["src_graph"] not in names:
+            continue
+        if u["ns"] == "image" and oci_ident(u["detail"]):
+            add(u["src_graph"], "image", u["detail"].strip().strip("'\"").replace("oci://", ""))
+        elif u["ns"] == "npm" and m.registries:
+            regs = sorted(m.registries.consumed(u["src"], "npm", u["ident"]))
+            add(u["src_graph"], "npm", u["ident"], ("https://" + regs[0]) if regs else "")
+    for e in m.edges:
+        if names and e["src_graph"] not in names:
+            continue
+        if e["ns"] == "image" and (e["quality"] == "name-only" or (all_images and e["quality"] != "registry")) \
+                and oci_ident(e["detail"]):
+            add(e["src_graph"], "image", e["detail"].strip().strip("'\"").replace("oci://", ""))
+    return out
+
+
+def cmd_provenance(a):
+    """Look up, in the registries themselves, where the references the files can't tie to a
+    repository come from. Read-only; the developer's own CLI logins only."""
+    m = load_map(a.cache)
+    if not m.graphs:
+        print(f"no dungeon map in {a.cache or CACHE}; build one first: run.sh build https://github.com/ORG")
+        return 1
+    names = {n.lower().rstrip("/") for n in a.names}
+    targets = provenance_targets(m, a.all_images, names)
+    look = ProvenanceLookup(timeout=a.timeout)
+    stores = {gk: read_provenance(meta) for gk, meta in m.graphs.items()}
+    found = skipped = cached = 0
+    for gk, kind, ref, reg in targets[:a.max_lookups]:
+        st = stores[gk]
+        lookups, gaps = st.setdefault("lookups", {}), st.setdefault("gaps", {})
+        if ref in lookups and not a.refresh:
+            cached += 1
+            continue
+        r = look.image(ref) if kind == "image" else look.npm(ref, reg)
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if r.get("source"):
+            lookups[ref] = {"kind": kind, **r, "checked_at": now}
+            gaps.pop(ref, None)
+            found += 1
+            print(f"  {ref}: {r['source']} ({r['evidence']}{', ' + r['digest'][:19] if r.get('digest') else ''})")
+        elif r.get("status") in ("missing", "no-source"):
+            lookups[ref] = {"kind": kind, "source": "", "evidence": r["detail"], "digest": r.get("digest", ""), "checked_at": now}
+            gaps.pop(ref, None)
+            print(f"  {ref}: {r['detail']}")
+        else:
+            login = registry_login(ref) if kind == "image" else f"npm login --registry {reg or 'https://registry.npmjs.org'}"
+            gaps[ref] = {"kind": kind, "status": r["status"], "detail": r.get("detail", ""),
+                         "login": "" if r["status"] == "no-cli" else login, "checked_at": now}
+            skipped += 1
+            print(f"  {ref}: skipped ({r['status']}): " + (r.get("detail", "") if r["status"] in ("no-cli", "error") else f"log in: {login}"))
+    for gk, st in stores.items():
+        if st:
+            with open(provenance_path(m.graphs[gk]), "w", encoding="utf-8") as f:
+                json.dump(st, f, indent=1, sort_keys=True)
+                f.write("\n")
+    left = max(0, len(targets) - a.max_lookups)
+    print(f"provenance: {len(targets)} references, {found} traced to a source, {cached} cached, {skipped} skipped"
+          + (f", {left} left over --max-lookups {a.max_lookups}" if left else "") + f" ({look.calls} CLI calls)")
+    if skipped:
+        print("skipped lookups are gaps: run.sh gaps lists them with the login command")
     return 0
 
 
@@ -4634,6 +4983,13 @@ def main(argv=None):
     g = sub.add_parser("gaps", help="what the map is missing: repositories read in part, internal "
                                     "references with no repository")
     g.add_argument("names", nargs="*", help="graphs (host/org) or repositories; default all")
+    pv = sub.add_parser("provenance", help="look up in the registries where unresolved image / package references come from "
+                                           "(read-only, your own CLI logins: crane / oras, gcloud, aws, jf, npm)")
+    pv.add_argument("names", nargs="*", help="graphs (host/org); default all")
+    pv.add_argument("--all-images", action="store_true", help="also check image references already matched by path or name")
+    pv.add_argument("--refresh", action="store_true", help="look up again what provenance.json already has")
+    pv.add_argument("--max-lookups", type=int, default=200, help="references looked up per run (default 200)")
+    pv.add_argument("--timeout", type=int, default=60, help="seconds per CLI call (default 60)")
     r = sub.add_parser("registries", help="show or change a map's registries.json (virtual registries, org registries)")
     r.add_argument("target", help="the map: HOST/ORG (github.com/acme, gitlab.example.com/group)")
     r.add_argument("--virtual", action="append", metavar="VIRTUAL=MEMBER[,MEMBER]",
@@ -4643,7 +4999,8 @@ def main(argv=None):
                    help="a registry that is the org's although no repository's files publish to it; repeatable")
     r.add_argument("--clear", action="store_true", help="empty the file")
     a = ap.parse_args(argv)
-    return {"build": cmd_build, "maps": cmd_maps, "gaps": cmd_gaps, "registries": cmd_registries}[a.cmd](a)
+    return {"build": cmd_build, "maps": cmd_maps, "gaps": cmd_gaps, "registries": cmd_registries,
+            "provenance": cmd_provenance}[a.cmd](a)
 
 
 if __name__ == "__main__":
