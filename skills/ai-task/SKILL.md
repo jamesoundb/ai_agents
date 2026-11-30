@@ -49,8 +49,13 @@ clones are not changed. Rerun `init` after updating this skill to refresh `.ai/b
    `.ai/bin/ai-task note <slug> "plan: the parts, their order, how each is checked"`. Then add a
    `note` at each milestone (a part done, a decision, a dead end) when it is reached, not at the
    end. `note` records the real time.
-4. Commit and push only when asked.
-5. Add a final `note` with the result, then `.ai/bin/ai-task close <slug>`. It refuses when work is
+4. Before you report the work done, ask the `task-reviewer` agent to check the change against
+   `.ai/instructions/<slug>.md` (give it that path and the checkouts). It has not seen your session,
+   so it reads the request fresh and lists every requirement or example the change misses. Fix what
+   it lists, then `note` its verdict. Where agents are not available, read the problem file again
+   as a checklist against the diff yourself.
+5. Commit and push only when asked.
+6. Add a final `note` with the result, then `.ai/bin/ai-task close <slug>`. It refuses when work is
    uncommitted or unpushed or the worklog is empty. Report that; use `--force` only if the user asks.
 
 `.ai/bin/ai-task status` shows open tasks and unstarted instructions. `.ai/bin/ai-task list [repo]`

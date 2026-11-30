@@ -63,6 +63,7 @@ check "claude navigator runs on haiku"          grep -qx 'model: haiku' "$PROJ/.
 check "antigravity navigator inherits (agy ignores agent models)" grep -qx 'model: inherit' "$PROJ/.agents/agents/ast-treesitter/agent.md"
 check "copilot navigator keeps the session model" test -z "$(grep '^model:' "$PROJ/.github/agents/ast-treesitter.agent.md")"
 check "claude kubernetes and helm agents run on sonnet" grep -qx 'model: sonnet' "$PROJ/.claude/agents/kubernetes.md" "$PROJ/.claude/agents/helm.md"
+check "claude task reviewer runs on sonnet"      grep -qx 'model: sonnet' "$PROJ/.claude/agents/task-reviewer.md"
 check "other claude agents keep the session model" test -z "$(grep '^model:' "$PROJ/.claude/agents/terraform.md")"
 check "other antigravity agents inherit"        grep -qx 'model: inherit' "$PROJ/.agents/agents/terraform/agent.md"
 

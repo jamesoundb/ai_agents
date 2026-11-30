@@ -92,6 +92,9 @@ ok "start on an empty worklog asks for the verbatim request" "$A start solo | gr
 ok "start on an empty worklog asks for a plan note" "$A start solo | grep -q 'ai-task note solo \"plan:'"
 ok "note" "$A note solo 'plan: one part'"
 no "start on a worklog with entries does not repeat it" "$A start solo | grep -q 'word for word'"
+# Before "done", a fresh reviewer checks the change against the problem file: start and the task context say so.
+ok "start names the requirements review" "$A start solo | grep -q 'task-reviewer.*\.ai/instructions/solo.md'"
+ok "the task context names the requirements review" "grep -q 'task-reviewer.*\.ai/instructions/solo.md' .tasks/$D-solo/CLAUDE.md"
 ok "a repo can be added" "$A start solo demo"
 ok "the branch is recorded once a repo is added" "grep -q '^branch: feature/solo' .ai/ai_work_logs/$D-solo.md"
 echo x > ".tasks/$D-solo/demo/g"

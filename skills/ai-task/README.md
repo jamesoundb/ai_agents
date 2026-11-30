@@ -100,7 +100,11 @@ ai-task clone owner/name                    # short form: github.com only
    `.ai/bin/ai-task start <slug> <repos>`. It records its plan with `note` first, then each
    milestone as it is reached, and it
    commits and pushes only when you ask.
-4. **Close** when the work is pushed: the agent adds a final note and runs `close`.
+4. **Review before done.** Before it reports the work done, the agent asks the `task-reviewer`
+   agent, which has not seen the session, to check the change against the problem file: every
+   requirement and example, covered by code and a test or not. It fixes what the reviewer lists
+   and records the verdict with `note`.
+5. **Close** when the work is pushed: the agent adds a final note and runs `close`.
 
 Everything the agent does is a plain command, so you can run any of them yourself:
 
