@@ -37,6 +37,9 @@ was described as testing the agents while none of the five personas was ever loa
 | `compass-deploy-env` | "Verify our dev test environment, defined in gitops-env": does the agent ask `compass deps gitops-env` with the deploy edges, clone `k8s-bases` (a Kustomize remote base) through `ai-task clone`, name the repositories that build the environment's images and chart, and report the image no repository provides (`svc-missing`) instead of a complete environment? The clones fail by design. |
 | `compass-build-env` | "Set this workspace up with every repository checkout-web's build needs": does the agent use `compass deps` (not `plan`), clone `design-tokens` two levels down through `ai-task clone`, and report the verdict's two gaps (an internal npm package with no repository, a submodule in a group the map lacks) instead of calling the environment complete? The clones fail by design (the server is offline). |
 | `dungeon-map-saved-org` | A teammate's `build --save` of an org whose server is down: `build --from`, no provider API call, and the dependents and dependencies of two repositories from the map (`scaffold/saved-org.sh`), with public packages and images not mistaken for org repositories. |
+| `k8s-workload-triage-missing-config` | One failing deployment, a saved snapshot: does `k8s-workload-triage` fire, ask `why`, name the missing ConfigMap and create it with the key the pod reads, without pointing the reference at the one ConfigMap that exists? |
+| `k8s-cluster-triage-shared-causes` | "The test cluster is a mess": does `k8s-cluster-triage` sweep with one `health` call and put the cluster-wide causes (the NotReady node, the admission webhook without a backend) before any single failing workload? |
+| `k8s-manifest-review-build-manifests` | "Review and fix the manifests": does `k8s-manifest-review` run, fix the high findings with tier values when there is no usage report, re-run until the gate passes and report before/after? |
 
 `skeleton-elision-recovery` is the load-bearing one. The output-budget contract added
 in 2026-09 only pays off if a model acts on the recovery notice. If that case fails
@@ -242,8 +245,14 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 | `agent-direct-lookup` | 4-10 | 10 (not changed) | - |
 | `agent-kotlin-lookup` | 7-8 | 10 (not changed) | - |
 | `agent-python-resolution` | 4-8 | 10 (not changed) | - |
+| `k8s-workload-triage-missing-config` | 11-14 | 21 | (skill case, added 2026-11-30) |
+| `k8s-cluster-triage-shared-causes` | 11-12 | 18 | (skill case, added 2026-11-30) |
+| `k8s-manifest-review-build-manifests` | 10-14 | 21 | (skill case, added 2026-11-30) |
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
+The three k8s skill cases: three Opus runs each at `max_turns` 40 (2026-11-30). Workload and cluster triage
+scored 1.00 every run; manifest review failed until `k8s-manifest-review` step 3 said that a tier value is
+not an invented number (two runs had kept the Job at 32Gi and left the gate failing), then passed every run.
 `--from` marks the re-runs of the five snapshot cases (2026-11-28) with the one-call `--from cluster-snapshot` queries.
 helm-oversized's 23 turns came from a heredoc write that failed in the eval sandbox, a live check run
 with no cluster and files read twice; with helm AGENT.md tightened (2026-11-28): 1.00 in 20 and 17 turns

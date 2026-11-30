@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "k8s-manifest-review fixes the high findings and re-runs until the gate passes"
+context:
+  scaffold_script: "scaffold.sh"

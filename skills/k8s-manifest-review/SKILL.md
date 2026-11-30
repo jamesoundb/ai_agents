@@ -58,7 +58,9 @@ the tier label).
    test environments without a teardown TTL, privileged containers.
 3. For each finding, propose the exact YAML change. For request sizes use the discovery
    report's recommendation for that workload when one exists (p95 x headroom); otherwise the
-   tier value. Never invent numbers.
+   tier value. Never invent numbers: a tier value is not invented, so without a report set it
+   anyway (or the tier label the workload belongs in) rather than leaving the gate failing, and
+   name each such change "tier value, no usage evidence" with its risk (an OOM on a memory cut).
 4. Re-run until the gate passes; report the before/after findings counts and the total requests
    before/after (cpu, memory) so the saving is visible.
 5. Schema validation: `kubeconform` when installed (offline), else `kubectl apply
