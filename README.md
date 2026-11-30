@@ -456,6 +456,11 @@ vulnerability. Run it locally with Docker in the default image (`sh tools/ci/sca
 the job's `before_script`). Set up a weekly pipeline schedule on `main` (Build -> Pipeline
 schedules) in every copy of this repository, so new vulnerabilities are caught between commits.
 
+Every Python package a job installs is locked by version and SHA-256 in `tools/ci/requirements-ci.txt`
+(wheels only): each job downloads and verifies those files first, then pip may install nothing else.
+To move a version, edit `LOCKS` in `tools/ci/lock_ci_requirements.py`, run it, and commit the result.
+The skills' own `requirements.txt` keep version floors for developers.
+
 ## Development
 
 Architecture reference: [docs/architecture.md](docs/architecture.md). Task worklogs are not kept in
