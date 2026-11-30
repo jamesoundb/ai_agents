@@ -512,6 +512,24 @@ def test_lean_queries(root):
     check(len(re.findall(r"\.py:\d+-\d+ \(\d+ lines\)", big)) == 3, "source: several names share one call")
     loop = run("query", "--graph", gp, "source", "service.py:Factory.run", "--max-lines", "1")
     check("members listed instead" not in loop and "not shown" in loop, "source: a long function is cut with the remaining range, never outlined")
+    # Cut notes name the next query or exactly the unseen lines: --max-lines 0 prints the shown lines
+    # again, and "read that range" sent agents to sed.
+    check("--max-lines 0" not in cut and "`source Service.<member>`" in cut, f"source: a class outline points at its members, not --max-lines 0: {cut.splitlines()[-1:]}")
+    check("--max-lines 0" not in loop and re.search(r"Read offset=\d+ limit=\d+", loop), f"source: a cut function names the unseen lines as one Read: {loop.splitlines()[-1:]}")
+    long_root = tempfile.mkdtemp(prefix="astgraph-long-")
+    with open(os.path.join(long_root, "long.py"), "w") as f:
+        for k in range(3):   # three 80-line functions: the third finds this call's 150-line budget spent
+            f.write(f"def f{k}():\n" + "".join(f"    x{i} = {i}\n" for i in range(79)) + "\n")
+    run("build", "--root", long_root)
+    spent = run("query", "--graph", os.path.join(long_root, ".ast-graph", "graph.db"), "source", "f0", "f1", "f2", "--max-lines", "200", "--no-refs")
+    check("budget is spent; `source f2` on its own" in spent and "read L" not in spent, f"source: a spent budget names the query, not a range to read: {spent.splitlines()[-1:]}")
+    shutil.rmtree(long_root, ignore_errors=True)
+    # callers --context N: the call-site lines under each row, instead of a sed loop over the rows' lines
+    cc = run("query", "--graph", gp, "callers", "models.py:Repo.save", "--context", "1")
+    check(re.search(r"^\s+12 >\s+self\.repo\.save\(u\)", cc, re.M) and re.search(r"^\s+11 \s+def run\(self, u: User\):", cc, re.M),
+          f"callers --context: the call line is marked, with N lines around it: {cc.splitlines()[:6]}")
+    check(all(len(re.findall(rf"^\s+{ln} ", cc, re.M)) <= 1 for ln in range(30, 40)), "callers --context: overlapping windows in one file print each line once")
+    check(not re.search(r"^\s+\d+ [ >]", run("query", "--graph", gp, "callers", "models.py:Repo.save"), re.M), "callers: no code lines without --context")
 
     ol = run("query", "--graph", gp, "source", "read@8", "--no-refs")
     check("overloads.py:8-" in ol, f"`name@line` (no file) selects the definition starting on that line: {ol.splitlines()[:1]}")
