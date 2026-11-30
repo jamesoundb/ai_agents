@@ -45,7 +45,7 @@ except ImportError:  # pragma: no cover - exercised only on 3.10
 SCHEMA = 1
 # What the extractors and select_files read. Bump it whenever either changes: the next build then
 # rescans every repository, so the fix reaches repositories that have not changed since.
-SCANNER = 7
+SCANNER = 8
 # Manifests read per repository. 300 reads all but 3 of open-telemetry's 113 repositories completely
 # (4,032 file reads for the org; reading all of them would take ~4,600, close to GitHub's 5,000 calls
 # an hour). What the cap leaves out is reported as a gap, never dropped silently.
@@ -2546,8 +2546,8 @@ def x_chart(path, text, ctx):
             if not foreign_chart_repo(repo, ctx):  # redis-ha from dandydeveloper.github.io is not argo-cd's copy
                 req.append(("helm", "helm", name.lower(), ln, repo))
             g = git_ident(repo) if repo.startswith("oci://") else None
-            if g:
-                req.append(("helm", "image", g.split("/", 1)[1], ln, repo))
+            if g:  # the chart's own OCI path: oci://ghcr.io/acme/charts + web
+                req.append(("helm", "image", f"{g.split('/', 1)[1]}/{name.lower()}", ln, f"{repo.rstrip('/')}/{name}"))
     return prov, req
 
 
@@ -2944,6 +2944,11 @@ def deploy_finish(ctx):
     return [], req
 
 
+def x_publish_only(path, text, ctx):
+    """cloudbuild.yaml, .goreleaser.yml, .pypirc, .ko.yaml: read for what they publish (publish_scan)."""
+    return [], []
+
+
 def x_jsonnetfile(path, text, ctx):
     """jsonnetfile.json (jsonnet-bundler, Tanka): git dependencies."""
     try:
@@ -3268,6 +3273,8 @@ def extractor_for(path):
         return x_deploy_yaml
     if b == "jsonnetfile.json":
         return x_jsonnetfile
+    if re.match(r"^cloudbuild[\w.\-]*\.ya?ml$", bl) or re.match(r"^\.?goreleaser\.ya?ml$", bl) or b in (".pypirc", ".ko.yaml"):
+        return x_publish_only
     if b.endswith(".tf"):
         return x_terraform
     if path == ".gitlab-ci.yml" or (path.startswith(".gitlab/") and bl.endswith((".yml", ".yaml"))):
@@ -3426,6 +3433,343 @@ def graph_path(host, org, cache=None):
     return os.path.join(graph_dir(host, org, cache), "map.db")
 
 
+# ------------------------------------------------------------------ registries (dm-registries-static)
+# Builds consume artifacts by registry name (us-docker.pkg.dev/acme-prod/apps/payments,
+# 123456789012.dkr.ecr.us-east-1.amazonaws.com/payments, acme.jfrog.io/.../npm-local/@acme/ui-kit).
+# A repository provides what its own files say it publishes: ("oci", image) for images and OCI
+# charts, ("pubreg", "kind|registry") for the package registries it publishes to. load_map then
+# prefers registry + path a repository publishes, then the path convention, then the name alone.
+
+DOCKER_HUB_HOSTS = {"docker.io", "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com"}
+
+
+def oci_ident(ref):
+    """An image / OCI artifact reference -> registry host + path, lowercase, without scheme, tag,
+    digest or port. Docker Hub is docker.io, its official images docker.io/library/x."""
+    r = (ref or "").strip().strip("'\"")
+    r = re.sub(r"^(oci|docker|https?)://", "", r, flags=re.I)
+    if not r or "$" in r or "{{" in r or " " in r or "<" in r:
+        return None
+    r = r.split("@", 1)[0]
+    if not re.fullmatch(r"[\w.\-/:]+", r):
+        return None
+    parts = [p for p in r.split("/") if p]
+    if not parts:
+        return None
+    if len(parts) > 1 and ("." in parts[0] or ":" in parts[0] or parts[0] == "localhost"):
+        host, path = parts[0].split(":", 1)[0].lower(), parts[1:]
+    else:
+        host, path = "docker.io", parts
+    if host in DOCKER_HUB_HOSTS:
+        host = "docker.io"
+        if len(path) == 1:
+            path = ["library"] + path
+    path[-1] = path[-1].split(":", 1)[0]
+    if not all(path) or not path:
+        return None
+    return "/".join([host] + path).lower()
+
+
+# Registries shared by many owners, with a namespace per owner
+SHARED_REGISTRY_HOSTS = {"docker.io", "ghcr.io", "quay.io", "public.ecr.aws", "registry.gitlab.com", "docker.cloudsmith.io"}
+
+# ECR pull-through cache namespaces: images of other registries, not the account's own
+ECR_PULL_THROUGH = {"docker-hub", "ecr-public", "quay", "ghcr", "k8s", "registry-k8s-io", "gitlab", "azure",
+                    "chainguard", "github"}
+
+
+def registry_root(ident):
+    """The registry repository an image lives in, the unit an org owns: Artifact Registry
+    host/project/repo, gcr.io host/project, ECR the account host, ACR the host, ghcr.io / Docker
+    Hub / Quay / public ECR host/owner, Cloudsmith host/org/repo, Artifactory host/repo-key (or
+    the host for a per-repository subdomain), anything else (Harbor, Nexus, GitLab) host/first."""
+    if not ident or "/" not in ident:
+        return None
+    host, *path = ident.split("/")
+    if host.endswith(".pkg.dev"):
+        n = 2
+    elif host.endswith(".dkr.ecr.amazonaws.com") or re.search(r"\.dkr\.ecr\.[\w-]+\.amazonaws\.com(\.cn)?$", host) \
+            or host.endswith(".azurecr.io"):
+        n = 0
+    elif host.endswith(".jfrog.io") and re.match(r"^[\w-]+-(docker|oci|helm)[\w-]*\.jfrog\.io$", host):
+        n = 0
+    elif host == "docker.cloudsmith.io":
+        n = 2
+    else:
+        n = 1
+    k = min(n, len(path) - 1)  # never the image name itself: nexus.acme.example/payments -> the host
+    if k < 0:
+        return None
+    return "/".join([host] + path[:k])
+
+
+def org_registry_root(ident):
+    """registry_root, except ECR pull-through namespaces (account/docker-hub/library/nginx is
+    Docker Hub's nginx) and Docker Hub's official images, which no org owns."""
+    root = registry_root(ident)
+    if not root:
+        return None
+    host, *path = ident.split("/")
+    if ".dkr.ecr." in host and path and path[0] in ECR_PULL_THROUGH:
+        return None
+    if root == "docker.io/library":
+        return None
+    return root
+
+
+# Public package registries: a name resolved from one of them is the public package, never an org
+# repository's that publishes the same name to a private registry.
+PUBLIC_PKG_HOSTS = {"registry.npmjs.org", "registry.yarnpkg.com", "registry.npmmirror.com", "pypi.org", "pypi.python.org",
+                    "files.pythonhosted.org", "repo.maven.apache.org", "repo1.maven.org", "central.sonatype.com",
+                    "plugins.gradle.org", "jcenter.bintray.com", "maven.google.com", "dl.google.com", "api.nuget.org",
+                    "www.nuget.org", "crates.io", "index.crates.io", "static.crates.io", "rubygems.org",
+                    "repo.packagist.org", "packagist.org", "pub.dev", "pub.dartlang.org"}
+
+
+def pkg_registry(url):
+    """A package registry URL as one identity: no scheme, credentials, query, `sparse+` or trailing
+    /simple, /upload, /index.json; lowercase. An upload URL and its index give the same identity
+    (Artifact Registry and Artifactory PyPI: .../repo and .../repo/simple; Azure Artifacts: .../upload)."""
+    u = (url or "").strip().strip("'\"")
+    if not u or "$" in u or "{{" in u:
+        return None
+    u = re.sub(r"^(sparse|registry)\+", "", u, flags=re.I)
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", u, re.I):
+        return None
+    u = re.sub(r"^[a-z][a-z0-9+.-]*://([^@/]*@)?", "", u, flags=re.I)
+    u = u.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
+    u = re.sub(r"(/v3)?/index\.json$", "", u)
+    u = re.sub(r"/(simple|upload|legacy)$", "", u)
+    host = u.split("/", 1)[0].split(":", 1)[0]
+    return host + ("/" + u.split("/", 1)[1] if "/" in u else "")
+
+
+def public_pkg_registry(reg):
+    return bool(reg) and reg.split("/", 1)[0] in PUBLIC_PKG_HOSTS
+
+
+# The registry kind of a consumer's `registry` row, from the file that configures it.
+def registry_kind(path):
+    b = os.path.basename(path).lower()
+    if b in (".npmrc", "package.json", ".yarnrc", ".yarnrc.yml"):
+        return "npm"
+    if b.startswith(("requirements", "constraints")) or b in ("pyproject.toml", "pipfile", "setup.cfg", "pip.conf", ".pypirc"):
+        return "pypi"
+    if b == "pom.xml" or b.endswith((".gradle", ".gradle.kts")) or b == "settings.xml":
+        return "maven"
+    if b in ("nuget.config", "paket.dependencies") or b.endswith((".csproj", ".fsproj", ".vbproj")):
+        return "nuget"
+    if re.search(r"(^|/)\.cargo/config(\.toml)?$", path) or b == "cargo.toml":
+        return "crates"
+    if b in ("gemfile", "gems.rb"):
+        return "gems"
+    if b == "composer.json":
+        return "composer"
+    if b == "pubspec.yaml":
+        return "pub"
+    return None
+
+
+# The namespace each package kind's names live in (pubreg kinds -> provides / requires ns)
+PKG_NS = {"npm": "npm", "pypi": "pypi", "maven": "maven", "nuget": "nuget", "crates": "crates", "helm": "helm"}
+
+# Files whose shell lines may build and push images or publish packages
+PUBLISH_TEXT = re.compile(r"(^|/)(\.gitlab-ci\.yml|\.gitlab/.*\.ya?ml|\.(github|gitea)/workflows/[^/]+\.ya?ml|Jenkinsfile[^/]*"
+                          r"|azure-pipelines\.ya?ml|\.azure-pipelines/.*\.ya?ml|\.circleci/config\.yml|bitbucket-pipelines\.yml"
+                          r"|cloudbuild[\w.\-]*\.ya?ml|Makefile|makefile|GNUmakefile|Taskfile\.ya?ml|[Jj]ustfile|\.justfile"
+                          r"|[^/]+\.sh|\.goreleaser\.ya?ml|goreleaser\.ya?ml|skaffold\.ya?ml)$")
+
+
+def literal_vars(path, text, ctx):
+    """Variables a file defines literally: GitLab `variables:`, Actions `env:`, shell / make
+    assignments; plus the CI's own where they are known ($CI_REGISTRY_IMAGE on gitlab.com)."""
+    v = {}
+    if ctx.get("host") == "gitlab.com":
+        v["CI_REGISTRY_IMAGE"] = f"registry.gitlab.com/{ctx['path'].lower()}"
+        v["CI_REGISTRY"] = "registry.gitlab.com"
+    v["CI_PROJECT_PATH"] = ctx["path"].lower()
+    v["GITHUB_REPOSITORY"] = ctx["path"].lower()
+    v["GITHUB_REPOSITORY_OWNER"] = ctx["path"].split("/", 1)[0].lower()
+    v["github.repository"] = v["GITHUB_REPOSITORY"]
+    v["github.repository_owner"] = v["GITHUB_REPOSITORY_OWNER"]
+    v["github.event.repository.name"] = ctx["path"].rsplit("/", 1)[-1].lower()
+    if re.search(r"\.ya?ml$", path):
+        for _n, kp, val in yaml_walk(text):
+            if len(kp) >= 2 and kp[-2] in ("variables", "env", "environment") and re.fullmatch(r"[A-Za-z_]\w*", kp[-1]) and val:
+                v.setdefault(kp[-1], val.strip("'\""))
+    for m in re.finditer(r"(?m)^\s*(?:export\s+)?([A-Za-z_]\w*)\s*(?:\?=|:=|=)\s*['\"]?([^\s'\"#]+)", text):
+        v.setdefault(m.group(1), m.group(2))
+    return v
+
+
+def expand(s, env, depth=3):
+    """$VAR, ${VAR}, $(VAR), ${{ env.VAR }} and ${{ github.repository }}-like values from env;
+    ${{ vars.X || 'lit' }} gives its literal default. Unknown ones stay (callers skip them)."""
+    for _ in range(depth):
+        n = re.sub(r"\$\{\{\s*[\w.]+\s*\|\|\s*'([^']*)'\s*\}\}", r"\1", s)
+        n = re.sub(r"\$\{\{\s*(?:env|vars)\.(\w+)\s*\}\}|\$\{\{\s*(github\.[\w.]+)\s*\}\}|\$\{(\w+)\}|\$\((\w+)\)|\$(\w+)",
+                   lambda m: env.get(next(g for g in m.groups() if g), m.group(0)), n)
+        if n == s:
+            break
+        s = n
+    return s
+
+
+def image_target(raw, env):
+    """A pushed image reference with variables expanded; the tag may stay a variable."""
+    r = expand(raw.strip().strip("'\""), env)
+    # a variable tag (${CI_COMMIT_SHA}, $(VERSION)) is fine: only the repository part matters
+    m = re.match(r"^(.*?/[^/:]+|[^/:]+)(?::[^/]*)?$", r)
+    repo = m.group(1) if m else r
+    return oci_ident(repo) if "$" not in repo and "{{" not in repo else None
+
+
+# (command, its target argument, a push by itself): a build or tag target is only a name until it is
+# pushed (`docker build -t local-fuzzing` for a fuzz run, `test/flagger:latest` for kind)
+PUSH_CMDS = [
+    # docker / podman / nerdctl build -t X, buildx build --tag X, buildah bud -t X
+    (re.compile(r"\b(?:docker|podman|nerdctl|buildah)\b(?:\s+buildx)?\s+(?:image\s+)?(?:build|bud)\b[^\n;&|]*"), re.compile(r"(?:-t|--tag)[= ]+(\S+)")),
+    (re.compile(r"\b(?:docker|podman|nerdctl|buildah)\s+(?:image\s+)?push\b[^\n;&|]*"), re.compile(r"push\s+(?:--\S+\s+)*(\S+)")),
+    (re.compile(r"\b(?:docker|podman)\s+(?:image\s+)?tag\s+\S+\s+\S+"), re.compile(r"tag\s+\S+\s+(\S+)")),
+    (re.compile(r"\b(?:executor|kaniko)\b[^\n;&|]*--destination[^\n;&|]*"), re.compile(r"--destination[= ]+(\S+)")),
+    (re.compile(r"\bcrane\s+(?:push|copy|cp|append|mutate)\b[^\n;&|]*"), re.compile(r"\s(\S+)\s*$")),
+]
+
+
+LOCAL_REGISTRY = re.compile(r"^(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal|kind-registry|registry\.local|[\w.-]+\.local)(/|$)")
+
+
+def explicit_registry(ref):
+    """The reference names its registry host (ghcr.io/x, nexus.acme.example:8443/x), not Docker Hub by default."""
+    first = ref.strip().strip("'\"").split("/", 1)[0]
+    return "/" in ref and ("." in first or ":" in first)
+
+
+def publish_scan(path, text, ctx):
+    """What a repository's files say it publishes: [("oci", image)], [("pubreg", "kind|registry")]
+    with the file:line of each, for provides. Literal values and same-file variables only."""
+    env = literal_vars(path, text, ctx)
+    out = []  # (ns, ident, line, detail)
+    b = os.path.basename(path)
+    if PUBLISH_TEXT.search(path):
+        named, pushed = [], set()
+        for n, line in enumerate(text.replace("\\\n", " ").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            line = expand(line, env)  # $(DOCKER) build -t $(IMAGE_PREFIX)argocd
+            for i, (cmd, arg) in enumerate(PUSH_CMDS):
+                for c in cmd.finditer(line):
+                    for a in arg.findall(c.group(0)):
+                        img = image_target(a, env)
+                        if img and not a.startswith("-") and not LOCAL_REGISTRY.match(img):
+                            if i in (0, 2) and not re.search(r"--push\b|--output[= ]\S*push=true", c.group(0)):
+                                named.append((img, n, a, explicit_registry(expand(a, env))))
+                            else:
+                                pushed.add(img)
+                                out.append(("oci", img, n, a))
+            m = re.search(r"\b(?:helm\s+push|flux\s+push\s+artifact|oras\s+push)\s.*?(oci://[^\s|;&]+)", line)
+            if m and (t := image_target(m.group(1), env)):
+                out.append(("oci", t, n, m.group(1)))  # helm push: a prefix, charts land under it by name
+            for m in re.finditer(r"(?:--repository-url|--publish-url)[= ]+(\S+)|\bnpm\s+publish\b[^\n;&|]*--registry[= ]+(\S+)"
+                                 r"|\b(?:dotnet\s+nuget|nuget)\s+push\b[^\n;&|]*?(?:-s|--source|-Source)[= ]+(\S+)", line):
+                url = expand(next(g for g in m.groups() if g), env)
+                kind = "pypi" if m.group(1) else "npm" if m.group(2) else "nuget"
+                reg = pkg_registry(url)
+                if reg:
+                    out.append(("pubreg", f"{kind}|{reg}", n, url))
+            m = re.search(r"\bpoetry\s+config\s+repositories\.[\w-]+\s+(\S+)", line)
+            if m and (reg := pkg_registry(expand(m.group(1), env))):
+                out.append(("pubreg", f"pypi|{reg}", n, m.group(1)))
+            m = re.search(r"KO_DOCKER_REPO\s*[:=]\s*['\"]?([^\s'\"]+)", line)
+            if m and (t := oci_ident(expand(m.group(1), env))):
+                out.append(("oci", t, n, m.group(1)))  # ko pushes under it
+            if re.search(r"helm/chart-releaser-action|\bcr\s+upload\b", line):
+                owner, _, repo = ctx["path"].lower().partition("/")
+                out.append(("pubreg", f"helm|{owner}.github.io/{repo.rsplit('/', 1)[-1]}", n, "chart-releaser (GitHub Pages)"))
+        out += [("oci", img, n, a) for img, n, a, explicit in named if img in pushed or explicit]
+    if re.search(r"\.ya?ml$", path):
+        rows = yaml_walk(text)
+        maps = yaml_maps(rows)
+        uses = {}  # list item -> action
+        for parent, keys in maps.items():
+            if "uses" in keys:
+                uses[parent] = keys["uses"][1].split("@", 1)[0].lower()
+        for n, kp, v in rows:
+            key = kp[-1] if kp else ""
+            item = next((uses[kp[:i]] for i in range(len(kp), 0, -1) if kp[:i] in uses), "")
+            vals = []
+            if item == "docker/build-push-action" and "with" in kp and (key == "tags" or (kp[-2:-1] == ("tags",))):
+                vals = re.split(r"[,\n]", v)
+            elif item == "docker/metadata-action" and "with" in kp and (key == "images" or kp[-2:-1] == ("images",)):
+                vals = [x.split(",")[0] for x in re.split(r"\n", v)]  # images: name=...,enable= -> name
+            elif re.match(r"cloudbuild", b) and (kp[:1] == ("images",) and key.startswith("-")):
+                vals = [v]
+            elif re.match(r"\.?goreleaser", b) and (key == "image_templates" or kp[-2:-1] == ("image_templates",)
+                                                       or key in ("repository",) and "kos" in kp or kp[-2:-1] == ("repositories",) and "kos" in kp):
+                vals = [v]
+            elif b.startswith("skaffold") and key == "image" and "artifacts" in kp and v and "/" in v.split(":", 1)[0] \
+                    and "." in v.split("/", 1)[0]:
+                vals = [v]  # only with a registry host: otherwise skaffold's --default-repo decides
+            for x in vals:
+                x = re.sub(r"^name=", "", x.strip())
+                if x in ("|", ">", "|-", ">-"):
+                    continue
+                if x and (img := image_target(x, env)):
+                    out.append(("oci", img, n, x))
+    if b == "package.json":
+        try:
+            pc = json.loads(text).get("publishConfig") or {}
+        except (ValueError, AttributeError):
+            pc = {}
+        if isinstance(pc, dict) and isinstance(pc.get("registry"), str) and (reg := pkg_registry(pc["registry"])):
+            out.append(("pubreg", f"npm|{reg}", line_of(text, pc["registry"]), pc["registry"]))
+    elif b == ".pypirc":
+        for m in re.finditer(r"(?m)^\s*repository\s*[:=]\s*(\S+)", text):
+            if (reg := pkg_registry(m.group(1))):
+                out.append(("pubreg", f"pypi|{reg}", line_of(text, m.group(0)), m.group(1)))
+    elif b == "pom.xml":
+        for blk in re.finditer(r"<distributionManagement>.*?</distributionManagement>", text, re.S):
+            for m in re.finditer(r"<url>\s*([^<\s]+)\s*</url>", blk.group(0)):
+                if (reg := pkg_registry(expand(m.group(1), env))):
+                    out.append(("pubreg", f"maven|{reg}", line_of(text, m.group(1)), m.group(1)))
+        for m in re.finditer(r"<artifactId>jib-maven-plugin</artifactId>.*?<to>\s*<image>\s*([^<\s]+)\s*</image>", text, re.S):
+            if (img := image_target(m.group(1), env)):
+                out.append(("oci", img, line_of(text, m.group(1)), m.group(1)))
+    elif b.endswith((".gradle", ".gradle.kts")):
+        for blk in re.finditer(r"publishing\s*\{.*?repositories\s*\{(.*?)\n\s*\}", text, re.S):
+            for m in re.finditer(r"url\s*(?:=|\()?\s*(?:uri\()?\s*['\"]([^'\"]+)['\"]", blk.group(1)):
+                if (reg := pkg_registry(m.group(1))):
+                    out.append(("pubreg", f"maven|{reg}", line_of(text, m.group(1)), m.group(1)))
+        for m in re.finditer(r"\bjib\b[^\n]*?\{[^}]*?\bto\b\s*\{[^}]*?\bimage\s*=\s*['\"]([^'\"]+)['\"]|jib\.to\.image\s*=\s*['\"]([^'\"]+)['\"]", text, re.S):
+            raw = m.group(1) or m.group(2)
+            if (img := image_target(raw, env)):
+                out.append(("oci", img, line_of(text, raw), raw))
+    elif b == "Cargo.toml":
+        m = re.search(r"(?m)^\s*publish\s*=\s*\[([^\]]*)\]", text)
+        if m:
+            for name in re.findall(r"['\"]([\w-]+)['\"]", m.group(1)):
+                ctx.setdefault("_cargo_publish", []).append((path, line_of(text, m.group(0)), name))
+                ctx.setdefault("_finish", set()).add(registries_finish)
+    if re.search(r"(^|/)\.cargo/config(\.toml)?$", path):
+        for m in re.finditer(r"(?ms)^\[registries\.([\w-]+)\]\s*\n(?:[^\[]*?)\bindex\s*=\s*['\"]([^'\"]+)['\"]", text):
+            ctx.setdefault("_cargo_index", {})[m.group(1)] = m.group(2)
+    for m in re.finditer(r"\bcargo\s+publish\b[^\n;&|]*--registry[= ]+([\w-]+)", text):
+        ctx.setdefault("_cargo_publish", []).append((path, line_of(text, m.group(0)), m.group(1)))
+        ctx.setdefault("_finish", set()).add(registries_finish)
+    # a local test registry (kind, `flux push artifact oci://localhost:5000/...`) publishes nothing
+    return [o for o in out if not (o[0] == "oci" and LOCAL_REGISTRY.match(o[1]))]
+
+
+def registries_finish(ctx):
+    """Cargo publish targets named in Cargo.toml / CI, resolved through .cargo/config registries."""
+    prov = []
+    for _path, _n, name in ctx.get("_cargo_publish", ()):
+        idx = ctx.get("_cargo_index", {}).get(name)
+        if idx and (reg := pkg_registry(idx)):
+            prov.append(("pubreg", f"crates|{reg}"))
+    return prov, []
+
+
 def extract(texts, ctx):
     """Run the extractors over {path: text}, then the repository-wide finishers they registered
     (jvm_finish): (provides, requires [(via, ns, ident, file, line, detail)])."""
@@ -3438,6 +3782,8 @@ def extract(texts, ctx):
         p, r = x(path, text, ctx)
         provides += p
         requires += [(via, ns, ident, path, line, detail) for via, ns, ident, line, detail in r]
+        # what the file says the repository publishes: images, OCI charts, package registries
+        provides += [(ns, ident) for ns, ident, _line, _detail in publish_scan(path, text, ctx)]
     for fn in sorted(ctx.get("_finish", ()), key=lambda f: f.__name__):
         p, r = fn(ctx)
         provides += p
@@ -3485,7 +3831,8 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
     # drop duplicates, keep the first file:line of each
     seen, req = set(), []
     for row in requires:
-        k = row[:3]
+        # images with the same path on two registries are two references (another account's ECR)
+        k = row[:3] + ((oci_ident(row[5]),) if row[1] == "image" else ())
         if k not in seen:
             seen.add(k)
             req.append(row)
@@ -3692,6 +4039,7 @@ class Map:
         # references to a self-hosted host of the map, in a group / org that is not built
         self.outside = []  # {src, via, kind, ns, ident, file, line, host, provider, group}
         self.pins = {}     # repo key -> [(tool and version, file, line)]: the toolchain it expects
+        self.registries = None  # Registries: what is published where, and registries.json
 
     def out_edges(self, key):
         return [e for e in self.edges if e["src"] == key]
@@ -3727,10 +4075,143 @@ def find_graphs(cache=None):
 
 
 def quality(ns, how):
-    """How sure a match is: exact, name (a path prefix), or image-path. An image reference matches a
-    repository by its path alone, whatever the registry (ghcr.io/acme/web and
-    registry.example/acme/web both give acme/web), until dm-registries-static maps registries."""
+    """How sure a match is, strongest first: registry (the registry + path or the package registry
+    a repository publishes to), exact, name (a path prefix), image-path (an image matched by its path
+    convention, whatever the registry: ghcr.io/acme/web and registry.example/acme/web both give
+    acme/web), name-only (the artifact's name alone, under a registry the org publishes to)."""
+    if how in ("registry", "name-only"):
+        return how
     return "image-path" if ns == "image" else ("name" if how == "prefix" else how)
+
+
+REGISTRIES_FILE = "registries.json"
+QUALITY_RANK = {"registry": 0, "exact": 1, "name": 2, "image-path": 3, "name-only": 4}
+
+
+class Registries:
+    """What the map knows about registries: the images each repository publishes, the package
+    registries each publishes to and consumes from, and the per-map registries.json (virtual /
+    remote repositories that aggregate a local one, extra org registries). No credentials."""
+
+    def __init__(self, m, provides, requires, configs):
+        self.oci = {i: k for (ns, i), k in provides.items() if ns == "oci"}
+        self.virtual, self.org_roots = {}, {}
+        for cfg in configs:
+            for v, members in (cfg.get("virtual") or {}).items():
+                key = self.norm(v)
+                self.virtual.setdefault(key, set()).update(self.norm(x) for x in members)
+            for r in cfg.get("org") or []:
+                self.org_roots.setdefault(self.norm(r), "registries.json")
+        orgs = {re.sub(r"[-_.]", "", g["org"].split("/", 1)[0].lower()) for g in m.graphs.values()}
+        for i, keys in self.oci.items():
+            root = org_registry_root(i)
+            host, _, owner = (root or "").partition("/")
+            # on a shared public host only the org's own namespace is the org's: fluxcd's demo
+            # script pushing docker.io/stefanprodan/podinfo doesn't make stefanprodan's namespace fluxcd's
+            if root and (host not in SHARED_REGISTRY_HOSTS or re.sub(r"[-_.]", "", owner.split("/", 1)[0]) in orgs):
+                self.org_roots.setdefault(root, sorted(keys)[0])
+        self.pub = {}   # repo -> {kind: {registry}}
+        for (ns, i), keys in provides.items():
+            if ns == "pubreg" and "|" in i:
+                kind, reg = i.split("|", 1)
+                for k in keys:
+                    self.pub.setdefault(k, {}).setdefault(kind, set()).add(reg)
+        self.cons = {}  # repo -> {kind: {scope: {registry}}}
+        for src, via, _ns, ident, f, _line, detail, _gk in requires:
+            if via != "registry":
+                continue
+            kind, reg = registry_kind(f), pkg_registry(ident)
+            if kind and reg:
+                sc = re.search(r"(@[\w.\-]+):", detail or "")
+                self.cons.setdefault(src, {}).setdefault(kind, {}).setdefault(sc.group(1) if sc else "", set()).add(reg)
+        # a publisher's own .npmrc names the registry of its scope
+        npm = {}
+        for (ns, i), keys in provides.items():
+            if ns == "npm" and i.startswith("@"):
+                for k in keys:
+                    npm.setdefault(k, set()).add(i.split("/", 1)[0])
+        for k, scopes in npm.items():
+            for sc in scopes:
+                for reg in self.cons.get(k, {}).get("npm", {}).get(sc, ()):
+                    self.pub.setdefault(k, {}).setdefault("npm", set()).add(reg)
+        for regs in self.pub.values():
+            for kind, rs in regs.items():
+                for r in rs:
+                    if not public_pkg_registry(r):
+                        self.org_roots.setdefault(f"{kind}|{r}", "")
+
+    @staticmethod
+    def norm(x):
+        return pkg_registry(x) if "://" in x else (x or "").strip().strip("/").lower()
+
+    def expand(self, x):
+        """x and every registry a virual / remote one at x aggregates (transitively)."""
+        out, todo = set(), [x]
+        while todo:
+            y = todo.pop()
+            if y not in out:
+                out.add(y)
+                todo += list(self.virtual.get(y, ()))
+        return out
+
+    def image(self, oid):
+        """(repos, image) publishing this image: exact, then the longest published prefix (a ko
+        repository, a helm push target); a virtual Docker repository is looked through."""
+        cands = {oid}
+        for v in self.virtual:
+            if oid.startswith(v + "/"):
+                cands |= {mem + oid[len(v):] for mem in self.expand(v) - {v}}
+        for c in sorted(cands):
+            if c in self.oci:
+                return self.oci[c], c
+        for c in sorted(cands):
+            parts = c.split("/")
+            for i in range(len(parts) - 1, 1, -1):
+                pre = "/".join(parts[:i])
+                if pre in self.oci:
+                    return self.oci[pre], pre
+        return None
+
+    def root_of(self, oid):
+        """The org registry an image reference is under, and who publishes to it ("" from config)."""
+        root = org_registry_root(oid)
+        cands = {root} if root else set()
+        for v in self.virtual:
+            if oid.startswith(v + "/"):
+                cands.add(v)
+        for c in cands:
+            if c in self.org_roots:
+                return c, self.org_roots[c]
+            if any(mem in self.org_roots for mem in self.expand(c)):
+                return c, ""
+        return None
+
+    def consumed(self, src, kind, name):
+        """The registries a repository resolves this package from (npm: its scope's, else the default)."""
+        regs = self.cons.get(src, {}).get(kind, {})
+        if kind == "npm" and name.startswith("@") and name.split("/", 1)[0] in regs:
+            return regs[name.split("/", 1)[0]]
+        return regs.get("", set()) | (set().union(*regs.values()) if kind != "npm" and regs else set())
+
+    def package(self, src, dst, kind, name, detail):
+        """(quality, registry) of a package edge src -> dst, or None to drop it: dst publishes to
+        a private registry and src resolves the name from public registries only (a same-named
+        public package)."""
+        pub = self.pub.get(dst, {}).get(kind, set())
+        if not pub:
+            return None, None
+        if kind == "helm":
+            m = re.search(r"((?:https?|oci)://\S+)", detail or "")
+            cons = {pkg_registry(m.group(1))} - {None} if m else set()
+        else:
+            cons = self.consumed(src, kind, name)
+        reach = set().union(*(self.expand(c) for c in cons)) if cons else set()
+        both = pub & reach
+        if both:
+            return "registry", sorted(both)[0]
+        if cons and all(public_pkg_registry(c) for c in cons) and not any(public_pkg_registry(p) for p in pub):
+            return "drop", None
+        return "name-only", sorted(pub)[0]
 
 
 def load_map(cache=None, hosts=None):
@@ -3738,6 +4219,7 @@ def load_map(cache=None, hosts=None):
     provides = {}  # (ns, ident) -> {repo keys}
     requires = []
     extra = []     # the per-map internal prefixes (build --internal NS:PREFIX)
+    configs = []   # each graph's registries.json
     for p in find_graphs(cache):
         try:
             db = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
@@ -3750,6 +4232,13 @@ def load_map(cache=None, hosts=None):
         host, gk = meta["host"].lower(), f"{meta['host'].lower()}/{meta['org']}"
         meta["path"] = p
         meta["subgroups"] = [r[0] for r in db.execute("SELECT path FROM subgroups")]
+        cfg = os.path.join(os.path.dirname(p), REGISTRIES_FILE)
+        if os.path.exists(cfg):
+            try:
+                with open(cfg, encoding="utf-8") as fh:
+                    configs.append(json.load(fh))
+            except (OSError, ValueError):
+                pass
         cols = [c[1] for c in db.execute("PRAGMA table_info(repos)")]
         n = 0
         for row in db.execute("SELECT * FROM repos"):
@@ -3803,6 +4292,8 @@ def load_map(cache=None, hosts=None):
     own_hosts = {g["host"].lower().split(":", 1)[0]: (g["host"], g["provider"]) for g in m.graphs.values()
                  if g["host"].lower().split(":", 1)[0] not in SHARED_GO_HOSTS}
     lock_rows = []
+    regs = m.registries = Registries(m, provides, requires, configs)
+    edge_at = {}
     for src, via, ns, ident, f, line, detail, gk in requires:
         if via in LOCK_VIAS:  # transitive evidence: an edge only where nothing else links the two
             lock_rows.append((src, via, ns, ident, f, line, detail, gk))
@@ -3810,7 +4301,17 @@ def load_map(cache=None, hosts=None):
         if via == "toolpin":
             m.pins.setdefault(src, []).append((ident, f, line))
             continue
-        dsts, how = lookup(ns, ident)
+        # an image: the registry + path a repository publishes first, then the path convention
+        oid = oci_ident(detail) if ns == "image" and detail else None
+        hit = regs.image(oid) if oid else None
+        dsts, how = (hit[0], "registry") if hit else lookup(ns, ident)
+        used = hit[1] if hit else None
+        if oid and not dsts and not hit:
+            under = regs.root_of(oid)
+            if under:  # under an org registry, nothing publishes it: the repository named like it, weaker
+                name = oid.rsplit("/", 1)[-1]
+                dsts = {k for k, r in m.repos.items() if r["name"].lower() == name and k != src}
+                how, used = ("name-only", under[0]) if dsts else (how, None)
         if src in dsts:
             # the repository provides it itself ("vue-router": "workspace:*" in vuejs/router): satisfied
             # inside, even if another repository declares the same name (the Vue 2 vuejs/vue-router)
@@ -3822,6 +4323,13 @@ def load_map(cache=None, hosts=None):
             live = {d for d in dsts if not (m.repos.get(d, {}).get("archived") or m.repos.get(d, {}).get("fork"))}
             dsts = live or dsts
         why = "" if dsts or how == "self" else internal(ns, ident)
+        if not dsts and how != "self" and not why and oid and (under := regs.root_of(oid)):
+            why = f"registry {under[0]} is the org's" + (f" ({under[1].split('/', 1)[1]} publishes to it)" if under[1] else
+                                                         f" ({REGISTRIES_FILE})") + f"; no repository publishes {oid}"
+        if not dsts and how != "self" and not why and ns == "npm" and ident.startswith("@"):
+            for r in regs.consumed(src, "npm", ident):
+                if f"npm|{r}" in regs.org_roots:
+                    why = f"npm scope {ident.split('/', 1)[0]} resolves from the org registry {r}"
         kind = VIA_KIND.get(via, "build")
         row = {"src": src, "via": via, "kind": kind, "ns": ns, "ident": ident, "file": f, "line": line,
                "detail": detail, "src_graph": gk}
@@ -3837,13 +4345,27 @@ def load_map(cache=None, hosts=None):
             seen.add((src, ns, ident))
             host, prov = own_hosts[ident.split("/", 1)[0]]
             m.outside.append({**row, "host": host, "provider": prov, "group": ident.split("/")[1]})
+        pkind = next((k for k, v in PKG_NS.items() if v == ns), None)
         for dst in sorted(dsts):
-            if dst == src or (src, dst, via) in seen:
+            if dst == src:
                 continue
+            if (src, dst, via) in seen:
+                # found twice (a Chart.yaml OCI dependency by name and by its registry path): keep the stronger
+                q2 = quality(ns, "registry" if how == "registry" else how)
+                old = edge_at.get((src, dst, via))
+                if old and QUALITY_RANK.get(q2, 9) < QUALITY_RANK.get(old["quality"], 9) and q2 == "registry":
+                    old.update({"ns": ns, "ident": ident, "file": f, "line": line, "detail": detail, "match": how,
+                                "quality": q2, "registry": used})
+                continue
+            q, reg = (regs.package(src, dst, pkind, ident, detail) if pkind and how != "registry" else (None, None))
+            if q == "drop":
+                continue  # a public package of the same name
             seen.add((src, dst, via))
+            h = q or how
             m.edges.append({"src": src, "dst": dst, "via": via, "kind": kind, "ns": ns, "ident": ident, "file": f,
-                            "line": line, "detail": detail, "match": how, "quality": quality(ns, how), "src_graph": gk,
-                            "heuristic": via in HEURISTIC_VIAS})
+                            "line": line, "detail": detail, "match": how, "quality": quality(ns, h), "src_graph": gk,
+                            "heuristic": via in HEURISTIC_VIAS, "registry": reg or used})
+            edge_at[(src, dst, via)] = m.edges[-1]
     linked = {(e["src"], e["dst"]) for e in m.edges}
     for src, via, ns, ident, f, line, detail, gk in lock_rows:
         dsts, how = lookup(ns, ident)
@@ -4036,6 +4558,56 @@ def cmd_maps(a):
     return 0
 
 
+def cmd_registries(a):
+    """Show or change one map's registries.json: virtual / remote registries and the local ones they
+    aggregate (an Artifactory virtual repository, a CodeArtifact upstream, a Nexus group), and extra
+    registries that are the org's. Repository files can't say this; nothing in it is a secret."""
+    t = re.sub(r"^https?://", "", a.target).strip("/")
+    host, _, org = t.partition("/") if "." in t.split("/", 1)[0] or ":" in t.split("/", 1)[0] else ("github.com", "", t)
+    if not org:
+        print("registries: give the map as HOST/ORG (run.sh maps lists them)")
+        return 2
+    d = graph_dir(host, org, a.cache)
+    path = os.path.join(d, REGISTRIES_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        cfg = {}
+    cfg.setdefault("virtual", {})
+    cfg.setdefault("org", [])
+    changed = False
+    for v in a.virtual or []:
+        name, _, members = v.partition("=")
+        if not name or not members:
+            print(f"registries: --virtual takes VIRTUAL=MEMBER[,MEMBER...], not {v}")
+            return 2
+        cfg["virtual"][name] = sorted(set(cfg["virtual"].get(name, [])) | {x for x in members.split(",") if x})
+        changed = True
+    for r in a.org or []:
+        if r not in cfg["org"]:
+            cfg["org"].append(r)
+            changed = True
+    if a.clear:
+        cfg, changed = {"virtual": {}, "org": []}, True
+    if changed:
+        if re.search(r"://[^/@]*@|token|password|secret", json.dumps(cfg), re.I):
+            print("registries: credentials don't belong in registries.json; give registry URLs and paths only")
+            return 2
+        os.makedirs(d, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=1, sort_keys=True)
+            fh.write("\n")
+    print(f"{host}/{org}: {path}")
+    for name, members in sorted(cfg["virtual"].items()):
+        print(f"  virtual {name} -> {', '.join(members)}")
+    for r in cfg["org"]:
+        print(f"  org registry {r}")
+    if not cfg["virtual"] and not cfg["org"]:
+        print("  (empty)")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="dungeonmap.py", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -4062,8 +4634,16 @@ def main(argv=None):
     g = sub.add_parser("gaps", help="what the map is missing: repositories read in part, internal "
                                     "references with no repository")
     g.add_argument("names", nargs="*", help="graphs (host/org) or repositories; default all")
+    r = sub.add_parser("registries", help="show or change a map's registries.json (virtual registries, org registries)")
+    r.add_argument("target", help="the map: HOST/ORG (github.com/acme, gitlab.example.com/group)")
+    r.add_argument("--virtual", action="append", metavar="VIRTUAL=MEMBER[,MEMBER]",
+                   help="a virtual / remote registry and the registries it aggregates: an image registry path "
+                        "(acme.jfrog.io/docker-virtual=acme.jfrog.io/docker-local) or a package registry URL; repeatable")
+    r.add_argument("--org", action="append", metavar="REGISTRY",
+                   help="a registry that is the org's although no repository's files publish to it; repeatable")
+    r.add_argument("--clear", action="store_true", help="empty the file")
     a = ap.parse_args(argv)
-    return {"build": cmd_build, "maps": cmd_maps, "gaps": cmd_gaps}[a.cmd](a)
+    return {"build": cmd_build, "maps": cmd_maps, "gaps": cmd_gaps, "registries": cmd_registries}[a.cmd](a)
 
 
 if __name__ == "__main__":

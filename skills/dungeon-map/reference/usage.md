@@ -229,12 +229,12 @@ dependencies are not the repository's own.
   testcontainers) and the CI job edges (ci-image, ci-needs, ci-checkout, ci-script) are
   language-neutral, so compass follows them from any repository.
 - The deploy edges are language-neutral too.
-- Image references match a repository by image path only, whatever the registry:
-  `ghcr.io/acme/web:1` and `registry.acme.example/acme/web` both give `acme/web`, the path of a
-  repository with a Dockerfile. The registry host stays in the edge's detail, and the edge's
-  `quality` is `image-path` (compass prints `, image path match`). Mapping a registry to the
-  repository that publishes to it is dm-registries-static; until then an image whose path differs
-  from its repository's (`quay.io/argoproj/argocd` built by `argoproj/argo-cd`) is no edge.
+- Registries (below) come first. An image that no repository is seen publishing then matches by
+  its path, whatever the registry: `ghcr.io/acme/web:1` and `registry.acme.example/acme/web` both
+  give `acme/web`, the path of a repository with a Dockerfile (quality `image-path`, compass
+  `, image path match`). An image whose path differs from its repository's and whose publishing
+  isn't in the repository's files (`quay.io/argoproj/argocd`, pushed by argo-cd's release
+  workflow with a variable) is no edge.
 - Heuristic edges (`HEURISTIC_VIAS`: script, ci-script, testcontainers, chart-name) come from
   regexes over scripts and test code, or from a chart name with no known chart repository. They carry `heuristic` in the map, and compass prints `, heuristic` after
   their evidence. Treat them as leads to confirm in the file cited.
@@ -246,6 +246,93 @@ dependencies are not the repository's own.
   `uses: owner/repo@v`, which Gitea fetches from its `DEFAULT_ACTIONS_URL` (github.com unless
   configured).
 
+## Registries
+
+Builds consume artifacts by registry name. A repository provides what its own files say it
+publishes, and consumers match it through the registry. Nothing is pushed or fetched: only
+repository files are read.
+
+What a repository publishes (`oci` images and OCI charts, `pubreg` package registries):
+
+| Evidence | Read from |
+|---|---|
+| `docker` / `podman` / `nerdctl` / `buildah` `build -t` / `bud -t`, `push`, `tag`, `buildx build --tag`; kaniko `--destination`; `crane push` / `copy`; `helm push ... oci://` (a prefix: charts land under it) | CI files (GitLab, Actions, Jenkins, Azure, CircleCI, Bitbucket, Cloud Build), Makefiles, Taskfiles, justfiles, `*.sh` |
+| `docker/build-push-action` `tags`, `docker/metadata-action` `images` | workflows |
+| `images:` and `-t` | `cloudbuild*.yaml` |
+| `dockers[].image_templates`, `kos[].repository` | `.goreleaser.yml` |
+| Jib `to.image` | `pom.xml`, `*.gradle[.kts]` |
+| `KO_DOCKER_REPO` (a prefix) | CI files |
+| artifact `image:` with a registry host (otherwise Skaffold's `--default-repo` decides) | `skaffold.yaml` |
+| npm `publishConfig.registry`; the `.npmrc` registry of the package's own scope; `npm publish --registry` | `package.json`, `.npmrc`, CI |
+| `.pypirc` `repository`; `twine --repository-url`, `uv publish --publish-url`, `poetry config repositories.X` | `.pypirc`, CI, scripts |
+| Maven `distributionManagement`; Gradle `publishing { repositories { maven { url } } }` | `pom.xml`, `*.gradle[.kts]` |
+| `dotnet nuget push` / `nuget push --source` | CI, scripts |
+| Cargo `publish = ["reg"]` / `cargo publish --registry reg`, with `[registries.reg] index` | `Cargo.toml`, `.cargo/config[.toml]`, CI |
+| chart-releaser (`helm/chart-releaser-action`, `cr upload`): `https://OWNER.github.io/REPO` | workflows |
+
+Variables are expanded where the same file defines them literally (GitLab `variables:`, Actions
+`env:`, shell and make assignments), plus `$CI_REGISTRY_IMAGE` on gitlab.com. A tag may stay a
+variable; a repository part that does is skipped.
+
+Identities, one per kind:
+
+| Registry | Image identity (host + path, no tag, digest or port) | Registry root (what an org owns) |
+|---|---|---|
+| Google Artifact Registry | `LOCATION-docker.pkg.dev/PROJECT/REPO/IMAGE` | `.../PROJECT/REPO` |
+| Google Container Registry | `gcr.io/PROJECT/IMAGE` (also `us.` / `eu.` / `asia.gcr.io`) | `gcr.io/PROJECT` |
+| AWS ECR | `ACCOUNT.dkr.ecr.REGION.amazonaws.com/REPO` | the account's host (pull-through namespaces such as `docker-hub/` excepted) |
+| AWS ECR Public | `public.ecr.aws/ALIAS/REPO` | `public.ecr.aws/ALIAS` |
+| Azure Container Registry | `NAME.azurecr.io/REPO` | the host |
+| GitHub | `ghcr.io/OWNER/IMAGE` | `ghcr.io/OWNER` |
+| GitLab | `registry.gitlab.com/GROUP/PROJECT[/IMAGE]` | `registry.gitlab.com/GROUP` |
+| Docker Hub | `docker.io/NAMESPACE/IMAGE` (`nginx` is `docker.io/library/nginx`) | `docker.io/NAMESPACE` (`library` is nobody's) |
+| JFrog Artifactory | `HOST/REPO-KEY/IMAGE`, or `HOST/IMAGE` on a per-repository subdomain | `HOST/REPO-KEY`, or that subdomain |
+| Quay | `quay.io/ORG/IMAGE` | `quay.io/ORG` |
+| Cloudsmith | `docker.cloudsmith.io/ORG/REPO/IMAGE` | `docker.cloudsmith.io/ORG/REPO` |
+| Harbor, Nexus, other self-hosted | `HOST/PATH` | `HOST/first segment`, or the host for a one-segment path |
+
+Package registries are one identity per URL: no scheme, credentials, query or `sparse+`, and no
+trailing `/simple`, `/upload` or `/index.json`, so an upload URL and its index are the same
+registry. This covers Artifact Registry (npm, Maven, Python), CodeArtifact, Artifactory
+(`/artifactory/api/<type>/<repo>`), Azure Artifacts, GitHub Packages, GitLab package registries,
+Nexus and Cloudsmith.
+
+Matching, strongest first (the edge's `quality`; compass prints it after the evidence):
+
+1. `registry`: the image (or a published prefix of it: a ko repository, a `helm push` target)
+   is what a repository publishes, or a package's publisher publishes to a registry the consumer
+   resolves the name from (`, via REGISTRY`).
+2. The path convention for images (`image-path`), and the package name as before (`exact`) when
+   the publisher's registry is unknown.
+3. `name-only`, weaker (`, name only`):
+   - an image under a registry root the org publishes to, that nothing publishes: the repository
+     named like the image;
+   - a package whose publisher's registry is known, and the consumer configures no registry for it,
+     or a different one.
+
+- **Public namesakes never match.** A package resolved from public registries only (the
+  consumer's `.npmrc` names only registry.npmjs.org, pip only pypi.org, ...) never matches an org
+  repository that publishes the same name to a private registry. Docker Hub `library` images
+  never match an org repository either, and an image in another account's registry
+  (`999999999999.dkr.ecr...`) isn't under an org root.
+- **Gaps.** `gaps` lists an image under an org registry root that no repository publishes, and an
+  npm package whose scope resolves from a registry the org publishes to.
+- **Virtual and remote registries.** An Artifactory virtual repository, a Nexus group or a
+  CodeArtifact upstream aggregates local ones, which repository files can't show. Configure them
+  per map; the file holds registry URLs and paths only, and the command refuses credentials:
+
+  ```bash
+  run.sh registries github.com/acme --virtual acme.jfrog.io/docker-virtual=acme.jfrog.io/docker-local
+  run.sh registries github.com/acme --virtual https://acme.jfrog.io/artifactory/api/npm/npm-virtual=https://acme.jfrog.io/artifactory/api/npm/npm-local
+  run.sh registries github.com/acme --org nexus.acme.example   # an org registry no file publishes to
+  run.sh registries github.com/acme                            # show
+  ```
+
+  This writes `registries.json` next to the map's `map.db`, and the next load uses it (no rebuild).
+
+Not read: images a release workflow tags only through variables computed at run time, registry
+names set in CI/CD variables of the provider, and `settings.xml` mirrors.
+
 ## Cache layout
 
 ```
@@ -254,6 +341,7 @@ dependencies are not the repository's own.
   gitlab.example.com/platform/map.db              # group
   gitlab.example.com/platform/ci/map.db           # subgroup: meta.parent = platform
   localhost_3300/dmtest/map.db                    # ':' in a host becomes '_'
+  github.com/acme/registries.json                 # optional: run.sh registries (virtual registries)
 ```
 
 Tables: `meta` (provider, host, org, parent, built_at, api_calls, schema, scanner, max_files,

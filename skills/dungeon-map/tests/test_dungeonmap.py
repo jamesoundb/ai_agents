@@ -87,6 +87,19 @@ PLANTED = {
     # heuristic: an Argo CD repository Secret's url, a HelmRelease whose HelmRepository is elsewhere;
     # decoy: podinfo from stefanprodan.github.io, of which k8s-bases carries a test copy
     ("gitops-env", "infra-live", "manifest-git"), ("gitops-env", "service-chart", "chart-name"),
+    # registries: every image and package resolves to the repository whose files publish it, through
+    # the registry (reg-github's image ghcr.io/dmtest/reg-github-web and reg-gitlab's
+    # registry.gitlab.com/dmtest/platform/reg-gitlab-api have paths no repository has); decoys:
+    # Docker Hub's nginx (a repository is named nginx), left-pad from npmjs (left-pad-fork publishes
+    # left-pad to the org's Artifactory), another account's ECR
+    ("env-registries", "reg-google", "k8s"), ("env-registries", "reg-aws", "k8s"), ("env-registries", "reg-aws-public", "k8s"),
+    ("env-registries", "reg-jfrog", "k8s"), ("env-registries", "reg-azure", "k8s"), ("env-registries", "reg-github", "k8s"),
+    ("env-registries", "reg-gitlab", "k8s"), ("env-registries", "reg-nexus", "k8s"), ("env-registries", "reg-harbor", "k8s"),
+    ("env-registries", "reg-quay", "k8s"), ("env-registries", "reg-cloudsmith", "k8s"), ("env-registries", "reg-gcr", "image"),
+    ("env-registries", "reg-dockerhub", "compose"),
+    ("pkg-consumer", "reg-jfrog", "npm"), ("pkg-consumer", "reg-aws", "npm"), ("pkg-consumer", "reg-github", "npm"),
+    ("pkg-consumer", "reg-google", "python"), ("pkg-consumer", "reg-nexus", "maven"), ("pkg-consumer", "reg-gitlab", "maven"),
+    ("pkg-consumer", "reg-azure", "nuget"), ("pkg-consumer", "reg-cloudsmith", "cargo"), ("pkg-consumer", "reg-github", "helm"),
 }
 
 # The org's own references that no repository provides (src, ident): each must be reported by `gaps`.
@@ -101,6 +114,7 @@ UNRESOLVED = {
     ("ledger-dotnet", "dmtest.audit"),  # NuGet prefix Dmtest. is the org's
     ("php-app", "dmtest/newsletter"),  # Composer vendor dmtest is the org's
     ("gitops-env", "dmtest/svc-missing"),  # a HelmRelease's values image under the org's image path
+    ("env-registries", "library/reg-missing"),  # under the org's ECR (reg-aws publishes there), published by none
 }
 
 
@@ -139,7 +153,7 @@ class GiteaFixture(Tmp):
     def test_every_planted_edge_and_no_decoy(self):
         rc, out = self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("76 repos (76 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("93 repos (93 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), PLANTED)
 
@@ -164,10 +178,10 @@ class GiteaFixture(Tmp):
                         r["updated_at"] = "2030-01-01T00:00:00Z"
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("76 repos (1 scanned, 75 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("93 repos (1 scanned, 92 unchanged, 0 failed, 1 incomplete)", out)
         self.assertEqual(edges(dm.load_map(self.cache)), PLANTED)  # reused rows keep their edges
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
-        self.assertIn("(0 scanned, 76 unchanged", out)
+        self.assertIn("(0 scanned, 93 unchanged", out)
 
     def test_no_credentials_in_the_map(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -182,7 +196,7 @@ class GiteaFixture(Tmp):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         rc, out = run("--cache", self.cache, "maps")
         self.assertEqual(rc, 0)
-        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+76 repos\s+100 edges out.*gaps: 1 incomplete, 6 unresolved")
+        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+93 repos\s+122 edges out.*gaps: 1 incomplete, 7 unresolved")
 
 
 def gh_repo(name, **kw):
@@ -358,16 +372,16 @@ class Completeness(Tmp):
     def test_internal_references_with_no_repository_and_no_decoy(self):
         rc, out = self.build()
         self.assertEqual(rc, 0, out)
-        self.assertIn("gaps: 1 repositories read incompletely, 6 internal references with no repository", out)
+        self.assertIn("gaps: 1 repositories read incompletely, 7 internal references with no repository", out)
         m = dm.load_map(self.cache)
         self.assertEqual({(u["src"].rsplit("/", 1)[1], u["ident"]) for u in m.unresolved}, UNRESOLVED)
         self.assertEqual(edges(m), PLANTED)  # the new references and decoys add no edge
-        self.assertEqual(m.internal_hints, [("crates", "dmtest-", 2), ("pypi", "dmtest-", 3)])
+        self.assertEqual(m.internal_hints, [("crates", "dmtest-", 3), ("pypi", "dmtest-", 4)])
 
     def test_a_shared_package_name_is_internal_only_when_declared(self):
         self.build()
         rc, out = run("--cache", self.cache, "gaps")
-        self.assertIn("note: 3 of the org's pypi packages are named dmtest-*", out)
+        self.assertIn("note: 4 of the org's pypi packages are named dmtest-*", out)
         self.assertIn("rebuild with --internal pypi:dmtest-", out)
         self.build("--internal", "pypi:dmtest-")
         m = dm.load_map(self.cache)
@@ -375,7 +389,7 @@ class Completeness(Tmp):
         self.assertEqual(got, UNRESOLVED | {("ml-pipeline", "dmtest-metrics")})  # not dmtestlib
         u = [u for u in m.unresolved if u["ident"] == "dmtest-metrics"][0]
         self.assertEqual((u["file"], u["line"], u["why"]), ("pyproject.toml", 5, "internal prefix dmtest- (build --internal)"))
-        self.assertEqual(m.internal_hints, [("crates", "dmtest-", 2)])  # only pypi was declared
+        self.assertEqual(m.internal_hints, [("crates", "dmtest-", 3)])  # only pypi was declared
 
     def test_oversized_manifest_is_a_gap(self):
         self.build()
@@ -425,7 +439,7 @@ class Completeness(Tmp):
     def test_scanner_version_change_rescans_every_repository(self):
         self.build()
         rc, out = self.build()
-        self.assertIn("(0 scanned, 76 unchanged", out)
+        self.assertIn("(0 scanned, 93 unchanged", out)
         old = dm.SCANNER
         try:
             dm.SCANNER = old + 1
@@ -433,7 +447,7 @@ class Completeness(Tmp):
         finally:
             dm.SCANNER = old
         self.assertIn(f"scanner {old} -> {old + 1}: rescanning every repository", out)
-        self.assertIn("(76 scanned, 0 unchanged", out)
+        self.assertIn("(93 scanned, 0 unchanged", out)
 
     def test_a_map_from_before_scanner_versions_is_rescanned(self):
         self.build()
@@ -445,7 +459,7 @@ class Completeness(Tmp):
         self.assertEqual(dm.load_map(self.cache).repos["localhost:3300/dmtest/big-monorepo"]["gaps"], [])
         rc, out = self.build()
         self.assertIn(f"scanner 1 -> {dm.SCANNER}", out)
-        self.assertIn("(76 scanned, 0 unchanged", out)
+        self.assertIn("(93 scanned, 0 unchanged", out)
 
     def test_reused_repositories_keep_their_gaps(self):
         self.build()
@@ -454,7 +468,7 @@ class Completeness(Tmp):
 
     def test_internal_prefixes_are_stored_and_kept(self):
         rc, out = self.build("--internal", "npm:dmtest-")
-        self.assertIn("7 internal references", out)  # dmtest-analytics is now the org's
+        self.assertIn("8 internal references", out)  # dmtest-analytics is now the org's
         self.build()
         self.assertIn(("checkout-web", "dmtest-analytics"),
                       {(u["src"].rsplit("/", 1)[1], u["ident"]) for u in dm.load_map(self.cache).unresolved})
@@ -765,6 +779,193 @@ class Deploy(unittest.TestCase):
         self.assertEqual(dm.quality("image", "exact"), "image-path")
         self.assertEqual(dm.quality("git", "prefix"), "name")
         self.assertEqual(dm.quality("helm", "exact"), "exact")
+
+
+class Registries(Tmp):
+    """dm-registries-static: what a repository publishes, and consumers matched through the registry."""
+
+    def org(self, repos):
+        """A replayed github.com/acme with these {repo: {path: text}}."""
+        r = {"json orgs/acme/repos?type=all&per_page=100&page=1": [gh_repo(n) for n in repos],
+             "json orgs/acme/repos?type=all&per_page=100&page=2": []}
+        for n, files in repos.items():
+            r[f"json repos/acme/{n}/git/trees/main?recursive=1"] = {
+                "tree": [{"path": f, "type": "blob", "size": len(t)} for f, t in files.items()], "truncated": False}
+            for f, t in files.items():
+                r[f"raw repos/acme/{n}/contents/{f}?ref=main"] = t
+        rc, out = self.replay(r, "https://github.com/acme", "github")
+        self.assertEqual(rc, 0, out)
+        return dm.load_map(self.cache)
+
+    @staticmethod
+    def pub(path, text, host="github.com", repo="acme/app"):
+        return sorted({(ns, i) for ns, i, _n, _d in dm.publish_scan(path, text, {"host": host, "path": repo})})
+
+    def test_image_identity_and_registry_roots(self):
+        self.assertEqual(dm.oci_ident("nginx:1.25"), "docker.io/library/nginx")
+        self.assertEqual(dm.oci_ident("registry-1.docker.io/acme/web@sha256:ab"), "docker.io/acme/web")
+        self.assertEqual(dm.oci_ident("nexus.acme.example:8443/payments:2"), "nexus.acme.example/payments")
+        self.assertEqual(dm.oci_ident("oci://ghcr.io/acme/charts/web"), "ghcr.io/acme/charts/web")
+        roots = {"us-docker.pkg.dev/acme-prod/apps/payments": "us-docker.pkg.dev/acme-prod/apps",
+                 "gcr.io/acme-prod/payments": "gcr.io/acme-prod",
+                 "123456789012.dkr.ecr.us-east-1.amazonaws.com/team/payments": "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+                 "public.ecr.aws/acme/payments": "public.ecr.aws/acme", "acmeprod.azurecr.io/payments": "acmeprod.azurecr.io",
+                 "ghcr.io/acme/payments": "ghcr.io/acme", "registry.gitlab.com/acme/payments/api": "registry.gitlab.com/acme",
+                 "docker.io/acme/payments": "docker.io/acme", "quay.io/acme/payments": "quay.io/acme",
+                 "acme.jfrog.io/docker-local/payments": "acme.jfrog.io/docker-local",
+                 "acme-docker-local.jfrog.io/payments": "acme-docker-local.jfrog.io",
+                 "docker.cloudsmith.io/acme/prod/payments": "docker.cloudsmith.io/acme/prod",
+                 "harbor.acme.example/platform/payments": "harbor.acme.example/platform",
+                 "nexus.acme.example/payments": "nexus.acme.example"}
+        for ident, root in roots.items():
+            self.assertEqual(dm.registry_root(ident), root, ident)
+        self.assertIsNone(dm.org_registry_root("docker.io/library/nginx"))
+        self.assertIsNone(dm.org_registry_root("123456789012.dkr.ecr.us-east-1.amazonaws.com/docker-hub/library/nginx"))
+        self.assertEqual(dm.pkg_registry("https://u:p@us-python.pkg.dev/acme/py/simple/"), "us-python.pkg.dev/acme/py")
+        self.assertEqual(dm.pkg_registry("https://pkgs.dev.azure.com/acme/_packaging/feed/pypi/upload"),
+                         dm.pkg_registry("https://pkgs.dev.azure.com/acme/_packaging/feed/pypi/simple/"))
+        self.assertEqual(dm.pkg_registry("sparse+https://cargo.acme.example/index/"), "cargo.acme.example/index")
+
+    def test_images_a_repository_publishes(self):
+        ci = ("variables:\n  REGISTRY: us-docker.pkg.dev/acme-prod/apps\nbuild:\n  script:\n"
+              "    - docker build -t $REGISTRY/payments:$CI_COMMIT_SHA .\n    - docker push $REGISTRY/payments:$CI_COMMIT_SHA\n"
+              "    - docker buildx build --push --tag ${CI_REGISTRY_IMAGE}/worker:latest .\n"
+              "    - /kaniko/executor --context . --destination=123456789012.dkr.ecr.us-east-1.amazonaws.com/billing:1\n"
+              "    - buildah bud -t quay.io/acme/batch:1 .\n    - crane copy tmp:1 acmeprod.azurecr.io/payments:1\n"
+              "    - docker push $UNKNOWN/thing:1\n    - helm push web-1.0.0.tgz oci://ghcr.io/acme/charts\n")
+        self.assertEqual(self.pub(".gitlab-ci.yml", ci, host="gitlab.com", repo="acme/payments"), [
+            ("oci", "123456789012.dkr.ecr.us-east-1.amazonaws.com/billing"), ("oci", "acmeprod.azurecr.io/payments"),
+            ("oci", "ghcr.io/acme/charts"), ("oci", "quay.io/acme/batch"), ("oci", "registry.gitlab.com/acme/payments/worker"),
+            ("oci", "us-docker.pkg.dev/acme-prod/apps/payments")])
+        wf = ("env:\n  IMAGE: ghcr.io/acme/web\njobs:\n  release:\n    steps:\n      - uses: docker/metadata-action@v5\n"
+              "        with:\n          images: |\n            ghcr.io/acme/web-meta\n      - uses: docker/build-push-action@v6\n"
+              "        with:\n          push: true\n          tags: ${{ env.IMAGE }}:latest,acme/web:latest\n"
+              "      - run: KO_DOCKER_REPO=ghcr.io/acme/ko ko build ./cmd/api\n")
+        self.assertEqual(self.pub(".github/workflows/release.yml", wf), [
+            ("oci", "docker.io/acme/web"), ("oci", "ghcr.io/acme/ko"), ("oci", "ghcr.io/acme/web"), ("oci", "ghcr.io/acme/web-meta")])
+        self.assertEqual(self.pub("cloudbuild.yaml", "steps:\n  - name: gcr.io/cloud-builders/docker\n"
+                                                     "    args: ['build', '-t', 'gcr.io/acme-prod/api', '.']\nimages:\n  - gcr.io/acme-prod/api\n"),
+                         [("oci", "gcr.io/acme-prod/api")])
+        self.assertEqual(self.pub(".goreleaser.yaml", "dockers:\n  - image_templates:\n      - 'public.ecr.aws/acme/cli:{{ .Version }}'\n"
+                                                      "kos:\n  - repository: ghcr.io/acme/cli-ko\n"),
+                         [("oci", "ghcr.io/acme/cli-ko"), ("oci", "public.ecr.aws/acme/cli")])
+        pom = ("<project><build><plugins><plugin><artifactId>jib-maven-plugin</artifactId><configuration><to>"
+               "<image>acme.jfrog.io/docker-local/orders</image></to></configuration></plugin></plugins></build>"
+               "<distributionManagement><repository><url>https://nexus.acme.example/repository/maven-releases/</url>"
+               "</repository></distributionManagement></project>")
+        self.assertEqual(self.pub("pom.xml", pom), [("oci", "acme.jfrog.io/docker-local/orders"),
+                                                    ("pubreg", "maven|nexus.acme.example/repository/maven-releases")])
+        gradle = ('jib {\n  to {\n    image = "harbor.acme.example/platform/inventory"\n  }\n}\npublishing {\n  repositories {\n'
+                  '    maven {\n      url = uri("https://gitlab.com/api/v4/projects/42/packages/maven")\n    }\n  }\n}\n')
+        self.assertEqual(self.pub("build.gradle.kts", gradle), [("oci", "harbor.acme.example/platform/inventory"),
+                                                                ("pubreg", "maven|gitlab.com/api/v4/projects/42/packages/maven")])
+        self.assertEqual(self.pub("skaffold.yaml", "build:\n  artifacts:\n    - image: docker.cloudsmith.io/acme/prod/api\n    - image: local-only\n"),
+                         [("oci", "docker.cloudsmith.io/acme/prod/api")])
+
+    def test_a_local_build_tag_is_not_a_publish(self):
+        """Found live on fluxcd: `docker build -t local-fuzzing:latest` (fuzzing), `test/flagger:latest`
+        (kind load) and localhost test registries were taken for published images."""
+        sh = ("docker build -t local-fuzzing:latest .\ndocker build --pull -t test/flagger:latest .\nkind load docker-image test/flagger:latest\n"
+              "docker build -t localhost:5050/charts/podinfo .\ndocker push localhost:5050/charts/podinfo\n"
+              "docker build -t acme/web:$V .\ndocker push acme/web:$V\ndocker tag kindest/node:latest ghcr.io/acme/kindest/node:1\n"
+              "docker buildx build --push -t acme/api:1 .\n")
+        self.assertEqual(self.pub("hack/release.sh", sh), [("oci", "docker.io/acme/api"), ("oci", "docker.io/acme/web"),
+                                                           ("oci", "ghcr.io/acme/kindest/node")])
+
+    def test_release_patterns_found_live(self):
+        """argo-cd: `$(DOCKER) build -t $(IMAGE_PREFIX)$(IMAGE_REPOSITORY)` with the prefix set in the
+        Makefile; flagger: ghcr.io/fluxcd/${{ github.event.repository.name }}; argo-rollouts:
+        ${{ vars.REGISTRY_NAMESPACE || 'argoproj' }}; flagger's helm push of a templated chart file;
+        flux2's `flux push artifact`."""
+        mk = ("DOCKER?=docker\nIMAGE_REGISTRY=\"quay.io\"\nIMAGE_NAMESPACE=\"argoproj\"\nIMAGE_PREFIX=${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}/\n"
+              "IMAGE_REPOSITORY=argocd\nimage:\n\tDOCKER_BUILDKIT=1 $(DOCKER) build -t $(IMAGE_PREFIX)$(IMAGE_REPOSITORY):$(IMAGE_TAG) .\n")
+        self.assertEqual(self.pub("Makefile", mk, repo="argoproj/argo-cd"), [("oci", "quay.io/argoproj/argocd")])
+        wf = ("env:\n  IMAGE: \"ghcr.io/fluxcd/${{ github.event.repository.name }}\"\n  NS: ${{ vars.REGISTRY_NAMESPACE || 'argoproj' }}\n"
+              "jobs:\n  r:\n    steps:\n      - uses: docker/metadata-action@v5\n        with:\n          images: |\n"
+              "            ${{ env.IMAGE }}\n            quay.io/${{ env.NS }}/argo-rollouts\n"
+              "      - run: helm push flagger-${{ steps.prep.outputs.VERSION }}.tgz oci://ghcr.io/fluxcd/charts |& tee .digest\n"
+              "      - run: flux push artifact oci://ghcr.io/fluxcd/flux-manifests:${{ steps.prep.outputs.version }} --path=.\n"
+              "      - run: flux push artifact oci://localhost:5000/fluxcd/flux:test --path=.\n")
+        self.assertEqual(self.pub(".github/workflows/release.yml", wf, repo="fluxcd/flagger"), [
+            ("oci", "ghcr.io/fluxcd/charts"), ("oci", "ghcr.io/fluxcd/flagger"), ("oci", "ghcr.io/fluxcd/flux-manifests"),
+            ("oci", "quay.io/argoproj/argo-rollouts")])
+
+    def test_package_registries_a_repository_publishes_to(self):
+        self.assertEqual(self.pub("package.json", '{"name": "@acme/ui", "publishConfig": {"registry": "https://npm.pkg.github.com"}}'),
+                         [("pubreg", "npm|npm.pkg.github.com")])
+        self.assertEqual(self.pub(".pypirc", "[distutils]\nindex-servers = acme\n[acme]\nrepository = https://us-python.pkg.dev/acme/py/\nusername = x\n"),
+                         [("pubreg", "pypi|us-python.pkg.dev/acme/py")])
+        sh = ("twine upload --repository-url https://pkgs.dev.azure.com/acme/_packaging/feed/pypi/upload dist/*\n"
+              "dotnet nuget push out/*.nupkg --source https://pkgs.dev.azure.com/acme/_packaging/feed/nuget/v3/index.json\n"
+              "npm publish --registry https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/npm/npm-store/\n"
+              "poetry config repositories.acme https://acme.jfrog.io/artifactory/api/pypi/pypi-local\n")
+        self.assertEqual(self.pub("scripts/release.sh", sh), [
+            ("pubreg", "npm|acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/npm/npm-store"),
+            ("pubreg", "nuget|pkgs.dev.azure.com/acme/_packaging/feed/nuget"),
+            ("pubreg", "pypi|acme.jfrog.io/artifactory/api/pypi/pypi-local"),
+            ("pubreg", "pypi|pkgs.dev.azure.com/acme/_packaging/feed/pypi")])
+        self.assertEqual(self.pub(".github/workflows/charts.yml", "steps:\n  - uses: helm/chart-releaser-action@v1\n",
+                                  repo="acme/charts"), [("pubreg", "helm|acme.github.io/charts")])
+        _, prov = reqs({"Cargo.toml": '[package]\nname = "acme-core"\npublish = ["acme"]\n',
+                        ".cargo/config.toml": '[registries.acme]\nindex = "sparse+https://cargo.acme.example/index/"\n'})
+        self.assertIn(("pubreg", "crates|cargo.acme.example/index"), prov)
+
+    def test_images_match_the_publishing_repository_through_the_registry(self):
+        wf = "jobs:\n  b:\n    steps:\n      - run: docker push us-docker.pkg.dev/acme-prod/apps/payments:$SHA\n"
+        ecr = "jobs:\n  b:\n    steps:\n      - run: docker build -t 123456789012.dkr.ecr.us-east-1.amazonaws.com/billing:$SHA .\n"
+        dep = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\nspec:\n  template:\n    spec:\n      containers:\n"
+               "        - image: us-docker.pkg.dev/acme-prod/apps/payments:1.4\n"
+               "        - image: 999999999999.dkr.ecr.us-east-1.amazonaws.com/billing:2\n"
+               "        - image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/billing:2\n"
+               "        - image: nginx:1.25\n        - image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/worker:1\n"
+               "        - image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/ghost:1\n")
+        m = self.org({"publisher": {".github/workflows/ci.yml": wf, "Dockerfile": "FROM scratch\n"},
+                      "billing-svc": {".github/workflows/ci.yml": ecr},
+                      "env": {"deploy/app.yaml": dep}, "nginx": {"Dockerfile": "FROM scratch\n"},
+                      "worker": {"README.md": "# worker\n"}})
+        got = {(e["dst"].rsplit("/", 1)[1], e["quality"], e["registry"]) for e in m.edges if e["src"].endswith("/env")}
+        self.assertEqual(got, {("publisher", "registry", "us-docker.pkg.dev/acme-prod/apps/payments"),
+                               ("billing-svc", "registry", "123456789012.dkr.ecr.us-east-1.amazonaws.com/billing"),
+                               ("worker", "name-only", "123456789012.dkr.ecr.us-east-1.amazonaws.com")})
+        # the decoys: another account's ECR and Docker Hub's nginx match nothing and are no gap
+        gaps = {u["ident"]: u["why"] for u in m.unresolved}
+        self.assertIn("no repository publishes 123456789012.dkr.ecr.us-east-1.amazonaws.com/ghost", gaps["library/ghost"])
+        self.assertEqual(set(gaps), {"library/ghost"})
+
+    def test_packages_match_through_the_registry_and_never_a_public_namesake(self):
+        local = "https://acme.jfrog.io/artifactory/api/npm/npm-local/"
+        m = self.org({
+            "ui-kit": {"package.json": '{"name": "@acme/ui-kit", "publishConfig": {"registry": "%s"}}' % local},
+            "left-pad-fork": {"package.json": '{"name": "left-pad", "publishConfig": {"registry": "%s"}}' % local},
+            "web": {"package.json": '{"name": "web", "dependencies": {"@acme/ui-kit": "1", "left-pad": "1"}}',
+                    ".npmrc": "registry=https://registry.npmjs.org/\n"
+                              "@acme:registry=https://acme.jfrog.io/artifactory/api/npm/npm-virtual/\n"},
+            "admin": {"package.json": '{"name": "admin", "dependencies": {"@acme/ui-kit": "1", "left-pad": "1"}}'}})
+        q = {(e["src"].rsplit("/", 1)[1], e["dst"].rsplit("/", 1)[1]): (e["quality"], e["registry"]) for e in m.edges}
+        # web resolves left-pad from npmjs only: the public package, not the fork
+        self.assertNotIn(("web", "left-pad-fork"), q)
+        self.assertEqual(q[("web", "ui-kit")], ("name-only", "acme.jfrog.io/artifactory/api/npm/npm-local"))
+        self.assertEqual(q[("admin", "ui-kit")][0], "name-only")  # no registry configured: the name alone
+        # with the virtual repository configured, web's scope registry reaches npm-local
+        rc, out = run("--cache", self.cache, "registries", "github.com/acme",
+                      "--virtual", "https://acme.jfrog.io/artifactory/api/npm/npm-virtual=" + local)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("virtual https://acme.jfrog.io/artifactory/api/npm/npm-virtual -> " + local, out)
+        m = dm.load_map(self.cache)
+        q = {(e["src"].rsplit("/", 1)[1], e["dst"].rsplit("/", 1)[1]): (e["quality"], e["registry"]) for e in m.edges}
+        self.assertEqual(q[("web", "ui-kit")], ("registry", "acme.jfrog.io/artifactory/api/npm/npm-local"))
+        rc, out = run("--cache", self.cache, "registries", "github.com/acme", "--org", "https://u:secret@x.example/")
+        self.assertEqual(rc, 2, out)  # never credentials
+
+    def test_a_docker_virtual_repository_is_looked_through(self):
+        m = self.org({"orders": {"scripts/release.sh": "docker push acme.jfrog.io/docker-local/orders:$V\n"},
+                      "env": {"k8s/orders.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: o\nspec:\n  containers:\n"
+                                                 "    - image: acme.jfrog.io/docker-virtual/orders:3\n"}})
+        self.assertFalse([e for e in m.edges if e["src"].endswith("/env")])
+        run("--cache", self.cache, "registries", "github.com/acme", "--virtual", "acme.jfrog.io/docker-virtual=acme.jfrog.io/docker-local")
+        m = dm.load_map(self.cache)
+        self.assertEqual([(e["dst"].rsplit("/", 1)[1], e["quality"]) for e in m.edges if e["src"].endswith("/env")],
+                         [("orders", "registry")])
 
 
 class Pagination(unittest.TestCase):

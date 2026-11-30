@@ -1,0 +1,5 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', 'us-docker.pkg.dev/{ORG}-prod/apps/reg-google-api', '.']
+images:
+  - us-docker.pkg.dev/{ORG}-prod/apps/reg-google-api

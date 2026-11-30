@@ -1,0 +1,11 @@
+pipeline {
+  agent any
+  stages {
+    stage('image') {
+      steps {
+        sh 'buildah bud -t harbor.{ORG}.example/platform/reg-harbor-svc:${BUILD_NUMBER} .'
+        sh 'buildah push harbor.{ORG}.example/platform/reg-harbor-svc:${BUILD_NUMBER}'
+      }
+    }
+  }
+}

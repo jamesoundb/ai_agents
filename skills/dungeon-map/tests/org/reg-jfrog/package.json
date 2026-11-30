@@ -1,0 +1,7 @@
+{
+  "name": "@{ORG}/reg-jfrog-ui",
+  "version": "1.0.0",
+  "publishConfig": {
+    "registry": "https://{ORG}.jfrog.io/artifactory/api/npm/npm-local/"
+  }
+}

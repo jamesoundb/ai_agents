@@ -1,0 +1,9 @@
+{
+  "name": "pkg-consumer",
+  "dependencies": {
+    "@{ORG}/reg-jfrog-ui": "^1",
+    "@{ORG}-aws/reg-aws-client": "^1",
+    "@{ORG}-gh/reg-github-sdk": "^1",
+    "left-pad": "^1"
+  }
+}

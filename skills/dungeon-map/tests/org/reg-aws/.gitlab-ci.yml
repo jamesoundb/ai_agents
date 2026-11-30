@@ -1,0 +1,8 @@
+variables:
+  ECR: 123456789012.dkr.ecr.us-east-1.amazonaws.com
+image-build:
+  script:
+    - /kaniko/executor --context . --destination=$ECR/reg-aws-api:$CI_COMMIT_SHA
+npm-publish:
+  script:
+    - npm publish --registry https://{ORG}-123456789012.d.codeartifact.us-east-1.amazonaws.com/npm/npm-store/

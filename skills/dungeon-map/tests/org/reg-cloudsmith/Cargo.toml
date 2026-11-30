@@ -1,0 +1,4 @@
+[package]
+name = "{ORG}-reg-cloudsmith"
+version = "1.0.0"
+publish = ["cloudsmith"]

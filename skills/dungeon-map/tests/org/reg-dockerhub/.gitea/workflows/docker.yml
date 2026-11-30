@@ -1,0 +1,8 @@
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/metadata-action@v5
+        with:
+          images: |
+            {ORG}/reg-dockerhub-app

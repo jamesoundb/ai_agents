@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: all
+spec:
+  containers:
+    - image: us-docker.pkg.dev/{ORG}-prod/apps/reg-google-api:1.0
+    - image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/reg-aws-api:2.0
+    - image: public.ecr.aws/{ORG}/reg-cli:1.0
+    - image: {ORG}.jfrog.io/docker-local/reg-jfrog-svc:3
+    - image: {ORG}prod.azurecr.io/reg-azure-svc:1
+    - image: ghcr.io/{ORG}/reg-github-web:latest
+    - image: registry.gitlab.com/{ORG}/platform/reg-gitlab-api:1
+    - image: nexus.{ORG}.example:8443/reg-nexus-svc:1
+    - image: harbor.{ORG}.example/platform/reg-harbor-svc:1
+    - image: quay.io/{ORG}/reg-quay-svc:1
+    - image: docker.cloudsmith.io/{ORG}/prod/reg-cloudsmith-svc:1
+    - image: nginx:1.25
+    - image: 999999999999.dkr.ecr.us-east-1.amazonaws.com/reg-aws-api:2.0
+    - image: 123456789012.dkr.ecr.us-east-1.amazonaws.com/reg-missing:1

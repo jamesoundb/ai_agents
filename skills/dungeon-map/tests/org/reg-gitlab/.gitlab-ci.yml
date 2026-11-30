@@ -1,0 +1,6 @@
+variables:
+  IMAGE: registry.gitlab.com/{ORG}/platform/reg-gitlab-api
+build:
+  script:
+    - docker build -t $IMAGE:$CI_COMMIT_SHA .
+    - docker push $IMAGE:$CI_COMMIT_SHA

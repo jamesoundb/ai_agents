@@ -474,5 +474,107 @@
   "topics": [
    "kubernetes"
   ]
+ },
+ "reg-google": {
+  "description": "Publishes to Google Artifact Registry: an image (Cloud Build) and a Python package",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-gcr": {
+  "description": "Publishes an image to gcr.io with Jib (Gradle)",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-aws": {
+  "description": "Publishes to AWS: an image to ECR (kaniko) and an npm package to CodeArtifact",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-aws-public": {
+  "description": "Publishes a CLI image to ECR Public with goreleaser",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-jfrog": {
+  "description": "Publishes to JFrog Artifactory: a Docker image and an npm package",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-azure": {
+  "description": "Publishes to Azure: an image to ACR (crane) and a NuGet package to Azure Artifacts",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-github": {
+  "description": "Publishes to GitHub: an image to ghcr.io, an npm package to GitHub Packages, a chart to ghcr.io (OCI)",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-gitlab": {
+  "description": "Publishes to GitLab: an image to the container registry and a Maven package (Gradle)",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-dockerhub": {
+  "description": "Publishes an image to Docker Hub",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-nexus": {
+  "description": "Publishes to Sonatype Nexus: a Docker image (make) and a Maven artifact",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-harbor": {
+  "description": "Publishes an image to Harbor (buildah, Jenkins)",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-quay": {
+  "description": "Publishes an image to Quay (Skaffold)",
+  "topics": [
+   "registry"
+  ]
+ },
+ "reg-cloudsmith": {
+  "description": "Publishes to Cloudsmith: an image (Jib, Maven) and a Cargo crate",
+  "topics": [
+   "registry"
+  ]
+ },
+ "nginx": {
+  "description": "Our nginx configuration, built into an image",
+  "topics": [
+   "registry"
+  ]
+ },
+ "left-pad-fork": {
+  "description": "Fork of left-pad published to the org's Artifactory",
+  "topics": [
+   "registry"
+  ]
+ },
+ "env-registries": {
+  "description": "Test environment running the images the org publishes to every registry",
+  "topics": [
+   "registry"
+  ]
+ },
+ "pkg-consumer": {
+  "description": "Application using the packages the org publishes to every registry",
+  "topics": [
+   "registry"
+  ]
  }
 }

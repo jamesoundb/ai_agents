@@ -1,0 +1,3 @@
+steps:
+  - script: crane copy local/reg-azure:1 {ORG}prod.azurecr.io/reg-azure-svc:1
+  - script: dotnet nuget push out/*.nupkg --source https://pkgs.dev.azure.com/{ORG}/_packaging/feed/nuget/v3/index.json --api-key az

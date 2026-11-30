@@ -1,0 +1,6 @@
+[package]
+name = "pkg-consumer"
+version = "0.1.0"
+
+[dependencies]
+{ORG}-reg-cloudsmith = { version = "1", registry = "cloudsmith" }
