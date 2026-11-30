@@ -28,6 +28,9 @@ variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PIP_ROOT_USER_ACTION: ignore
+  # Wheels only, for every pip command in a job (the skills' run.sh included): building a source
+  # archive would fetch its build tools from PyPI without a hash check (see *pip-lock).
+  PIP_ONLY_BINARY: ":all:"
   # Release tags: vMAJOR.MINOR.PATCH with an optional -suffix (v1.2.0, v1.3.0-rc.1)
   RELEASE_TAG_RE: '/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/'
   # Which runner takes the jobs (docs/ci-runner.md). Our own runner (tools/ci/runner/setup_runner.py)
@@ -53,8 +56,15 @@ default:
   # CVE-2025-6020 and libzstd1 1.5.4+dfsg2-5+deb12u1 fixes CVE-2026-124851 (both accepted for the
   # image in .trivyignore, expiring 2026-12-12); zlib1g 1:1.2.13.dfsg-1+deb12u1 fixes CVE-2026-85091
   # (accepted until 2026-12-14); --only-upgrade adds nothing the image lacks.
+  # Every Python package a job installs comes from tools/ci/requirements-ci.txt: exact versions, every
+  # wheel's SHA-256. pip download verifies them into /tmp/wheels (wheels only, PIP_ONLY_BINARY); after
+  # that pip may install only from there (PIP_NO_INDEX), so the jobs' own installs and the ones the
+  # skills' run.sh scripts make get those files or fail. (pip ignores hashes in a constraints file, so PIP_CONSTRAINT cannot do this.)
+  # /tmp/wheels is not cached: a cached wheel could be swapped between jobs; pip's download cache can
+  # be, since pip download checks every file it takes from it.
   before_script:
     - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g >/dev/null
+    - &pip-lock pip download --quiet --require-hashes -r tools/ci/requirements-ci.txt -d /tmp/wheels && export PIP_NO_INDEX=1 PIP_FIND_LINKS=/tmp/wheels
 
 # tree-sitter for code-graph/terraform-review/k8s-manifest-review, installed into the image's python3,
 # which the skills' run.sh picks up. PyYAML is deliberately NOT pre-installed: k8s-rightsize's run.sh
@@ -67,6 +77,7 @@ default:
     paths: [.cache/pip]
   before_script:
     - *git-install
+    - *pip-lock
     - pip install --quiet -r skills/code-graph/scripts/requirements.txt
 
 # Pinned lint tools, so a new ruff/shellcheck release cannot turn a green pipeline red by itself.
@@ -76,6 +87,7 @@ default:
     paths: [.cache/pip]
   before_script:
     - *git-install
+    - *pip-lock
     - pip install --quiet ruff==0.16.8 shellcheck-py==0.11.0.1
 
 # ---------------------------------------------------------------- check
@@ -90,6 +102,7 @@ repo-checks:
     # real parser rather than a hand-rolled one. Pinned like the lint tools, so a PyYAML release
     # cannot turn this job red on its own. check_repo.py itself stays stdlib-only.
     - *git-install
+    - *pip-lock
     - pip install --quiet pyyaml==6.0.2
   script:
     - python3 tools/ci/check_repo.py      # frontmatter, agent->skill references, AGENTS.md in sync
@@ -139,6 +152,7 @@ image-scan:
       paths: [.cache/pip]
   before_script:
     - *git-install
+    - *pip-lock
     # Everything the other jobs pip-install, at the versions they install.
     - pip install --quiet -r skills/code-graph/scripts/requirements.txt -r skills/k8s-rightsize/scripts/requirements.txt ruff==0.16.8 shellcheck-py==0.11.0.1 pyyaml==6.0.2
   script:
@@ -185,6 +199,12 @@ smoke:
 
 engine-setup:
   stage: test
+  before_script:
+    - *git-install
+    # setup_check.sh case 7 installs the old language pack 1.20.0: verified the same way, before
+    # *pip-lock closes the index
+    - pip download --quiet --require-hashes -r tools/ci/requirements-ci-oldpack.txt -d /tmp/wheels
+    - *pip-lock
   script:
     # run.sh --setup from an empty cache (venv, grammars), offline use when user namespaces exist,
     # uv when installed, the one-line message without write access, install.sh running the set-up
