@@ -51,9 +51,10 @@ default:
   # before_script start it with *git-install.
   # Until PYTHON_IMAGE moves to a rebuilt digest: Debian's libpam 1.5.2-6+deb12u3 fixes
   # CVE-2025-6020 and libzstd1 1.5.4+dfsg2-5+deb12u1 fixes CVE-2026-124851 (both accepted for the
-  # image in .trivyignore, expiring 2026-12-12); --only-upgrade adds nothing the image lacks.
+  # image in .trivyignore, expiring 2026-12-12); zlib1g 1:1.2.13.dfsg-1+deb12u1 fixes CVE-2026-85091
+  # (accepted until 2026-12-14); --only-upgrade adds nothing the image lacks.
   before_script:
-    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 >/dev/null
+    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g >/dev/null
 
 # tree-sitter for code-graph/terraform-review/k8s-manifest-review, installed into the image's python3,
 # which the skills' run.sh picks up. PyYAML is deliberately NOT pre-installed: k8s-rightsize's run.sh
