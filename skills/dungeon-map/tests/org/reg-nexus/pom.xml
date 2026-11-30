@@ -1,0 +1,8 @@
+<project><groupId>com.{ORG}</groupId><artifactId>reg-nexus</artifactId><version>1.0</version>
+  <distributionManagement>
+    <repository>
+      <id>nexus</id>
+      <url>https://nexus.{ORG}.example/repository/maven-releases/</url>
+    </repository>
+  </distributionManagement>
+</project>

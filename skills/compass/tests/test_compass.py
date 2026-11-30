@@ -142,6 +142,22 @@ class Compass(unittest.TestCase):
                     "Helm values image: apps/api/values.yaml:3", "Terraform helm_release: terraform/main.tf:26"):
             self.assertIn(via, out)
 
+    def test_edges_say_which_registry_they_went_through(self):
+        rc, out = self.c("show", "env-registries")
+        for line in ("dmtest/reg-google (Kubernetes manifest image: k8s/images.yaml:7, via us-docker.pkg.dev/dmtest-prod/apps/reg-google-api)",
+                     "dmtest/reg-aws (Kubernetes manifest image: k8s/images.yaml:8, via 123456789012.dkr.ecr.us-east-1.amazonaws.com/reg-aws-api)",
+                     "dmtest/reg-gcr (container base image: Dockerfile:1, via gcr.io/dmtest-prod/reg-gcr-base)"):
+            self.assertIn(line, out)
+        self.assertNotIn("dmtest/nginx", out)  # Docker Hub's nginx is not the org's nginx repository
+        rc, out = self.c("deps", "pkg-consumer", "--kinds", "build,deploy")
+        for line in ("dmtest/pkg-consumer -> dmtest/reg-github (npm dependency: package.json:6, via npm.pkg.github.com)",
+                     "dmtest/pkg-consumer -> dmtest/reg-nexus (Maven dependency: pom.xml:7, via nexus.dmtest.example/repository/maven-releases)",
+                     "dmtest/pkg-consumer -> dmtest/reg-google (Python dependency: requirements.txt:2, via us-python.pkg.dev/dmtest-prod/py)"):
+            self.assertIn(line, out)
+        self.assertNotIn("left-pad-fork", out)  # left-pad comes from npmjs
+        rc, out = self.c("deps", "env-registries", "--kinds", "deploy")
+        self.assertIn("no repository publishes 123456789012.dkr.ecr.us-east-1.amazonaws.com/reg-missing", out)
+
     def test_deps_verdict_names_a_group_not_in_the_map_with_its_build_command(self):
         rc, out = self.c("deps", "checkout-web")
         self.assertIn("verdict: incomplete (2 gaps)", out)

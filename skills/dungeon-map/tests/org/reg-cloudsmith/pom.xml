@@ -1,0 +1,5 @@
+<project><groupId>com.{ORG}</groupId><artifactId>reg-cloudsmith</artifactId><version>1.0</version><build><plugins>
+  <plugin><artifactId>jib-maven-plugin</artifactId><configuration><to>
+    <image>docker.cloudsmith.io/{ORG}/prod/reg-cloudsmith-svc</image>
+  </to></configuration></plugin>
+</plugins></build></project>

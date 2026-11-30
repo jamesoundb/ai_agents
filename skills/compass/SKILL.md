@@ -54,8 +54,11 @@ Call it by its full path, one command per call, nothing piped or chained after i
      `--kinds build,dev`, and a CI-like run adds `ci`. To verify a test environment defined in a
      GitOps or config repository, run `deps <that repository> --kinds deploy`; add `build` to also
      get what those images and charts are built from. Leave the flag off for everything.
-   - `, image path match` after an edge's evidence means an image reference matched a repository by
-     its path only, whatever the registry. Say so when you report it.
+   - After an edge's evidence: `, via REGISTRY` means the artifact matched the repository that
+     publishes it to that registry (the strongest match). `, image path match` means an image
+     matched a repository by its path only, whatever the registry. `, name only` means only the
+     name matched, under a registry the org publishes to. Say so for the last two when you report
+     them.
    - `, heuristic` after an edge's evidence means it was found by regex in a script or in test
      code, or matched a Helm chart by name with no known chart repository. Name it as likely, and confirm it in the cited file:line before relying on it.
    - `show` prints the toolchain a repository pins (`.tool-versions`, `.nvmrc`, ...), so the

@@ -147,6 +147,11 @@ def edge_text(m, e, out=True):
     # image references match by path whatever the registry (dm-registries-static will map registries)
     q = e.get("quality") or ("name" if e["match"] == "prefix" else e["match"])
     guess = {"name": ", name match", "image-path": ", image path match"}.get(q, "")
+    if q == "registry":  # matched through the registry + path or the package registry dst publishes to
+        guess = f", via {e['registry']}"
+    elif q == "name-only":  # weaker: the name alone, under a registry the org publishes to
+        guess = f", name only (publishes to {e['registry']})" if e.get("registry") and "|" not in e["registry"] \
+            else ", name only"
     if e.get("heuristic"):
         guess += ", heuristic"
     return f"{other} ({VIA_TEXT.get(e['via'], e['via'])}: {where}{side}{guess})"

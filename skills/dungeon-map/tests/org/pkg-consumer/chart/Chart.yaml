@@ -1,0 +1,7 @@
+apiVersion: v2
+name: pkg-consumer
+version: 0.1.0
+dependencies:
+  - name: reg-chart
+    version: 1.0.0
+    repository: oci://ghcr.io/{ORG}/charts

@@ -84,6 +84,11 @@ holds no credentials.
   `build --internal NS:PREFIX`. `gaps` suggests one when the org's PyPI or npm packages share its
   name (`opentelemetry-*`). Ask the developer before adding it: anyone can publish under such a
   name.
+- Registries: an image or package matches the repository whose files publish it (CI pushes, Jib,
+  goreleaser, publishConfig, distributionManagement, ...), through the registry, before the path
+  convention. A virtual or remote registry (Artifactory virtual, Nexus group, CodeArtifact
+  upstream) can't be seen in repository files: when the developer names one, record it with
+  `run.sh registries HOST/ORG --virtual VIRTUAL=LOCAL` (no credentials; see `reference/usage.md`).
 - Edges come only from files the map read (up to 300 manifests per repository, `--max-files`;
   `node_modules/`, `vendor/`, `testdata/`, `fixtures/`, `examples/`, `samples/` and test source sets
   such as `src/test/` skipped). A public package or

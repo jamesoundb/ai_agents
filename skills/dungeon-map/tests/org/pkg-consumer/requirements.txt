@@ -1,0 +1,2 @@
+--index-url https://us-python.pkg.dev/{ORG}-prod/py/simple/
+{ORG}-reg-google==1.0.0
