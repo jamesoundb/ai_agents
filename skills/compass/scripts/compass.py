@@ -149,6 +149,9 @@ def edge_text(m, e, out=True):
     guess = {"name": ", name match", "image-path": ", image path match"}.get(q, "")
     if q == "registry":  # matched through the registry + path or the package registry dst publishes to
         guess = f", via {e['registry']}"
+    elif q == "provenance":  # the registry's own record (an OCI source label, build info): run.sh provenance
+        pv = e.get("provenance") or {}
+        guess = f", provenance: {pv.get('evidence', 'registry')}" + (f" on {pv['digest'][:19]}" if pv.get("digest") else "")
     elif q == "name-only":  # weaker: the name alone, under a registry the org publishes to
         guess = f", name only (publishes to {e['registry']})" if e.get("registry") and "|" not in e["registry"] \
             else ", name only"

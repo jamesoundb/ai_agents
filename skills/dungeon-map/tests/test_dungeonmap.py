@@ -781,8 +781,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual(dm.quality("helm", "exact"), "exact")
 
 
-class Registries(Tmp):
-    """dm-registries-static: what a repository publishes, and consumers matched through the registry."""
+class RegistryOrg(Tmp):
+    """A replayed github.com/acme built from files, for the registry tests (no tests of its own)."""
 
     def org(self, repos):
         """A replayed github.com/acme with these {repo: {path: text}}."""
@@ -800,6 +800,10 @@ class Registries(Tmp):
     @staticmethod
     def pub(path, text, host="github.com", repo="acme/app"):
         return sorted({(ns, i) for ns, i, _n, _d in dm.publish_scan(path, text, {"host": host, "path": repo})})
+
+
+class Registries(RegistryOrg):
+    """dm-registries-static: what a repository publishes, and consumers matched through the registry."""
 
     def test_image_identity_and_registry_roots(self):
         self.assertEqual(dm.oci_ident("nginx:1.25"), "docker.io/library/nginx")
@@ -966,6 +970,136 @@ class Registries(Tmp):
         m = dm.load_map(self.cache)
         self.assertEqual([(e["dst"].rsplit("/", 1)[1], e["quality"]) for e in m.edges if e["src"].endswith("/env")],
                          [("orders", "registry")])
+
+
+class Provenance(RegistryOrg):
+    """dm-registries-live: `run.sh provenance` asks the registries through fake CLIs on PATH. crane's
+    answers are its real output against registry:2 (2026-11-30); gcloud, aws, jf and npm follow the
+    JSON their docs show (no account was logged in to record them)."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        self.path = os.environ["PATH"]
+        os.environ["PATH"] = self.bin + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+        self.calls = os.path.join(self.tmp, "calls.log")
+
+    def tearDown(self):
+        os.environ["PATH"] = self.path
+        super().tearDown()
+
+    def fake(self, name, script):
+        p = os.path.join(self.bin, name)
+        with open(p, "w") as f:
+            f.write(f'#!/bin/sh\necho "{name} $*" >> {self.calls}\n' + script)
+        os.chmod(p, 0o755)
+
+    def ncalls(self):
+        return len(open(self.calls).read().splitlines()) if os.path.exists(self.calls) else 0
+
+    CRANE = r"""case "$1 $2" in
+  "digest registry.acme.example/acme/runtime-api:1") echo sha256:ea2ac9c6b25fb920655416e16036ef7845ed8197f87279ffd6d82cc61a5f9521 ;;
+  "config registry.acme.example/acme/runtime-api:1") echo '{"architecture":"amd64","config":{"Labels":{"org.opencontainers.image.revision":"0123abc","org.opencontainers.image.source":"https://github.com/acme/svc-api"}}}' ;;
+  "digest registry.acme.example/acme/nolabel:1") echo sha256:1111 ;;
+  "config registry.acme.example/acme/nolabel:1") echo '{"config":{"Labels":null}}' ;;
+  "manifest registry.acme.example/acme/nolabel:1") echo '{"schemaVersion":2,"annotations":{"org.opencontainers.image.source":"https://github.com/acme/svc-annotated"}}' ;;
+  "digest registry.acme.example/acme/gone:1") echo 'Error: fetching manifest registry.acme.example/acme/gone:1: GET https://registry.acme.example/v2/acme/gone/manifests/1: MANIFEST_UNKNOWN: manifest unknown; map[Tag:1]' >&2; exit 1 ;;
+  *) echo "Error: fetching manifest $2: GET https://ghcr.io/token?scope=repository: DENIED: requested access to the resource is denied" >&2; exit 1 ;;
+esac
+"""
+
+    def org_with(self, images):
+        pod = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n" + "".join(f"    - image: {i}\n" for i in images)
+        return self.org({"env": {"k8s/pod.yaml": pod}, "svc-api": {"README.md": "# api\n"},
+                         "svc-annotated": {"README.md": "# a\n"}, "runtime-api": {"README.md": "# same name\n"},
+                         "publisher": {"scripts/release.sh": "docker push registry.acme.example/acme/other:1\n"}})
+
+    def provenance(self, *args):
+        rc, out = run("--cache", self.cache, "provenance", *args)
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_an_oci_label_ties_an_unresolved_image_to_its_repository(self):
+        self.fake("crane", self.CRANE)
+        self.org_with(["registry.acme.example/acme/runtime-api:1", "registry.acme.example/acme/nolabel:1",
+                       "registry.acme.example/acme/gone:1"])
+        out = self.provenance()
+        self.assertIn("registry.acme.example/acme/runtime-api:1: https://github.com/acme/svc-api (label "
+                      "org.opencontainers.image.source, sha256:ea2ac9c6b25f)", out)
+        m = dm.load_map(self.cache)
+        got = {(e["dst"].rsplit("/", 1)[1], e["quality"]) for e in m.edges if e["src"].endswith("/env")}
+        # runtime-api was a name-only guess (a repository named runtime-api): the label moves it to svc-api
+        self.assertEqual(got, {("svc-api", "provenance"), ("svc-annotated", "provenance")})
+        e = next(e for e in m.edges if e["dst"].endswith("/svc-api"))
+        self.assertEqual(e["provenance"], {"source": "https://github.com/acme/svc-api", "revision": "0123abc",
+                                           "evidence": "label org.opencontainers.image.source",
+                                           "digest": "sha256:ea2ac9c6b25fb920655416e16036ef7845ed8197f87279ffd6d82cc61a5f9521"})
+        self.assertEqual([u["detail"] for u in m.unresolved], ["registry.acme.example/acme/gone:1"])  # not in the registry
+        # traced references are resolved now; the one left is cached by reference: a second run asks nothing
+        n = self.ncalls()
+        self.assertIn("1 references, 0 traced to a source, 1 cached", self.provenance())
+        self.assertEqual(self.ncalls(), n)
+
+    def test_not_logged_in_is_a_gap_with_the_login_command(self):
+        self.fake("crane", self.CRANE)
+        self.org_with(["us-docker.pkg.dev/acme-prod/apps/payments:1", "acmeprod.azurecr.io/payments:1",
+                       "registry.acme.example/acme/private:1"])
+        # the publisher makes these the org's registries (their roots): nothing publishes the images
+        out = self.provenance("--all-images")
+        self.assertIn("skipped", out)
+        rc, gaps = run("--cache", self.cache, "gaps")
+        self.assertIn("registry.acme.example/acme/private:1: not readable (auth); log in: docker login registry.acme.example", gaps)
+        self.assertEqual(dm.registry_login("us-docker.pkg.dev/a/b/c:1"), "gcloud auth login && gcloud auth configure-docker us-docker.pkg.dev")
+        self.assertEqual(dm.registry_login("acmeprod.azurecr.io/x:1"), "az login && az acr login --name acmeprod")
+        self.assertIn("aws sso login", dm.registry_login("123456789012.dkr.ecr.us-east-1.amazonaws.com/x:1"))
+        self.assertIn("jf login", dm.registry_login("acme.jfrog.io/docker-local/x:1"))
+
+    def test_no_registry_cli_is_a_gap_not_an_error(self):
+        self.org_with(["registry.acme.example/acme/runtime-api:1"])
+        out = self.provenance()
+        self.assertIn("skipped (no-cli): install crane (go-containerregistry) or oras", out)
+
+    def test_oras_when_crane_is_missing(self):
+        self.fake("oras", r"""case "$1 $2" in
+  "resolve registry.acme.example/acme/runtime-api:1") echo sha256:abcd ;;
+  "manifest fetch-config") echo '{"config":{"Labels":{"org.label-schema.vcs-url":"https://github.com/acme/svc-api.git"}}}' ;;
+esac
+""")
+        self.org_with(["registry.acme.example/acme/runtime-api:1"])
+        self.assertIn("https://github.com/acme/svc-api.git (label org.label-schema.vcs-url, sha256:abcd)", self.provenance())
+
+    def test_a_rate_limit_is_waited_out(self):
+        look = dm.ProvenanceLookup(sleep=lambda s: None)
+        n = os.path.join(self.tmp, "n")
+        self.fake("crane", f'c=$(cat {n} 2>/dev/null || echo 0); echo $((c+1)) > {n}\n'
+                           'if [ "$c" -lt 2 ]; then echo "TOOMANYREQUESTS: rate limit" >&2; exit 1; fi\n' + self.CRANE)
+        look.have["crane"] = shutil.which("crane")
+        r = look.image("registry.acme.example/acme/runtime-api:1")
+        self.assertEqual(r["source"], "https://github.com/acme/svc-api")
+
+    def test_artifact_registry_ecr_artifactory_and_npm(self):
+        self.fake("gcloud", """echo '{"image_summary": {"digest": "sha256:aaaa"}, "provenance_summary": {"provenance": [{"build": {"intotoStatement": {"slsaProvenance": {"materials": [{"uri": "git+https://github.com/acme/payments@refs/heads/main", "digest": {"sha1": "9f1c"}}]}}}}]}}'\n""")
+        self.fake("aws", """echo '{"images": [{"imageId": {"imageDigest": "sha256:bbbb", "imageTag": "1"}, "imageManifest": "{\\\\"schemaVersion\\\\":2,\\\\"annotations\\\\":{\\\\"org.opencontainers.image.source\\\\":\\\\"https://github.com/acme/billing\\\\"}}"}], "failures": []}'\n""")
+        self.fake("jf", """case "$5" in
+  /api/storage/*) echo '{"properties": {"build.name": ["orders"], "build.number": ["42"]}}' ;;
+  /api/build/orders/42) echo '{"buildInfo": {"name": "orders", "number": "42", "vcs": [{"url": "https://github.com/acme/orders.git", "revision": "abc123"}]}}' ;;
+esac
+""")
+        self.fake("npm", """echo '{"repository": {"type": "git", "url": "git+https://github.com/acme/ui-kit.git"}, "version": "1.2.0"}'\n""")
+        look = dm.ProvenanceLookup()
+        r = look.image("us-docker.pkg.dev/acme-prod/apps/payments:1")
+        self.assertEqual((r["source"], r["evidence"], r["digest"]), ("https://github.com/acme/payments", "Artifact Registry build provenance", "sha256:aaaa"))
+        r = look.image("123456789012.dkr.ecr.us-east-1.amazonaws.com/billing:1")
+        self.assertEqual((r["source"], r["evidence"], r["digest"]), ("https://github.com/acme/billing", "annotation org.opencontainers.image.source", "sha256:bbbb"))
+        self.assertIn("aws ecr batch-get-image --registry-id 123456789012 --region us-east-1 --repository-name billing --image-ids imageTag=1",
+                      open(self.calls).read())
+        r = look.image("acme.jfrog.io/docker-local/orders:7")
+        self.assertEqual((r["source"], r["revision"], r["evidence"]), ("https://github.com/acme/orders.git", "abc123", "Artifactory build info orders/42"))
+        self.assertIn("jf rt curl -s -XGET /api/storage/docker-local/orders/7/manifest.json?properties", open(self.calls).read())
+        r = look.npm("@acme/ui-kit", "https://acme.jfrog.io/artifactory/api/npm/npm")
+        self.assertEqual(r["source"], "git+https://github.com/acme/ui-kit.git")
+        self.assertEqual(dm.git_ident(r["source"]), "github.com/acme/ui-kit")
 
 
 class Pagination(unittest.TestCase):
