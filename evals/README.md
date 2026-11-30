@@ -197,6 +197,10 @@ python3 evals/run_evals.py --harness claude --case 'agent-helm-*' --runs 1
 python3 evals/run_evals.py --harness claude --model haiku --keep-temp --output-dir /tmp/res
 ```
 
+`--model` sets the model of the judges too (`llm` graders): the suite records `modelOverride`, and on
+2026-11-30 a Haiku judge failed a node-down answer 3 votes to 0 that a Sonnet judge passed with the same
+criteria. To measure an agent on a cheaper tier, read the `llm` failures before counting them.
+
 `run_evals.py` drives `claude plugin eval` (the CLI from PATH, `$CLAUDE_BIN` or `--claude-bin`;
 the VS Code extension ships one under `resources/native-binary/claude`). This repository is not
 a Claude plugin as it stands (agents are rendered by `install.sh`), so each run first installs
@@ -282,6 +286,12 @@ directory is read-only to Bash; the run stopped at an OSError), and the kubernet
 tier-cap fallback instead of stopping to ask when there is neither a report nor a cluster. Graders fixed
 from Haiku's runs: the prune grader accepts "nothing else is deleted", and every Evidence/Limits grader
 accepts either order.
+
+Haiku re-check after those fixes (2026-11-30, `--model haiku`, 3 runs per case, about $0.11 per 8 cases):
+21 of 24 runs at 1.00 once the prune grader also took "deletes nothing" / "nothing was deleted" and one
+node-down `llm` failure was set aside (a Haiku judge failed an answer a Sonnet judge passes; see Running).
+The real misses, one each: helm-oversized said nothing about prune, a reach answer had no Evidence
+section, a waste answer left out `preview-lb` and `seed-data`. Sonnet: 24 of 24 after the fixes.
 
 The skill cases are not calibrated yet; `code-graph-callers` used all 10 of its 10.
 

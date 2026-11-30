@@ -191,7 +191,7 @@ def main():
     ap.add_argument("--harness", required=True, choices=["claude", "antigravity"])
     ap.add_argument("--case", action="append", help="glob of case directory names (repeatable)")
     ap.add_argument("--runs", type=int, help="override the per-case runs:")
-    ap.add_argument("--model", help="claude: model for every case")
+    ap.add_argument("--model", help="claude: model for every case, the llm graders' judge included")
     ap.add_argument("--keep-temp", action="store_true", help="keep the run workspaces for inspection")
     ap.add_argument("--output-dir", help="claude: where the per-case result JSON goes")
     ap.add_argument("--claude-bin", help="claude: path to the claude CLI")
