@@ -50,8 +50,10 @@ cluster: the fix goes into the manifest or Helm values for the developer or GitO
    | custom resource `Ready=False ...` | what the controller's message says | the controller's own logs: `find <operator> --kind pod` |
 
 4. **Fix in the repo.** `why` names the file:line that defines each object (`defined at`): read ~40 lines
-   from there and edit. `not defined in this repository` means every YAML file was searched (Helm templates
-   and Kustomize name transforms are the exception: then `Grep`). Then
+   from there and edit. For a Helm chart template it also names the values files (the fix usually goes
+   there, not into the template); for a Kustomize base it names the overlays that rename or patch it (a fix
+   for one environment goes into its overlay). `not defined in this repository` means every YAML file,
+   chart and kustomization was searched: do not `Grep` again. Then
    validate with `kubectl apply --dry-run=client -f FILE` (and `--dry-run=server` when the cluster is
    reachable: a client dry-run passes a change to a field fixed at creation, the server rejects it);
    build and test manifests also go through `k8s-manifest-review`. When `why` printed `immutable:`, the

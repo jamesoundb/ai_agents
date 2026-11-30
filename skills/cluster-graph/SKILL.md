@@ -22,7 +22,8 @@ its full path from the working directory, one command per call: no `cd` into a s
 shell variable, nothing piped or chained after it. Permission rules match the literal command;
 Antigravity denies a chain if any part lacks a grant, and installed skill folders are links outside
 the working directory. Read-only by construction: it only runs `get`, `api-resources`, `logs`,
-`version` and `config current-context`. Secret values are never stored (key names only).
+`version` and `config current-context`. Secret values are never stored (key names only; of a Helm release record, the chart name and the
+template that rendered each object).
 
 **From a sandboxed Claude Code session.** The sandbox gives Bash no network of its own: traffic leaves
 through its proxy, to the hosts in `sandbox.network.allowedDomains`, and `NO_PROXY` covers every
@@ -71,7 +72,8 @@ queries read the newest snapshot of the context wherever it is, one taken outsid
    the cause, fetched the failing container's last log lines, listed the existing objects a missing
    reference probably meant (`searched the cluster: no X named Y in any namespace`), named the repository
    file:line that defines each object or that none does (it searched every YAML file of the checkout or
-   directory you run it from, or `--repo DIR`) and printed the next read-only command. Do not re-check any
+   directory you run it from, or `--repo DIR`, and follows Helm releases to their chart template and
+   Kustomize overlays to their base) and printed the next read-only command. Do not re-check any
    of that with `kubectl get -A`, `grep` or whole-file reads: before an edit, read only the lines around
    `defined at`.
 

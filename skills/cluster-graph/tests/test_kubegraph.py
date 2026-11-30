@@ -746,6 +746,122 @@ class StatefulSetClaim(unittest.TestCase):
         self.assertIn("--dry-run=server", imm[0])
 
 
+def helm_release_secret(meta, chart, version, manifest, configmap=False):
+    """A Helm 3 release storage object as the API returns it: base64(gzip(release JSON)), base64 once more
+    as Secret data. The values carry a credential that must never be stored."""
+    import base64
+    import gzip
+    rel = {"name": meta["labels"]["name"], "version": int(meta["labels"]["version"]),
+           "chart": {"metadata": {"name": chart, "version": version}, "templates": [{"name": "x", "data": "e30="}]},
+           "config": {"password": "hunter2-values"}, "manifest": manifest, "hooks": [
+               {"name": "seed", "kind": "Job", "path": f"{chart}/templates/hooks/seed.yaml", "manifest": "secret: hunter2"}]}
+    blob = base64.b64encode(gzip.compress(json.dumps(rel).encode())).decode()
+    if configmap:
+        return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta, "data": {"release": blob}}
+    return {"apiVersion": "v1", "kind": "Secret", "type": "helm.sh/release.v1", "metadata": meta,
+            "data": {"release": base64.b64encode(blob.encode()).decode()}}
+
+
+def rendered(app):
+    return (f"---\n# Source: kg-shop/templates/service.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: {app}\n"
+            f"spec:\n  selector: {{app: {app}}}\n---\n# Source: kg-shop/templates/deployment.yaml\napiVersion: apps/v1\n"
+            f"kind: Deployment\nmetadata:\n  name: {app}\n  labels: {{app: {app}}}\nspec:\n  replicas: 1\n")
+
+
+class RenderedSources(unittest.TestCase):
+    """`defined at` for objects a Helm chart or a Kustomize overlay renders. Before 2026-11-30 the scan read plain
+    YAML only: kg-cart (chart template `name: {{ .Values.app }}`) was 'not defined in this repository' and agents
+    fell back to grep."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-rendered-")
+        snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, snap)
+        p = os.path.join(snap, "secrets.json")
+        with open(p) as f:
+            data = json.load(f)
+        items = []
+        for it in data["items"]:   # the fixture's release Secrets were saved sanitized: give them their payload back
+            md = it["metadata"]
+            if it.get("type") == "helm.sh/release.v1" and md.get("namespace") == "kg-helm":
+                meta = {k: md[k] for k in ("name", "namespace", "labels", "creationTimestamp") if k in md}
+                it = helm_release_secret(meta, "kg-shop", "0.1.0", rendered(meta["labels"]["name"]))
+            items.append(it)
+        data["items"] = items
+        with open(p, "w") as f:
+            json.dump(data, f)
+        cls.db = os.path.join(cls.tmp, "r.db")
+        rc, out = run("snapshot", "--from", snap, "--db", cls.db)
+        assert rc == 0, out
+        # a repository holding the chart the releases were installed from
+        cls.repo = os.path.join(cls.tmp, "repo")
+        shutil.copytree(os.path.join(HERE, "..", "..", "..", "evals", "fixtures", "helm-releases"), cls.repo)
+        # and one that builds ok-web with Kustomize: base `web`, an overlay adds the prefix, namespace and a patch
+        k = os.path.join(cls.tmp, "kust")
+        os.makedirs(os.path.join(k, "base"))
+        os.makedirs(os.path.join(k, "overlays", "kg"))
+        os.makedirs(os.path.join(k, "overlays", "other"))
+        files = {
+            "base/web.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 3\n",
+            "base/kustomization.yaml": "resources:\n  - web.yaml\n",
+            "overlays/kg/kustomization.yaml": ("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+                                               "namespace: kg-faults\nnamePrefix: ok-\nresources:\n  - ../../base\n"
+                                               "patches:\n  - path: replicas.yaml\n"),
+            "overlays/kg/replicas.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n",
+            "overlays/other/kustomization.yaml": ("bases: [../../base]\nnameSuffix: -x\nnamespace: other\n"
+                                                  "patchesStrategicMerge:\n- ../kg/replicas.yaml\n"),
+        }
+        for rel, text in files.items():
+            with open(os.path.join(k, rel), "w") as f:
+                f.write(text)
+        cls.kust = k
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def q(self, *argv):
+        rc, out = run(*argv, "--db", self.db, "--no-refresh")
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_release_payload_keeps_template_paths_only(self):
+        meta = {"name": "sh.helm.release.v1.api.v3", "namespace": "shop",
+                "labels": {"owner": "helm", "name": "api", "version": "3", "status": "deployed"}}
+        for cm in (False, True):
+            o = kg.sanitize(helm_release_secret(dict(meta), "kg-shop", "0.1.0", rendered("api"), configmap=cm))
+            self.assertEqual(o["helmRelease"], {"chart": "kg-shop", "version": "0.1.0", "sources": [
+                ["Service", "api", "kg-shop/templates/service.yaml"], ["Deployment", "api", "kg-shop/templates/deployment.yaml"],
+                ["Job", "seed", "kg-shop/templates/hooks/seed.yaml"]]})
+            stored = json.dumps(o)
+            self.assertNotIn("hunter2", stored)        # values and hook manifests are never kept
+            self.assertNotIn("replicas", stored)       # nor the rendered manifest
+            self.assertEqual(o["dataKeys"], ["release"])
+
+    def test_helm_object_points_at_its_chart_template(self):
+        out = self.q("why", "deploy/kg-cart", "--repo", self.repo, "--no-logs")
+        self.assertIn("defined at chart/templates/deployment.yaml:2 (template of chart kg-shop 0.1.0, "
+                      "Release/kg-helm/kg-cart; values: chart/values.yaml)", out)
+        out = self.q("show", "svc/kg-shop", "--repo", self.repo)
+        self.assertIn("defined at chart/templates/service.yaml:", out)
+
+    def test_helm_chart_outside_the_repository_is_named(self):
+        empty = os.path.join(self.tmp, "empty")
+        os.makedirs(empty, exist_ok=True)
+        out = self.q("why", "deploy/kg-cart", "--repo", empty, "--no-logs")
+        self.assertIn("not defined in this repository: rendered by kg-shop/templates/deployment.yaml "
+                      "(chart kg-shop 0.1.0, Release/kg-helm/kg-cart)", out)
+
+    def test_kustomize_overlay_points_at_the_base(self):
+        out = self.q("why", "deploy/ok-web", "--repo", self.kust, "--no-logs")
+        self.assertIn("defined at base/web.yaml:2 (kustomize overlays/kg: namePrefix ok-, patch "
+                      "overlays/kg/replicas.yaml, namespace kg-faults)", out)
+        idx = kg.scan_manifests(self.kust)
+        self.assertIn(("base/web.yaml", 2, "other", "kustomize overlays/other: nameSuffix -x, patch "
+                       "overlays/kg/replicas.yaml, namespace other"), idx[("Deployment", "web-x")])
+
+
 def argparse_ns(**kw):
     import argparse
     return argparse.Namespace(db=None, **kw)

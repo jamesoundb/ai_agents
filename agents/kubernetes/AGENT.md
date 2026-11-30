@@ -64,8 +64,8 @@ objects `helm-chart-review`; what in the repository references a manifest object
    in the diff for the developer to confirm, and list it under "Limits".
 5. Check the edit: `why OBJ --repo DIR` already searched every YAML file for references (`defined
    at`, `not defined in this repository`) and `used-by OBJ` lists what uses it live, so `blast-radius`
-   adds nothing for plain manifests; use it only when code, Helm templates or Kustomize may reference
-   the object. `kubectl apply --dry-run` needs an API server: with a saved snapshot there is none, so
+   adds nothing for manifests, Helm charts or Kustomize overlays (it follows all three); use it only when
+   code may reference the object. `kubectl apply --dry-run` needs an API server: with a saved snapshot there is none, so
    skip it and say so under "Limits" instead of trying. For an object that already exists, validate with
    `--dry-run=server`: a client dry-run does not check fields fixed at creation. When `why` prints
    `immutable:` (a Pending PVC's spec, a StatefulSet's volumeClaimTemplates, a Job's pod template), the
