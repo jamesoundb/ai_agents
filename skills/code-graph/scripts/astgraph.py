@@ -7588,6 +7588,10 @@ def q_callers(g, args, direction="in"):
         mode = "summary"
         print(f"  ({len(hops)} rows exceed --max-rows {max_rows}; showing the summary. Use --files-only for the file list, --max-rows N for all rows.)")
     arrow = "<-" if direction == "in" else "->"
+    # --context N: the call-site lines under each row (what an agent otherwise fetches with a sed loop
+    # over the rows' line numbers). One file's lines print once; the whole call shares source's budget.
+    context = getattr(args, "context", None)
+    shown, budget = defaultdict(set), [CAP_SOURCE_TOTAL]
     if mode == "rows":
         # Compact rows: the queried symbol is in the header, so a direct row starts at the arrow, and the
         # edge type is only spelled out when it is not `calls`. Deeper hops (and members of a class
@@ -7604,6 +7608,11 @@ def q_callers(g, args, direction="in"):
                 kind += ": " + e["why"]   # the type facts that picked this overload: what a caller check greps for
             head = f"{arrow}" if (lvl == 1 and a == n["id"]) else f"{this['qname']} {arrow}"
             print(f"  {'  ' * (lvl - 1)}{head} {other['qname']}  {loc}  [{kind}]")
+            if context is not None:
+                site = other if direction == "in" else this       # the file holding the call
+                call_site_context(g, site["file"], e.get("line"), context, shown, budget)
+        if context is not None and budget[0] <= 0:
+            print(f"  -- --context budget ({CAP_SOURCE_TOTAL} lines) spent: later rows have no code")
         print_override_landings(g, landings)
         if hidden_note:
             print(hidden_note)
@@ -7662,6 +7671,29 @@ def q_callers(g, args, direction="in"):
 
 
 SOURCE_IN_TYPES = {"calls", "instantiates", "extends", "implements", "references"}
+
+
+def call_site_context(g, file, line, n, shown, budget):
+    """Print lines line-n..line+n of `file` under a callers row, the call line marked `>`. Lines already
+    printed for that file are skipped; `budget` ([lines left]) caps the whole answer."""
+    if not file or not line or budget[0] <= 0:
+        return
+    cache = g.__dict__.setdefault("_context_files", {})
+    if file not in cache:
+        try:
+            with open(os.path.join(getattr(g, "root", "") or "", file), encoding="utf-8", errors="replace") as f:
+                cache[file] = f.read().splitlines()
+        except OSError:
+            cache[file] = None
+    lines = cache[file]
+    if lines is None:
+        return
+    for i in range(max(1, line - n), min(len(lines), line + n) + 1):
+        if i in shown[file] or budget[0] <= 0:
+            continue
+        shown[file].add(i)
+        budget[0] -= 1
+        print(f"      {i:5} {'>' if i == line else ' '} {lines[i - 1]}")
 
 
 def q_source(g, args):
@@ -7732,8 +7764,7 @@ def q_source(g, args):
     if limit:
         left = getattr(g, "source_lines_left", CAP_SOURCE_TOTAL)
         if left < 10 and len(span) > left:
-            print(f"-- body not shown: this call's {CAP_SOURCE_TOTAL}-line budget is spent; `source {n['qname']}` "
-                  f"on its own, or read L{start}-{end}")
+            print(f"-- body not shown: this call's {CAP_SOURCE_TOTAL}-line budget is spent; `source {n['qname']}` on its own")
             return
         limit = min(limit, left)
     if limit and len(span) > limit:
@@ -7743,7 +7774,8 @@ def q_source(g, args):
             for k in kids:
                 rng = f"L{k['line']}" + (f"-{k['end_line']}" if k.get("end_line") and k["end_line"] != k["line"] else "")
                 print(f"  {fmt_node(k, with_file=False)}  [{rng}]")
-            print(f"-- {len(span)} lines: members listed instead of the body; `source {n['qname']}.<member>` for one, --max-lines 0 for all")
+            # Point at the members, not at --max-lines 0: a whole class is mostly code the change does not touch.
+            print(f"-- {len(span)} lines: members listed instead of the body; `source {n['qname']}.<member>` for the ones you need")
             g.source_lines_left = getattr(g, "source_lines_left", CAP_SOURCE_TOTAL) - len(kids)
             return
         span = span[:limit]
@@ -7752,7 +7784,9 @@ def q_source(g, args):
     if limit:
         g.source_lines_left = getattr(g, "source_lines_left", CAP_SOURCE_TOTAL) - len(span)
     if limit and end - start + 1 > limit:
-        print(f"-- L{start + limit}-{end} not shown ({end - start + 1 - limit} lines): read that range, or --max-lines 0 for all")
+        # Exactly the unseen lines, as one Read: --max-lines 0 would print the shown lines again, and
+        # "read that range" sent agents to sed.
+        print(f"-- L{start + limit}-{end} not shown ({end - start + 1 - limit} lines): Read offset={start + limit} limit={end - start + 1 - limit} if you need them")
 
 
 def q_tests_for(g, args):
@@ -8246,6 +8280,7 @@ def main(argv=None):
         x.add_argument("--max-rows", type=int, default=CAP_ROWS, help=f"above this many rows the listing degrades to --summary (default {CAP_ROWS})")
         x.add_argument("--top", type=int, default=CAP_SUMMARY_TOP, help="rows per section in --summary")
         x.add_argument("--no-members", action="store_true", help="for a class/file target: only edges to the class itself (instantiations, extends, references), not to its members")
+        x.add_argument("--context", type=int, metavar="N", help=f"print N lines around each call site under its row, the call line marked > (all rows share a {CAP_SOURCE_TOTAL}-line budget)")
         x.set_defaults(qfn=for_each_name((lambda d: (lambda g, a: q_callers(g, a, d)))(direction)))
     x = qs.add_parser("trace-deps", help="blast radius: every file/symbol that depends on a target")
     x.add_argument("target", help="file path, symbol name, qualified name, or node id")
