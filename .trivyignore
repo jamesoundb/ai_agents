@@ -20,3 +20,11 @@ CVE-2026-124709 exp:2026-12-10
 # Remove both entries when PYTHON_IMAGE moves to a rebuilt digest.
 CVE-2025-6020 exp:2026-12-12
 CVE-2026-124851 exp:2026-12-12
+
+# PYTHON_IMAGE (same digest, debian 12.15) has zlib1g 1:1.2.13.dfsg-1: CVE-2026-85091, heap buffer
+# overflow in gz_vacate(), fixed in 1:1.2.13.dfsg-1+deb12u1. Debian ships the fix, but no
+# python:3.12-slim-bookworm digest had it by 2026-11-30 (the latest, sha256:44cf1793efa7..., built
+# 2026-11-24, doesn't). Every job upgrades zlib1g at start (default.before_script, *git-install), so
+# what the jobs run on is fixed; the entry only covers the image as pulled. Decided by Jim on
+# 2026-11-30. Remove it when PYTHON_IMAGE moves to a rebuilt digest.
+CVE-2026-85091 exp:2026-12-14

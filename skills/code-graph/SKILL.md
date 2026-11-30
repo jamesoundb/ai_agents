@@ -35,6 +35,7 @@ a skill folder: permission rules match the literal command.
    | You need | One call |
    |---|---|
    | who calls / uses X | `query callers X` (direct callers; `--depth N` for chains) |
+   | the code around each call of X (to change the callers) | `query callers X --context 3` (N lines per call site, call line marked `>`) |
    | X's code, to read or change it | `query source X` — location, callers, callees and the exact lines |
    | what X calls | `query callees X` |
    | which tests exercise X (to read or run) | `query tests-for X` |
