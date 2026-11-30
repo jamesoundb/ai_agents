@@ -100,6 +100,9 @@ holds no credentials.
   - `docker login HOST` through a credential helper for the rest.
   Lookups it couldn't make are gaps naming the login command: ask the developer to run it,
   then run `provenance` again. Never export credentials or put them in a command.
+- A teammate's saved snapshot (`build --save DIR` wrote `DIR/responses.json` and `snapshot.json`):
+  `run.sh build HOST/ORG --provider P --from DIR` caches it without any API call. When the cache
+  can't be written (a sandbox), ask compass directly: `compass run.sh --from DIR deps|show ...`.
 - Edges come only from files the map read (up to 300 manifests per repository, `--max-files`;
   `node_modules/`, `vendor/`, `testdata/`, `fixtures/`, `examples/`, `samples/` and test source sets
   such as `src/test/` skipped). A public package or

@@ -142,6 +142,23 @@ class Compass(unittest.TestCase):
                     "Helm values image: apps/api/values.yaml:3", "Terraform helm_release: terraform/main.tf:26"):
             self.assertIn(via, out)
 
+    def test_from_a_saved_snapshot_without_a_cache(self):
+        """dungeon-map-saved-org on Claude Code: ~/.cache is read-only and /tmp empties between calls,
+        so `build --from` can't keep a map; compass --from replays the snapshot for one call."""
+        fixture = os.path.join(HERE, "..", "..", "dungeon-map", "tests", "fixture", "gitea")
+        rc, out = run("--cache", os.path.join(self.tmp, "nothing-here"), "--from", fixture, "show", "platform-lib")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("dmtest/payments-api (Go module: go.mod:6", out)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "nothing-here")))  # nothing written to the cache
+        bare = os.path.join(self.tmp, "bare")
+        os.makedirs(bare)
+        shutil.copy(os.path.join(fixture, "responses.json"), bare)
+        rc, out = run("--from", bare, "show", "platform-lib")
+        self.assertEqual(rc, 2)
+        self.assertIn("--from-target HOST/ORG", out)
+        rc, out = run("--from", bare, "--from-target", "localhost:3300/dmtest", "--from-provider", "gitea", "show", "platform-lib")
+        self.assertEqual(rc, 0, out)
+
     def test_edges_say_which_registry_they_went_through(self):
         rc, out = self.c("show", "env-registries")
         for line in ("dmtest/reg-google (Kubernetes manifest image: k8s/images.yaml:7, via us-docker.pkg.dev/dmtest-prod/apps/reg-google-api)",

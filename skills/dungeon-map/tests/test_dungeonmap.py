@@ -1102,6 +1102,82 @@ esac
         self.assertEqual(dm.git_ident(r["source"]), "github.com/acme/ui-kit")
 
 
+class GraphQLReads(Tmp):
+    """GitHub files read through GraphQL, GRAPHQL_BATCH a query, with REST for what it can't return."""
+
+    def test_batched_reads_and_their_fallbacks(self):
+        prov = dm.GitHub(None, "github.com")
+        repo = {"path": "acme/app", "default_branch": "main"}
+        paths = ["package.json", "missing.json", "logo.png", "big.json", "go.mod"]
+        queries = []
+
+        class T:
+            def graphql(self, query):
+                queries.append(query)
+                return {"data": {"repository": {
+                    "f0": {"text": '{"name": "app"}', "isTruncated": False, "isBinary": False},
+                    "f1": None, "f2": {"text": None, "isTruncated": False, "isBinary": True},
+                    "f3": {"text": "{", "isTruncated": True, "isBinary": False},
+                    "f4": {"text": "module x\n", "isTruncated": False, "isBinary": False}}}}
+        prov.t = T()
+        got = prov.read_many(repo, paths)
+        self.assertEqual(got, {"package.json": '{"name": "app"}', "missing.json": None, "logo.png": None, "go.mod": "module x\n"})
+        self.assertNotIn("big.json", got)  # truncated: scan_repo reads it by REST
+        self.assertIn('f0: object(expression: "main:package.json")', queries[0])
+        self.assertIn('repository(owner: "acme", name: "app")', queries[0])
+
+        class Fails:
+            def graphql(self, query):
+                raise dm.ApiError("graphql: Something went wrong")
+        prov.t = Fails()
+        self.assertEqual(prov.read_many(repo, paths), {})  # all of them by REST
+
+        class NoLogin:
+            def graphql(self, query):
+                raise dm.AuthError("gh is not logged in")
+        prov.t = NoLogin()
+        with self.assertRaises(dm.AuthError):
+            prov.read_many(repo, paths)
+
+    def test_a_default_branch_that_does_not_exist_says_so(self):
+        """Found on Shopify (1,237 repos): skypilot, an archived fork, lists master, which doesn't exist."""
+        r = {"json orgs/acme/repos?type=all&per_page=100&page=1": [gh_repo("ghost")],
+             "json orgs/acme/repos?type=all&per_page=100&page=2": []}
+        rc, out = self.replay(r, "https://github.com/acme", "github")
+        self.assertEqual(rc, 0, out)
+        rc, out = run("--cache", self.cache, "gaps")
+        self.assertIn("acme/ghost: scan failed: its default branch 'main' doesn't exist", out)
+
+    def test_a_build_reads_through_graphql_and_saves_it(self):
+        r = {"json orgs/acme/repos?type=all&per_page=100&page=1": [gh_repo("app"), gh_repo("lib")],
+             "json orgs/acme/repos?type=all&per_page=100&page=2": [],
+             "json repos/acme/app/git/trees/main?recursive=1": {"tree": [{"path": "package.json", "type": "blob", "size": 50},
+                                                                       {"path": "README.md", "type": "blob", "size": 20}], "truncated": False},
+             "json repos/acme/lib/git/trees/main?recursive=1": {"tree": [{"path": "package.json", "type": "blob", "size": 50}], "truncated": False}}
+        q_app = dm.GitHub(None, "github.com")
+        # the queries the build sends, answered as GitHub would
+        sent = {}
+
+        class Capture:
+            def graphql(self, query):
+                sent.setdefault("q", []).append(query)
+                raise dm.ApiError("capture only")
+        q_app.t = Capture()
+        q_app.read_many({"path": "acme/app", "default_branch": "main"}, ["README.md", "package.json"])
+        q_app.read_many({"path": "acme/lib", "default_branch": "main"}, ["package.json"])
+        r["graphql " + sent["q"][0]] = {"data": {"repository": {
+            "f0": {"text": "# app\n\nThe app that uses the shared library.\n", "isTruncated": False, "isBinary": False},
+            "f1": {"text": '{"name": "app", "dependencies": {"@acme/lib": "1"}}', "isTruncated": False, "isBinary": False}}}}
+        r["graphql " + sent["q"][1]] = {"data": {"repository": {"f0": {"text": '{"name": "@acme/lib"}', "isTruncated": False, "isBinary": False}}}}
+        rc, out = self.replay(r, "https://github.com/acme", "github")
+        self.assertEqual(rc, 0, out)
+        m = dm.load_map(self.cache)
+        self.assertEqual(edges(m), {("app", "lib", "npm")})
+        self.assertEqual(m.repos["github.com/acme/app"]["readme"], "The app that uses the shared library.")
+        # the recording has no REST file reads at all: the edge and the README came through GraphQL
+        self.assertFalse([k for k in r if k.startswith("raw ")])
+
+
 class Pagination(unittest.TestCase):
     def test_server_cap_below_per_page_keeps_paging(self):
         data = list(range(70))

@@ -1,0 +1,4 @@
+{
+ "target": "localhost:3300/dmtest",
+ "provider": "gitea"
+}

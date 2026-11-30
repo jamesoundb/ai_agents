@@ -50,6 +50,9 @@ SCANNER = 8
 # (4,032 file reads for the org; reading all of them would take ~4,600, close to GitHub's 5,000 calls
 # an hour). What the cap leaves out is reported as a gap, never dropped silently.
 MAX_FILES = 300
+# Files read per GitHub GraphQL query (GitHub.read_many). A full read was ~38 REST calls a repository
+# (open-telemetry: 4,258 calls for 113 repositories); batched, a repository costs about 3.
+GRAPHQL_BATCH = 40
 # Tree entries listed per repository on GitLab (100 a page) and Gitea (the server's page size).
 MAX_TREE_ENTRIES = 20000
 # The environment each edge is needed in (compass deps --kinds). Every via an extractor emits is
@@ -176,20 +179,22 @@ class CliTransport:
             self._resume = max(self._resume, now + wait)
         self._hold()
 
-    def argv(self, endpoint, raw):
+    def argv(self, endpoint, raw, args=()):
         p, h = self.provider, self.host
         if p == "github":
             a = ["gh", "api"] + ([] if h == "github.com" else ["--hostname", h])
             if raw:
                 a += ["-H", "Accept: application/vnd.github.raw"]
+            if args:  # graphql: the query goes as a field after the endpoint
+                return a + [endpoint, *args]
         elif p == "gitlab":
             a = ["glab", "api"] + ([] if h == "gitlab.com" else ["--hostname", h])
         else:
             a = ["gt", "--no-input", "--host", h, "api"]
         return a + [endpoint]
 
-    def fetch(self, endpoint, raw=False):
-        exe = self.argv(endpoint, raw)
+    def fetch(self, endpoint, raw=False, args=()):
+        exe = self.argv(endpoint, raw, args)
         if not shutil.which(exe[0]):
             raise ApiError(f"{exe[0]} is not installed (needed for {self.provider}); install it and log in: "
                            + login_hint(self.provider, self.host))
@@ -243,6 +248,14 @@ class CliTransport:
     def raw(self, endpoint):
         return self.fetch(endpoint, raw=True)
 
+    def graphql(self, query):
+        """GitHub GraphQL (its own 5,000-point hourly budget, apart from REST's 5,000 calls)."""
+        out = self.fetch("graphql", args=("-f", f"query={query}"))
+        try:
+            return json.loads(out) if out.strip() else None
+        except json.JSONDecodeError:
+            raise ApiError(f"graphql: response is not JSON: {out[:120]!r}") from None
+
 
 class RecordingTransport:
     """Wraps a transport and keeps every response, for --save (test fixtures, offline sharing)."""
@@ -270,6 +283,9 @@ class RecordingTransport:
     def raw(self, endpoint):
         return self._do("raw", endpoint)
 
+    def graphql(self, query):
+        return self._do("graphql", query)
+
 
 class ReplayTransport:
     """Answers from a responses.json written by --save (or built by a test). Missing = 404."""
@@ -289,6 +305,9 @@ class ReplayTransport:
 
     def raw(self, endpoint):
         return self._do("raw", endpoint)
+
+    def graphql(self, query):
+        return self._do("graphql", query)
 
 
 def login_hint(provider, host):
@@ -342,7 +361,11 @@ class GitHub:
 
     def tree(self, repo, max_entries=MAX_TREE_ENTRIES):
         """([(path, size)], why the listing is incomplete or ""). One call; GitHub cuts it itself."""
-        d = self.t.json(f"repos/{repo['path']}/git/trees/{q(repo['default_branch'])}?recursive=1") or {}
+        try:
+            d = self.t.json(f"repos/{repo['path']}/git/trees/{q(repo['default_branch'])}?recursive=1") or {}
+        except NotFound:  # Shopify/skypilot: an archived fork listing "master", which has no such branch
+            raise ApiError(f"its default branch {repo['default_branch']!r} doesn't exist (GitHub lists it as the "
+                           "default, but there is no such branch)") from None
         files = [(e["path"], e.get("size")) for e in d.get("tree", []) if e.get("type") == "blob"]
         cut = ("GitHub truncated the tree listing (over 100,000 entries or 7 MB): "
                f"{len(d.get('tree', []))} entries listed") if d.get("truncated") else ""
@@ -350,6 +373,35 @@ class GitHub:
 
     def read(self, repo, path):
         return self.t.raw(f"repos/{repo['path']}/contents/{urllib.parse.quote(path)}?ref={q(repo['default_branch'])}")
+
+    def read_many(self, repo, paths):
+        """{path: text, or None when it isn't there or is binary} for the files GraphQL returned,
+        GRAPHQL_BATCH a query. A file it truncated, and every file of a query that failed or that
+        a saved recording doesn't have, is left out: scan_repo reads those one by one (REST)."""
+        out = {}
+        owner, name = repo["path"].split("/", 1)
+        ref = repo["default_branch"]
+        for i in range(0, len(paths), GRAPHQL_BATCH):
+            chunk = paths[i:i + GRAPHQL_BATCH]
+            fields = " ".join(f"f{j}: object(expression: {json.dumps(ref + ':' + p)}) {{ ... on Blob {{ text isTruncated isBinary }} }}"
+                              for j, p in enumerate(chunk))
+            query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }} }}"
+            try:
+                d = self.t.graphql(query)
+            except AuthError:
+                raise
+            except ApiError:  # GraphQL unavailable, or not in a saved recording: one by one
+                continue
+            got = ((d or {}).get("data") or {}).get("repository")
+            if not isinstance(got, dict):
+                continue
+            for j, p in enumerate(chunk):
+                b = got.get(f"f{j}")
+                if b is None or b.get("isBinary"):
+                    out[p] = None
+                elif not b.get("isTruncated") and isinstance(b.get("text"), str):
+                    out[p] = b["text"]
+        return out
 
 
 class GitLab:
@@ -3806,12 +3858,22 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
     gaps = [("tree-truncated", len(files), None, cut)] if cut else []
     note, requires, readme, read = "", [], "", []
     rd = next((p for p, _ in files if "/" not in p and re.match(r"(?i)^readme(\.(md|markdown|rst|txt))?$", p)), None)
+    picked, found, large = plan_files(files, max_files)
+    # GitHub: the README and every picked file through a few GraphQL queries; the rest one by one
+    batch = prov.read_many(repo, ([rd] if rd else []) + [p for p, _ in picked]) if hasattr(prov, "read_many") else {}
+
+    def read_one(path):
+        if path in batch:
+            if batch[path] is None:
+                raise NotFound(path)
+            return batch[path]
+        return prov.read(repo, path)
+
     if rd:
         try:
-            readme = readme_summary(prov.read(repo, rd))
+            readme = readme_summary(read_one(rd))
         except NotFound:
             pass
-    picked, found, large = plan_files(files, max_files)
     if found > len(picked):
         gaps.append(("manifest-cap", found, len(picked), f"--max-files {max_files}"))
     if large:
@@ -3820,7 +3882,7 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
     texts = {}
     for path, _x in picked:
         try:
-            texts[path] = prov.read(repo, path)
+            texts[path] = read_one(path)
         except NotFound:
             continue
         read.append(path)
@@ -3962,6 +4024,19 @@ def parse_target(target, provider=None):
     return provider, host, org
 
 
+SNAPSHOT_FILE = "snapshot.json"
+
+
+def snapshot_target(d):
+    """(target, provider) a saved snapshot directory names in its snapshot.json, or (None, None)."""
+    try:
+        with open(os.path.join(d, SNAPSHOT_FILE), encoding="utf-8") as f:
+            s = json.load(f)
+        return s.get("target"), s.get("provider")
+    except (OSError, ValueError, AttributeError):
+        return None, None
+
+
 INTERNAL_NS = ("git", "go", "npm", "pypi", "maven", "image", "tfreg", "helm", "nuget", "gradle-plugin", "crates",
                "cmake", "conan", "vcpkg", "cocoapods", "bazel", "gems", "composer", "pub", "hex", "jsr")
 
@@ -4005,11 +4080,20 @@ def cmd_build(a):
     except ApiError as e:
         print(f"dungeon-map: {e}", file=sys.stderr)
         return 2
+    except OSError as e:  # a read-only cache (an eval or other sandbox): say so, no traceback
+        print(f"dungeon-map: cannot write the map under {cache or CACHE} ({e.strerror or e}); give --cache a writable "
+              f"directory{', or query the saved responses directly: compass run.sh --from ' + a.from_dir + ' ...' if a.from_dir else ''}",
+              file=sys.stderr)
+        return 2
     finally:
         if a.save and isinstance(t, RecordingTransport):
             os.makedirs(a.save, exist_ok=True)
             with open(os.path.join(a.save, "responses.json"), "w", encoding="utf-8") as f:
                 json.dump(t.saved, f, indent=1, sort_keys=True)
+            # what the responses are of, so `compass --from DIR` can replay them without being told
+            with open(os.path.join(a.save, SNAPSHOT_FILE), "w", encoding="utf-8") as f:
+                json.dump({"target": f"{host}/{org}", "provider": provider}, f, indent=1)
+                f.write("\n")
     m = load_map(cache)
     gks = {f"{host.lower()}/{o}" for o in built}
     n_edges = sum(1 for e in m.edges if e["src_graph"] in gks)
