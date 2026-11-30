@@ -178,6 +178,7 @@ write_context() {  # generated per-task context and tool permissions; safe to re
     echo "- Problem definition (read this before doing anything else): $ROOT/$(field "$log" instructions)"
     echo "- Worklog: $log"
     echo "- Add one entry per milestone: $AI/bin/ai-task note ${id:11} \"what was found, decided, the result\""
+    echo "- Before reporting the work done: ask the task-reviewer agent to check the change against $ROOT/$(field "$log" instructions); fix what it reports missing, then note its verdict."
     if [ -n "$repos" ]; then
       echo "- Branch in every checkout: $branch. Make all changes in the checkouts below, never in the clones in $ROOT."
       echo "- Checkouts and their reference docs (correct them when wrong or missing):"
@@ -341,6 +342,10 @@ EOF
   echo "  checkouts:         $dir"
   echo "  worklog:           $log"
   echo "  run sessions from: $ROOT (sandboxes can only reach the session directory)"
+  # A session that says "done" has checked its own work against its own reading of the request; a fresh
+  # reviewer with only the problem file and the diff catches the requirement it read past.
+  echo "  before done:       ask the task-reviewer agent to check the change against $brief"
+  echo "                     (every requirement and example); fix what it reports missing, then note its verdict"
   # A session that picks the task up later has only these files: a summarized request loses the exact
   # names, messages and examples it is checked against, and an empty log says nothing of the plan.
   if ! has_entries "$log"; then

@@ -45,6 +45,7 @@ harnesses without agent files they are installed as `<name>` skills and invoked 
 | `build-pipeline` | TeamCity pipeline engineer: reviews project settings for cost and reliability, triages failed builds with evidence, finds systemic waste in builds and agent capacity. Read-only against the server. |
 | `helm` | Helm and GitOps (ArgoCD, Flux) engineer: reviews and authors charts, per-environment values and delivery objects, keeps test environments small and short-lived. Never installs releases. |
 | `kubernetes` | Kubernetes and GKE engineer: troubleshoots live clusters and workloads from a cluster graph, measures cost waste, right-sizes manifests, sets namespace guardrails. Read-only against clusters. |
+| `task-reviewer` | Requirements reviewer for a finished change: checks every requirement, example and exact message in a task's problem definition against the diff and its tests, and lists what is missing. Read-only; use before reporting a task done. |
 | `terraform` | Terraform engineer for Google Cloud: reviews, writes and refactors modules and roots, explains what a plan does and how risky it is, traces the blast radius of changes. Never applies. |
 
 | skill | use it for |
