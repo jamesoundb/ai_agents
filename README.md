@@ -208,11 +208,13 @@ path (`cat ~/.claude/skills/code-graph/.installed-by-ai-agents`).
   copies, so they always need this step. Symlinked skills already changed with the pull;
   `--copy` installs get fresh copies.
 - **Removes our files for agents and skills deleted upstream.**
-- **Adds new skills to a full install** (one that has every agent in the repo). An install
-  narrowed with `--agents`/`--skills` keeps its lists, and new skills are only named in a
-  `note   in the repo but not in this install` line. A new agent is always only named, because it
-  looks the same as one you left out; add it by re-running your install command. When a pull adds
-  an agent, the install no longer has every agent, so new skills are only named that time too.
+- **Adds new agents and skills to a full install** (one made without `--agents`/`--skills`; its
+  agent files say "every agent"). An install narrowed with `--agents` or `--skills` keeps its lists
+  (its agent files say "chosen agents and skills"), and new ones are only named in a
+  `note   in the repo but not in this install` line. A full install made before
+  this mark has every agent but no mark: `--update` marks it, so agents added after that arrive; one
+  that already misses a newer agent looks narrowed, so add it once by re-running your install
+  command without `--agents`.
 - **Adds the session-start hook** to installs that include code-graph and do not have it yet.
 - **Runs the engine set-up** (`run.sh --setup`) for every installed skill that has one:
   code-graph, terraform-review, k8s-manifest-review and k8s-rightsize. It creates or extends the
