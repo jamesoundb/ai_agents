@@ -68,6 +68,10 @@ Call it by its full path, one command per call, nothing piped or chained after i
      developer knows which versions the build expects.
    - Every repository comes with the chain of evidence that pulls it in. A cycle is listed once
      under `cycles`.
+   - A repository an end-to-end test or a deployed tool only reads (`git URL in integration test
+     code`, `git URL in a manifest value`) is in the closure, but its own dependencies are not
+     followed. A repository a CI job clones is followed like any other: a release job's push
+     target pulls in its deploy tree, so judge `[ci]` repositories reached through `CI script`.
    - A polyglot repository reached through one ecosystem (a Java app using a monorepo's Maven
      artifact) is followed only through that ecosystem's edges and language-neutral ones
      (submodules, images, Terraform, Helm, CI, Bazel). `not followed:` names the ecosystems left
@@ -75,6 +79,8 @@ Call it by its full path, one command per call, nothing piped or chained after i
    - **Read the verdict and report it.** `verdict: incomplete` lists every gap on the way:
      - repositories read in part;
      - internal references no repository provides;
+     - names computed at run time (an image or clone URL with `${VAR}` under the org's host or
+       registry): read the cited file to learn which repository it names;
      - groups the map doesn't have, each with the `dungeon-map build` command that adds it;
      - archived dependencies;
      - `--depth` cut-offs;

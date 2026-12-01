@@ -576,5 +576,80 @@
   "topics": [
    "registry"
   ]
+ },
+ "storefront": {
+  "description": "Storefront web service",
+  "topics": [
+   "go",
+   "service"
+  ]
+ },
+ "cart-lib": {
+  "description": "Shopping cart model and pricing rules",
+  "topics": [
+   "go",
+   "library"
+  ]
+ },
+ "storefront-fixtures": {
+  "description": "Test data for the storefront",
+  "topics": [
+   "testdata"
+  ]
+ },
+ "pricing-stub": {
+  "description": "Stub of the pricing service for local runs",
+  "topics": [
+   "stub"
+  ]
+ },
+ "inventory-stub": {
+  "description": "Stub of the inventory service for local runs",
+  "topics": [
+   "stub"
+  ]
+ },
+ "catalog-env": {
+  "description": "The catalog test environment",
+  "topics": [
+   "kubernetes",
+   "helm"
+  ]
+ },
+ "catalog-api": {
+  "description": "Catalog API service (container image)",
+  "topics": [
+   "go"
+  ]
+ },
+ "catalog-indexer": {
+  "description": "Catalog search indexer (container image)",
+  "topics": [
+   "python"
+  ]
+ },
+ "helm-charts": {
+  "description": "Helm charts of the catalog services",
+  "topics": [
+   "helm"
+  ]
+ },
+ "ledger-ui": {
+  "description": "Ledger web front-end",
+  "topics": [
+   "javascript"
+  ]
+ },
+ "chart-widgets": {
+  "description": "Chart components for the web front-ends",
+  "topics": [
+   "javascript"
+  ]
+ },
+ "icons": {
+  "description": "Icon set of the web front-ends",
+  "topics": [
+   "javascript"
+  ]
  }
 }

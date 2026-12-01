@@ -1,0 +1,10 @@
+repositories:
+  - name: internal
+    url: https://charts.{ORG}.example.com
+releases:
+  - name: catalog
+    namespace: catalog-test
+    chart: internal/catalog-chart
+    version: 0.4.0
+    values:
+      - environments/test/values.yaml

@@ -1,0 +1,9 @@
+{
+  "name": "@{ORG}/ledger-ui",
+  "version": "1.0.0",
+  "dependencies": {
+    "@{ORG}/chart-widgets": "^2.0.0",
+    "icons": "git+http://{HOST}/{ORG}/icons.git#v1",
+    "left-pad": "^1.3.0"
+  }
+}

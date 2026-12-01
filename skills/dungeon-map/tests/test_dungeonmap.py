@@ -23,6 +23,13 @@ GITEA = json.load(open(os.path.join(HERE, "fixture", "gitea", "responses.json"),
 # Every edge planted in tests/org/ (src, dst, via); nothing else may resolve (the decoys: react,
 # numpy, github.com/google/uuid, bitnami redis, the dns registry module, golang/debian images).
 PLANTED = {
+    # the mock applications (skills/compass/tests/mock_apps.json): clones through a variable and a
+    # literal for-loop, a chart from a private chart repository; left-pad-fork matches by name only
+    ("storefront", "cart-lib", "go"), ("storefront", "storefront-fixtures", "script"),
+    ("storefront", "pricing-stub", "script"), ("storefront", "inventory-stub", "script"),
+    ("catalog-env", "catalog-api", "helm-values"), ("catalog-env", "helm-charts", "helmfile"),
+    ("ledger-ui", "base-image", "image"), ("ledger-ui", "chart-widgets", "npm"), ("ledger-ui", "icons", "npm"),
+    ("ledger-ui", "left-pad-fork", "npm"),
     ("payments-api", "platform-lib", "go"), ("payments-api", "proto", "submodule"),
     ("payments-api", "base-image", "image"), ("payments-api", "ci-actions", "action"),
     ("checkout-web", "ui-kit", "npm"), ("ml-pipeline", "feature-store-client", "python"),
@@ -109,6 +116,8 @@ PLANTED = {
 # the org's PyPI packages: PyPI has no namespaces, so it is reported only with --internal pypi:dmtest-
 # (which `gaps` suggests), and dmtestlib never is.
 UNRESOLVED = {
+    # a mock application's image whose name only envsubst completes
+    ("catalog-env", "localhost:3300/dmtest/catalog-${INDEXER_FLAVOR}:latest"),
     ("checkout-web", "@dmtest/analytics"), ("payments-api", "localhost/dmtest/billing-sdk"),
     ("infra-live", "dmtest/dns/google"),
     ("ledger-dotnet", "dmtest.audit"),  # NuGet prefix Dmtest. is the org's
@@ -153,7 +162,7 @@ class GiteaFixture(Tmp):
     def test_every_planted_edge_and_no_decoy(self):
         rc, out = self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("93 repos (93 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("105 repos (105 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), PLANTED)
 
@@ -178,10 +187,10 @@ class GiteaFixture(Tmp):
                         r["updated_at"] = "2030-01-01T00:00:00Z"
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("93 repos (1 scanned, 92 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("105 repos (1 scanned, 104 unchanged, 0 failed, 1 incomplete)", out)
         self.assertEqual(edges(dm.load_map(self.cache)), PLANTED)  # reused rows keep their edges
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
-        self.assertIn("(0 scanned, 93 unchanged", out)
+        self.assertIn("(0 scanned, 105 unchanged", out)
 
     def test_no_credentials_in_the_map(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -196,7 +205,7 @@ class GiteaFixture(Tmp):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         rc, out = run("--cache", self.cache, "maps")
         self.assertEqual(rc, 0)
-        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+93 repos\s+122 edges out.*gaps: 1 incomplete, 7 unresolved")
+        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+105 repos\s+132 edges out.*gaps: 1 incomplete, 8 unresolved")
 
 
 def gh_repo(name, **kw):
@@ -287,6 +296,21 @@ class GitLabShape(Tmp):
                                     ("app", "deploy", "ci-trigger")})
         self.assertEqual(m.repos["gitlab.example.com/acme/app"]["language"], "Python")
 
+    def test_ci_api_urls_name_projects_by_id_or_path(self):
+        r = self.responses()
+        r["raw projects/1/repository/files/.gitlab-ci.yml/raw?ref=main"] = (
+            "win:\n  variables:\n    RELEASE: $CI_API_V4_URL/projects/3/packages/generic/tools/r1/tools.wim\n"
+            "  script:\n    - curl -O \"${CI_API_V4_URL}/projects/acme%2Fplatform%2Fci-templates/jobs/artifacts/main/raw/a.zip\"\n"
+            "    - curl -O \"$CI_API_V4_URL/projects/99/packages/generic/x/1/x.zip\"\n")
+        rc, out = self.replay(r, "gitlab.example.com/acme", "gitlab")
+        self.assertEqual(rc, 0, out)
+        m = dm.load_map(self.cache)
+        self.assertEqual(edges(m), {("app", "deploy", "ci-script"), ("app", "ci-templates", "ci-script")})
+        u = [(x["ident"], x["line"], x["why"]) for x in m.unresolved]
+        # an id no repository of the map has: another group, or a project the token can't see
+        self.assertEqual(u, [("gitlab.example.com#99", 6, "no repository in the map has this project id "
+                                                          "(glab api projects/99 names it)")])
+
     def test_no_subgroups(self):
         rc, out = self.replay(self.responses(), "gitlab.example.com/acme", "gitlab")
         shutil.rmtree(self.cache)
@@ -372,7 +396,7 @@ class Completeness(Tmp):
     def test_internal_references_with_no_repository_and_no_decoy(self):
         rc, out = self.build()
         self.assertEqual(rc, 0, out)
-        self.assertIn("gaps: 1 repositories read incompletely, 7 internal references with no repository", out)
+        self.assertIn("gaps: 1 repositories read incompletely, 8 internal references with no repository", out)
         m = dm.load_map(self.cache)
         self.assertEqual({(u["src"].rsplit("/", 1)[1], u["ident"]) for u in m.unresolved}, UNRESOLVED)
         self.assertEqual(edges(m), PLANTED)  # the new references and decoys add no edge
@@ -439,7 +463,7 @@ class Completeness(Tmp):
     def test_scanner_version_change_rescans_every_repository(self):
         self.build()
         rc, out = self.build()
-        self.assertIn("(0 scanned, 93 unchanged", out)
+        self.assertIn("(0 scanned, 105 unchanged", out)
         old = dm.SCANNER
         try:
             dm.SCANNER = old + 1
@@ -447,7 +471,7 @@ class Completeness(Tmp):
         finally:
             dm.SCANNER = old
         self.assertIn(f"scanner {old} -> {old + 1}: rescanning every repository", out)
-        self.assertIn("(93 scanned, 0 unchanged", out)
+        self.assertIn("(105 scanned, 0 unchanged", out)
 
     def test_a_map_from_before_scanner_versions_is_rescanned(self):
         self.build()
@@ -459,7 +483,7 @@ class Completeness(Tmp):
         self.assertEqual(dm.load_map(self.cache).repos["localhost:3300/dmtest/big-monorepo"]["gaps"], [])
         rc, out = self.build()
         self.assertIn(f"scanner 1 -> {dm.SCANNER}", out)
-        self.assertIn("(93 scanned, 0 unchanged", out)
+        self.assertIn("(105 scanned, 0 unchanged", out)
 
     def test_reused_repositories_keep_their_gaps(self):
         self.build()
@@ -468,7 +492,7 @@ class Completeness(Tmp):
 
     def test_internal_prefixes_are_stored_and_kept(self):
         rc, out = self.build("--internal", "npm:dmtest-")
-        self.assertIn("8 internal references", out)  # dmtest-analytics is now the org's
+        self.assertIn("9 internal references", out)  # dmtest-analytics is now the org's
         self.build()
         self.assertIn(("checkout-web", "dmtest-analytics"),
                       {(u["src"].rsplit("/", 1)[1], u["ident"]) for u in dm.load_map(self.cache).unresolved})
@@ -480,7 +504,8 @@ class Completeness(Tmp):
         self.build()
         m = dm.load_map(self.cache)
         self.assertEqual([(o["src"].rsplit("/", 1)[1], o["ident"], o["host"], o["group"]) for o in m.outside],
-                         [("design-tokens", "localhost/brand/fonts", "localhost:3300", "brand")])
+                         [("design-tokens", "localhost/brand/fonts", "localhost:3300", "brand"),
+                          ("storefront", "localhost/shared/telemetry", "localhost:3300", "shared")])
         rc, out = run("--cache", self.cache, "gaps", "design-tokens")
         self.assertIn("dmtest/design-tokens -> localhost/brand/fonts (submodule, .gitmodules:3): localhost:3300/brand "
                       "is not in the map; add it: run.sh build localhost:3300/brand --provider gitea", out)
@@ -593,6 +618,15 @@ class Deploy(unittest.TestCase):
         self.assertEqual(r[("k8s", "image", "acme/worker")][1], 43)
         self.assertIn(("k8s", "image", "library/busybox"), r)
         self.assertEqual(len(r), 5)  # the annotation and the template variable stay out
+
+    def test_an_image_whose_name_is_computed_is_kept_as_computed(self):
+        y = ("apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: idx\nspec:\n  template:\n    spec:\n      containers:\n"
+             "        - name: a\n          image: registry.acme.example/acme/indexer-${FLAVOR}:1\n"
+             "        - name: b\n          image: ${IMAGE}\n"
+             "        - name: c\n          image: $(REGISTRY)/web:1\n")
+        r, _ = reqs({"deploy/job.yaml": y})
+        self.assertEqual(r[("k8s", "computed", "registry.acme.example/acme/indexer-${FLAVOR}:1")][1], 10)
+        self.assertEqual(len(r), 1)  # a variable at the start names nothing to look for
 
     def test_helm_values(self):
         v = ("global:\n  imageRegistry: registry.acme.example\nimage:\n  repository: acme/api\n  tag: 1.2.0\n"
@@ -961,6 +995,39 @@ class Registries(RegistryOrg):
         rc, out = run("--cache", self.cache, "registries", "github.com/acme", "--org", "https://u:secret@x.example/")
         self.assertEqual(rc, 2, out)  # never credentials
 
+    def test_a_computed_name_into_the_org_is_a_gap_and_elsewhere_nothing(self):
+        m = self.org({
+            "web": {".github/workflows/ci.yml": "jobs:\n  b:\n    steps:\n      - run: docker push ghcr.io/acme/web:1\n"},
+            "env": {"deploy/job.yaml": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: j\nspec:\n  template:\n"
+                                       "    spec:\n      containers:\n        - image: ghcr.io/acme/app-${X}:1\n"
+                                       "        - image: quay.io/other/app-${X}:1\n",
+                    "scripts/get.sh": "for r in $(cat list); do git clone https://github.com/acme/$r; done\n"
+                                      "for r in $(cat list); do git clone https://github.com/other/$r; done\n"}})
+        got = {(u["ident"], u["file"], u["line"]) for u in m.unresolved if u["ns"] == "computed"}
+        self.assertEqual(got, {("ghcr.io/acme/app-${X}:1", "deploy/job.yaml", 9),
+                               ("https://github.com/acme/$r", "scripts/get.sh", 1)})
+        u = next(u for u in m.unresolved if u["ident"] == "ghcr.io/acme/app-${X}:1")
+        self.assertEqual(u["why"], "the name is computed at run time (${X}): no repository can be matched to it; read the file")
+        self.assertFalse([e for e in m.edges if e["src"].endswith("/env")])
+
+    def test_a_fork_keeping_upstreams_go_module_path_provides_it_to_nobody(self):
+        r = {"json orgs/acme/repos?type=all&per_page=100&page=1": [gh_repo("go-billy", fork=True), gh_repo("cli-utils", fork=True),
+                                                                   gh_repo("app")],
+             "json orgs/acme/repos?type=all&per_page=100&page=2": []}
+        files = {"go-billy": {"go.mod": "module github.com/go-git/go-billy/v5\n"},
+                 "cli-utils": {"go.mod": "module github.com/acme/cli-utils\n"},
+                 "app": {"go.mod": "module github.com/acme/app\n\nrequire (\n\tgithub.com/go-git/go-billy/v5 v5.9.2 // indirect\n"
+                                   "\tgithub.com/acme/cli-utils v1.4.0\n)\n"}}
+        for n, fs in files.items():
+            r[f"json repos/acme/{n}/git/trees/main?recursive=1"] = {
+                "tree": [{"path": f, "type": "blob", "size": len(t)} for f, t in fs.items()], "truncated": False}
+            for f, t in fs.items():
+                r[f"raw repos/acme/{n}/contents/{f}?ref=main"] = t
+        rc, out = self.replay(r, "https://github.com/acme", "github")
+        self.assertEqual(rc, 0, out)
+        # Go fetches github.com/go-git/go-billy/v5 from go-git, not from acme's fork
+        self.assertEqual(edges(dm.load_map(self.cache)), {("app", "cli-utils", "go")})
+
     def test_a_docker_virtual_repository_is_looked_through(self):
         m = self.org({"orders": {"scripts/release.sh": "docker push acme.jfrog.io/docker-local/orders:$V\n"},
                       "env": {"k8s/orders.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: o\nspec:\n  containers:\n"
@@ -1226,6 +1293,45 @@ class Extractors(unittest.TestCase):
         _, req = dm.x_gitlab_ci(".gitlab-ci.yml", text, self.ctx)
         self.assertEqual([(r[0], r[2]) for r in req], [("ci-include", "gitlab.example.com/acme/tpl"),
                                                        ("ci-trigger", "gitlab.example.com/acme/downstream")])
+
+    def test_action_image_inputs_and_variable_tags(self):
+        wf = ("jobs:\n  e2e:\n    steps:\n      - uses: helm/kind-action@v1\n        with:\n"
+              "          node_image: ghcr.io/acme/kindest/node:v${{ matrix.k8s }}-arm64\n"
+              "      - uses: some/docker-run@v1\n        with:\n          image: ${{ env.IMG }}\n"
+              "      - run: ./bin/flux create source git sys --url=https://github.com/acme/fleet-example --branch=main\n"
+              "      - run: helm repo add b --repository=https://charts.example.com/b --repo-url=https://github.com/acme/x/issues/1\n")
+        r, _ = reqs({".github/workflows/e2e.yaml": wf})
+        self.assertEqual(r[("ci-image", "image", "acme/kindest/node")][1], 6)
+        self.assertEqual(r[("ci-script", "git", "github.com/acme/fleet-example")][1], 10)
+        self.assertEqual(set(r), {("action", "git", "github.com/helm/kind-action"), ("action", "git", "github.com/some/docker-run"),
+                                  ("ci-image", "image", "acme/kindest/node"), ("ci-script", "git", "github.com/acme/fleet-example")})
+        self.assertEqual(dm.oci_ident("ghcr.io/acme/kindest/node:v${{ matrix.k8s }}-arm64"), "ghcr.io/acme/kindest/node")
+        self.assertIsNone(dm.oci_ident("${REGISTRY}/web:1"))
+
+    def test_git_urls_in_end_to_end_test_code(self):
+        go = ('package e2e\n\nimport (\n\t"github.com/acme/lib/fixture"\n)\n\n'
+              'func TestGit(t *testing.T) {\n\tRepoURL: "https://github.com/acme/example-apps.git",\n'
+              '\tother := "https://github.com/acme/app-set"\n\t// see "https://github.com/acme/app/issues/12"\n'
+              '\tdocs := "https://example.com/acme/x"\n\tsame := "https://github.com/acme/example-apps.git"\n'
+              '\tgitlab := "https://gitlab.acme.example/team/sub/tool.git"\n\tvar := "https://github.com/acme/" + name\n}\n')
+        r, _ = reqs({"test/e2e/git_generator_test.go": go})
+        self.assertEqual(r[("test-git", "git", "github.com/acme/example-apps")][1], 8)  # the first of two
+        self.assertEqual(r[("test-git", "git", "github.com/acme/app-set")][1], 9)
+        self.assertIn(("test-git", "git", "gitlab.acme.example/team/sub/tool"), r)
+        self.assertEqual(len(r), 3)  # the import, the issue link, the other host and the open URL stay out
+        self.assertEqual(reqs({"internal/git_generator.go": go})[0], {})  # not integration test code
+
+    def test_git_urls_in_test_code_on_the_repositorys_own_host(self):
+        go = 'repo := "https://git.acme.example/team/fixtures"\nother := "https://elsewhere.example/team/fixtures"\n'
+        r, _ = reqs({"test/e2e/sync_e2e_test.go": go}, host="git.acme.example", path="team/app")
+        self.assertEqual(set(r), {("test-git", "git", "git.acme.example/team/fixtures")})
+
+    def test_a_repository_with_more_test_code_than_the_cap_has_a_gap(self):
+        files = [(f"test/e2e/case{i:02}_e2e_test.go", 10) for i in range(12)] + [("go.mod", 10)]
+        picked, _, _ = dm.plan_files(files)
+        self.assertEqual(sum(1 for _p, x in picked if x is dm.x_testcontainers), dm.TESTCODE_MAX)
+        self.assertEqual(dm.gap_text({"kind": "testcode-cap", "found": 12, "read": 10, "detail": "at most 10 a repository"}),
+                         "read 10 of 12 integration test files (at most 10 a repository)")
 
     def test_workflow_forms(self):
         text = ("steps:\n  - uses: ./local\n  - uses: docker://ghcr.io/acme/tool:1\n"
@@ -1814,6 +1920,35 @@ class DevBuilds(unittest.TestCase):
         self.assertEqual(r[("compose", "image", "acme/worker")][:2], ("dev/docker-compose.yml", 12))
         self.assertEqual(len(r), 7)  # ./local, ./more.yml and ${CACHE_IMAGE} stay out
 
+    def test_script_clones_through_variables_and_literal_loops(self):
+        sh = ("#!/bin/sh\nBASE=https://git.acme.example/acme\nAUTH=https://bot:s3cret@git.acme.example/acme\n"
+              'git clone "$BASE/fixtures.git" testdata\n'
+              "for svc in pricing inventory; do\n  git clone \"$BASE/$svc-stub.git\" stubs/$svc\ndone\n"
+              "for r in $(cat repos.txt); do git clone $BASE/$r.git; done\n"
+              "git clone $AUTH/private.git\n"
+              "git clone https://github.com/googletest/googletest third/gtest\n")
+        r, _ = reqs({"scripts/dev-setup.sh": sh})
+        self.assertEqual(r[("script", "git", "git.acme.example/acme/fixtures")][:2], ("scripts/dev-setup.sh", 4))
+        self.assertEqual(r[("script", "git", "git.acme.example/acme/pricing-stub")][1], 6)
+        self.assertEqual(r[("script", "git", "git.acme.example/acme/inventory-stub")][1], 6)
+        # the words of $(cat repos.txt) are only known at run time
+        self.assertEqual(r[("script", "computed", "https://git.acme.example/acme/$r.git")][1], 8)
+        self.assertIn(("script", "git", "git.acme.example/acme/private"), r)
+        self.assertIn(("script", "git", "github.com/googletest/googletest"), r)
+        self.assertEqual(len(r), 6)
+        self.assertNotIn("s3cret", repr(r))  # credentials a variable holds are never stored
+
+    def test_script_loops_that_bind_nothing_literal(self):
+        words = " ".join(f"r{i}" for i in range(30))
+        sh = ("BASE=https://git.acme.example/acme\nwhile read r; do\n  git clone \"$BASE/$r.git\"\ndone < list\n"
+              f"for r in {words}; do git clone $BASE/$r.git; done\n"
+              "git clone $BASE/after-loops.git\n")
+        r, _ = reqs({"scripts/get.sh": sh})
+        # a while loop binds nothing: computed; a literal loop gives at most 20 names; the loop stack is empty after
+        self.assertEqual(r[("script", "computed", "https://git.acme.example/acme/$r.git")][1], 3)
+        self.assertEqual(sum(1 for k in r if k[1] == "git" and k[2].startswith("git.acme.example/acme/r")), 20)
+        self.assertEqual(r[("script", "git", "git.acme.example/acme/after-loops")][1], 6)
+
     def test_devcontainer(self):
         dc = ('{\n  // the dev image\n  "image": "ghcr.io/acme/devimage:1", /* inline */\n  "features": {\n'
               '    "ghcr.io/devcontainers/features/node:1": {},\n    "ghcr.io/acme/devcontainer-features/protoc:1": {},\n  },\n'
@@ -1927,7 +2062,7 @@ class DevBuilds(unittest.TestCase):
 
     def test_heuristic_edges_and_pins_in_the_map(self):
         m = dm.Map()
-        self.assertEqual(dm.HEURISTIC_VIAS, {"script", "ci-script", "testcontainers", "chart-name", "manifest-git"})
+        self.assertEqual(dm.HEURISTIC_VIAS, {"script", "ci-script", "testcontainers", "test-git", "chart-name", "manifest-git"})
         self.assertEqual(m.pins, {})
 
 class CliTransportErrors(unittest.TestCase):

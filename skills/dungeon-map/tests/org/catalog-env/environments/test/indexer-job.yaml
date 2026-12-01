@@ -1,0 +1,11 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: catalog-indexer
+spec:
+  template:
+    spec:
+      containers:
+        - name: indexer
+          image: {HOST}/{ORG}/catalog-${INDEXER_FLAVOR}:latest
+      restartPolicy: Never
