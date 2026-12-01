@@ -331,8 +331,8 @@ def helm_release_payload(obj):
     """Which chart template rendered each object of a Helm 3 release revision (storage Secret type
     helm.sh/release.v1, or a ConfigMap labelled owner=helm: base64 of gzip of the release JSON, base64 once
     more as Secret data). Decoded in memory while the object is sanitized; only the chart's name and version
-    and [kind, name, template path] per rendered object (the manifest's `# Source:` lines, hooks included)
-    are returned. The values (`config`), the manifest and everything else are dropped with the data."""
+    and [kind, name, template path, apiVersion] per rendered object (the manifest's `# Source:` lines, hooks
+    included) are returned. The values (`config`), the manifest and everything else are dropped with the data."""
     blob = (obj.get("data") or {}).get("release")
     if not isinstance(blob, str):
         return None
@@ -352,11 +352,13 @@ def helm_release_payload(obj):
     for doc in re.split(r"^---[ \t]*$", rel.get("manifest") or "", flags=re.M):
         src = re.search(r"^# Source: (\S+)", doc, re.M)
         kind, name = _doc_kind_name(doc)
+        api = re.search(r"^apiVersion:\s*['\"]?([\w./-]+)", doc, re.M)
         if src and kind and name:
-            sources.append([kind, name, src.group(1)])
+            sources.append([kind, name, src.group(1), api.group(1) if api else ""])
     for h in rel.get("hooks") or []:
         if isinstance(h, dict) and h.get("path") and h.get("kind") and h.get("name"):
-            sources.append([h["kind"], h["name"], h["path"]])
+            api = re.search(r"^apiVersion:\s*['\"]?([\w./-]+)", str(h.get("manifest") or ""), re.M)
+            sources.append([h["kind"], h["name"], h["path"], api.group(1) if api else ""])
     return {"chart": str(cmd.get("name") or ""), "version": str(cmd.get("version") or ""),
             "sources": sources[:HELM_SOURCES_CAP]}
 
@@ -1715,6 +1717,7 @@ def collapse(g, ids):
 
 MANIFEST_CAP = 3000          # YAML files scanned per repository
 _YAML_TOP = re.compile(r"^kind:\s*['\"]?([A-Za-z][\w]*)")
+_YAML_API = re.compile(r"^apiVersion:\s*['\"]?([\w.-]+(?:/[\w.-]+)?)")
 _FLOW_KEY = r"\b{}:\s*['\"]?([^,'\"{{}}\s]+)"
 
 
@@ -1768,13 +1771,17 @@ def scan_manifests(root):
                     idx.setdefault(("#chart", m.group(1)), []).append((d, n, None, ", ".join(sorted(values)[:3])))
                     break
             continue
-        kind = name = ns = None
+        kind = name = ns = api = None
         kline, in_md, md_indent = 0, False, None
         for n, l in enumerate(lines, 1):
             if l.startswith("---"):
-                _index_doc(idx, rel, kind, name, ns, kline)
-                kind = name = ns = None
+                _index_doc(idx, rel, kind, name, ns, kline, api)
+                kind = name = ns = api = None
                 in_md = False
+                continue
+            ma = _YAML_API.match(l)
+            if ma and api is None:
+                api = ma.group(1)
                 continue
             m = _YAML_TOP.match(l)
             if m and kind is None:
@@ -1804,14 +1811,16 @@ def scan_manifests(root):
                         name = name or m.group(2)
                     elif m:
                         ns = ns or m.group(2)
-        _index_doc(idx, rel, kind, name, ns, kline)
+        _index_doc(idx, rel, kind, name, ns, kline, api)
     _kustomize_index(root, files[:MANIFEST_CAP], idx)
     return idx
 
 
-def _index_doc(idx, rel, kind, name, ns, kline):
+def _index_doc(idx, rel, kind, name, ns, kline, api=None):
     if kind:   # every document of the file, templated names included: chart templates and Kustomize resources
         idx.setdefault(("#doc", rel), []).append((kind, name, ns, kline))
+        if api:   # the API version it is written in: `upgrade` checks it against the target's removals
+            idx.setdefault(("#api", rel), []).append((api, kind, name, kline))
     if kind and name and "{{" not in name:
         idx.setdefault((kind, name), []).append((rel, kline, ns))
 
@@ -2976,6 +2985,183 @@ def show_labels(labels):
     return json.dumps({k: v for k, v in labels.items() if k not in HASH_LABELS}, sort_keys=True)
 
 
+# --------------------------------------------------------------------------- upgrade readiness
+
+# API versions Kubernetes removed (the deprecated API migration guide): (group/version, kind) -> (minor it
+# was removed in, what to use instead). A manifest, a Helm release or a stored object on one of them breaks at
+# that version: the manifest no longer applies, and `helm upgrade` of a release whose stored manifest uses it
+# fails until the release record is rewritten.
+API_REMOVALS = {}
+for _minor, _gv, _kinds, _use in (
+        (16, "extensions/v1beta1", ("Deployment", "DaemonSet", "ReplicaSet"), "apps/v1"),
+        (16, "extensions/v1beta1", ("NetworkPolicy",), "networking.k8s.io/v1"),
+        (16, "extensions/v1beta1", ("PodSecurityPolicy",), "policy/v1beta1"),
+        (16, "apps/v1beta1", ("Deployment", "StatefulSet", "ReplicaSet"), "apps/v1"),
+        (16, "apps/v1beta2", ("Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"), "apps/v1"),
+        (22, "admissionregistration.k8s.io/v1beta1", ("MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"),
+         "admissionregistration.k8s.io/v1"),
+        (22, "apiextensions.k8s.io/v1beta1", ("CustomResourceDefinition",), "apiextensions.k8s.io/v1"),
+        (22, "apiregistration.k8s.io/v1beta1", ("APIService",), "apiregistration.k8s.io/v1"),
+        (22, "authentication.k8s.io/v1beta1", ("TokenReview",), "authentication.k8s.io/v1"),
+        (22, "authorization.k8s.io/v1beta1", ("SubjectAccessReview", "LocalSubjectAccessReview",
+                                              "SelfSubjectAccessReview"), "authorization.k8s.io/v1"),
+        (22, "certificates.k8s.io/v1beta1", ("CertificateSigningRequest",), "certificates.k8s.io/v1"),
+        (22, "coordination.k8s.io/v1beta1", ("Lease",), "coordination.k8s.io/v1"),
+        (22, "extensions/v1beta1", ("Ingress",), "networking.k8s.io/v1"),
+        (22, "networking.k8s.io/v1beta1", ("Ingress", "IngressClass"), "networking.k8s.io/v1"),
+        (22, "rbac.authorization.k8s.io/v1beta1", ("ClusterRole", "ClusterRoleBinding", "Role", "RoleBinding"),
+         "rbac.authorization.k8s.io/v1"),
+        (22, "scheduling.k8s.io/v1beta1", ("PriorityClass",), "scheduling.k8s.io/v1"),
+        (22, "storage.k8s.io/v1beta1", ("CSIDriver", "CSINode", "StorageClass", "VolumeAttachment"), "storage.k8s.io/v1"),
+        (25, "batch/v1beta1", ("CronJob",), "batch/v1"),
+        (25, "discovery.k8s.io/v1beta1", ("EndpointSlice",), "discovery.k8s.io/v1"),
+        (25, "events.k8s.io/v1beta1", ("Event",), "events.k8s.io/v1"),
+        (25, "autoscaling/v2beta1", ("HorizontalPodAutoscaler",), "autoscaling/v2"),
+        (25, "policy/v1beta1", ("PodDisruptionBudget",), "policy/v1"),
+        (25, "policy/v1beta1", ("PodSecurityPolicy",), "nothing: Pod Security Admission (namespace labels) replaces it"),
+        (25, "node.k8s.io/v1beta1", ("RuntimeClass",), "node.k8s.io/v1"),
+        (26, "flowcontrol.apiserver.k8s.io/v1beta1", ("FlowSchema", "PriorityLevelConfiguration"),
+         "flowcontrol.apiserver.k8s.io/v1"),
+        (26, "autoscaling/v2beta2", ("HorizontalPodAutoscaler",), "autoscaling/v2"),
+        (27, "storage.k8s.io/v1beta1", ("CSIStorageCapacity",), "storage.k8s.io/v1"),
+        (29, "flowcontrol.apiserver.k8s.io/v1beta2", ("FlowSchema", "PriorityLevelConfiguration"),
+         "flowcontrol.apiserver.k8s.io/v1"),
+        (32, "flowcontrol.apiserver.k8s.io/v1beta3", ("FlowSchema", "PriorityLevelConfiguration"),
+         "flowcontrol.apiserver.k8s.io/v1")):
+    for _k in _kinds:
+        API_REMOVALS[(_gv, _k)] = (_minor, _use)
+
+
+def minor_of(version):
+    """(major, minor) of 'v1.24.1', '1.29' or 'v1.30.2-gke.1587003'; None when it does not parse."""
+    m = re.match(r"v?(\d+)\.(\d+)", str(version or "").strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def q_upgrade(g, a):
+    """What blocks or breaks an upgrade to --to (default: the next minor of the snapshot's server): API versions
+    removed by then and still in use, what stops a node drain, what goes down while one runs, kubelet skew."""
+    header(g)
+    cur = minor_of(g.meta.get("server"))
+    tgt = minor_of(a.to) if a.to else ((cur[0], cur[1] + 1) if cur else None)
+    if not tgt:
+        raise QueryError(f"--to takes a version like 1.29; the snapshot's server version is {g.meta.get('server') or 'unknown'}")
+    in_ns = lambda n: not a.namespace or n[3] in a.namespace   # noqa: E731
+    steps = f"; the control plane moves one minor at a time: {' -> '.join(f'1.{m}' for m in range(cur[1], tgt[1] + 1))}" \
+        if cur and tgt[1] - cur[1] > 1 else ""
+    print(f"upgrade to {tgt[0]}.{tgt[1]} (server {g.meta.get('server') or '?'}){steps}")
+    removed = {k: v for k, v in API_REMOVALS.items() if v[0] <= tgt[1]}
+
+    def gone(m):
+        return f"removed in 1.{m}" + (" (already gone on this server)" if cur and m <= cur[1] else "")
+
+    sections, blockers = [], 0
+    # 1. removed API versions in use: the repository, Helm release records, stored objects
+    rows = []
+    if g.manifests is None:
+        rows.append("(no repository scanned: pass --repo DIR to check the manifests)")
+    else:
+        for key, docs in sorted((k, v) for k, v in g.manifests.items() if k[0] == "#api"):
+            for api, kind, name, line in docs:
+                if (api, kind) in removed:
+                    m, use = removed[(api, kind)]
+                    rows.append(f"{key[1]}:{line}  {kind}/{name or '?'} in {api}: {gone(m)}; use {use}")
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "Release" or not in_ns(n):
+            continue
+        for src in (g.raw(i) or {}).get("sources") or []:
+            if len(src) > 3 and (src[3], src[0]) in removed:
+                m, use = removed[(src[3], src[0])]
+                rows.append(f"{i}  its last revision rendered {src[0]}/{src[1]} in {src[3]} ({src[2]}): {gone(m)}; the "
+                            f"chart needs {use}, and `helm upgrade` over the stored release fails until its record is "
+                            f"rewritten (the helm-mapkubeapis plugin)")
+    for i, n in sorted(g.nodes.items()):
+        o = g.raw(i) or {}
+        api = o.get("apiVersion") or ""
+        if (api, n[1]) in removed and in_ns(n) and \
+                "apf.kubernetes.io/autoupdate-spec" not in ((o.get("metadata") or {}).get("annotations") or {}):
+            m, use = removed[(api, n[1])]
+            rows.append(f"{i}  stored as {api}: {gone(m)}; use {use}")
+    blockers += len(rows) - (1 if g.manifests is None else 0)
+    sections.append((f"API versions removed by 1.{tgt[1]}, still in use (blockers)", rows))
+
+    # 2. what stops or loses work when a node drains (kubectl drain / a GKE node upgrade evict every pod)
+    rows = []
+    for i, n in sorted(g.nodes.items()):
+        if n[1] == "PodDisruptionBudget" and in_ns(n):
+            st = g.raw(i).get("status") or {}
+            if st.get("disruptionsAllowed", 1) == 0 and st.get("expectedPods", 0) > 0:
+                rows.append(f"{i}  allows 0 disruptions ({st.get('currentHealthy', 0)}/{st.get('expectedPods', 0)} healthy): "
+                            "the drain of a node with its pods waits (GKE honours it for up to an hour per node, then "
+                            "evicts anyway); add a replica or relax minAvailable/maxUnavailable before the upgrade")
+                blockers += 1
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "Pod" or not in_ns(n) or n[3] in SYSTEM_NS:
+            continue
+        o = g.raw(i)
+        if (o.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
+            continue
+        md = o.get("metadata") or {}
+        if not md.get("ownerReferences"):
+            rows.append(f"{i}  bare pod (no controller): evicted and never recreated; give it a controller (a "
+                        "Deployment or Job) in its manifest, or its owner re-creates it after the upgrade")
+        local = [v.get("name") for v in (o.get("spec") or {}).get("volumes") or [] if "emptyDir" in v or "hostPath" in v]
+        if local and md.get("ownerReferences"):
+            rows.append(f"{i}  local data in {', '.join(local)} (emptyDir/hostPath): deleted with the pod "
+                        "(`kubectl drain --delete-emptydir-data`); data that must survive belongs on a PVC")
+    sections.append(("drain", rows))
+
+    # 3. what is down while its node drains: one replica, or every replica on the same node with no PDB to
+    # evict them one at a time (a Deployment's strategy governs rollouts only: a drain evicts regardless of it)
+    rows, pods_of = [], {}
+    for i, n in g.nodes.items():
+        if n[1] == "Pod" and (g.raw(i).get("status") or {}).get("phase") == "Running":
+            pods_of.setdefault(g.root(i), []).append(i)
+    for i, n in sorted(g.nodes.items()):
+        if n[1] in ("Deployment", "StatefulSet") and in_ns(n) and n[3] not in SYSTEM_NS and n[5] in ("ok", "warn"):
+            want = (g.raw(i).get("spec") or {}).get("replicas", 1)
+            pods = pods_of.get(i, [])
+            nodes = {(g.raw(p).get("spec") or {}).get("nodeName") for p in pods}
+            guarded = any(t == "selects" and g.nodes.get(s_, [0, ""])[1] == "PodDisruptionBudget"
+                          for p in pods for s_, t, _d in g.inn.get(p, []))
+            if want == 1:
+                rows.append(f"{i}  1 replica: unavailable while its node drains; if it must stay up, raise replicas "
+                            "(with a PDB, maxUnavailable: 1) in its manifest")
+            elif len(pods) > 1 and len(nodes) == 1 and None not in nodes and not guarded:
+                rows.append(f"{i}  all {len(pods)} replicas on {nodes.pop()} and no PDB: down together while that node "
+                            "drains; spread them (topologySpreadConstraints or podAntiAffinity) or add a PDB with "
+                            "maxUnavailable: 1")
+    sections.append(("downtime during the node upgrades", rows))
+
+    # 4. kubelet skew: a kubelet may be up to 3 minors behind the API server (2 before 1.28), never ahead
+    rows, versions = [], {}
+    skew = 3 if tgt[1] >= 28 else 2
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "Node":
+            continue
+        kv = (((g.raw(i).get("status") or {}).get("nodeInfo")) or {}).get("kubeletVersion", "")
+        versions.setdefault(kv or "?", []).append(i)
+        km = minor_of(kv)
+        if km and tgt[1] - km[1] > skew:
+            rows.append(f"{i}  kubelet {kv}: more than {skew} minors behind 1.{tgt[1]}; upgrade its node pool first")
+            blockers += 1
+    rows.insert(0, "nodes: " + "; ".join(f"{len(v)} on kubelet {k}" for k, v in sorted(versions.items())))
+    sections.append(("version skew", rows))
+
+    for title, rows in sections:
+        print(f"\n{title}" if rows else f"\n{title}: none")
+        for r in rows[:a.max_rows]:
+            print("  " + r)
+        if len(rows) > a.max_rows:
+            print(f"  ... {len(rows) - a.max_rows} more (--max-rows N)")
+    print("\nnot in the cluster's objects: node pool surge / max-unavailable and the maintenance window (GKE node "
+          "pool `upgrade_settings` in Terraform, or `gcloud container node-pools describe`), the release channel, "
+          "managed add-ons: hand them to the terraform agent")
+    print(f"blockers: {blockers}")
+    print("next: fix the manifests and charts named above through GitOps; operator steps (helm mapkubeapis, the "
+          "upgrade itself) are named, never run from here")
+
+
 def q_reach(g, a):
     header(g)
     ns = a.namespace[0] if a.namespace else None
@@ -3127,7 +3313,8 @@ def main(argv=None):
                           ("crds", q_crds, "custom resource types"),
                           ("overview", q_overview, "namespaces: pods, requests vs usage, unhealthy"),
                           ("waste", q_waste, "live cost waste: idle requests, unmounted disks, LBs, TTL-less envs, blockers"),
-                          ("reach", q_reach, "NetworkPolicy reachability from one workload to another")):
+                          ("reach", q_reach, "NetworkPolicy reachability from one workload to another"),
+                          ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -3146,6 +3333,8 @@ def main(argv=None):
         if name == "waste":
             sp.add_argument("--env-ns", default=ENV_NS, help="globs of test-environment namespaces (comma-separated)")
             sp.add_argument("--min-age", type=float, default=4, help="hours before a TTL-less environment is listed")
+        if name == "upgrade":
+            sp.add_argument("--to", help="target Kubernetes version, e.g. 1.29 (default: the next minor of the server)")
         if name == "reach":
             sp.add_argument("source", help="pod, workload or Service the traffic comes from")
             sp.add_argument("dest", help="pod, workload or Service it goes to")
@@ -3162,7 +3351,7 @@ def main(argv=None):
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "upgrade") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:

@@ -65,6 +65,7 @@ harnesses without agent files they are installed as `<name>` skills and invoked 
 | `k8s-guardrails` | Use to generate LimitRange, ResourceQuota and test-environment TTL rules for build and test namespaces from the build size tiers. |
 | `k8s-manifest-review` | Use to review Kubernetes manifests for build and test workloads (YAML, helm template or kustomize output): requests vs size tiers, limits, TTLs, spot placement, images, hygiene. |
 | `k8s-rightsize` | Use to right-size requests and limits of build and test workloads in Kubernetes manifests from measured usage (a gke-cost-discovery report), with a diff and evidence per container. |
+| `k8s-upgrade-readiness` | Use before a Kubernetes cluster or node-pool upgrade (or when asked if one is safe): API versions the target removes still in use, what blocks or loses work in a node drain, single-replica downtime, kubelet skew. |
 | `k8s-workload-triage` | Use when one workload, pod, Job, Service or custom resource fails, restarts or is unreachable: the cause from the live cluster with quoted evidence and logs, and the fix as a manifest change. |
 | `teamcity-build-triage` | Use when a TeamCity build is red or being rerun: classifies the failure with quoted evidence; a failure-class histogram over recent builds finds systemic waste. |
 | `teamcity-config-review` | Use for changes under .teamcity/ or slow and expensive builds: TeamCity settings reviewed for timeouts, cleanup, triggers, concurrency, secrets, caches and pod templates. |

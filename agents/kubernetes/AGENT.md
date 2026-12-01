@@ -4,7 +4,7 @@ description: >
   Kubernetes and GKE engineer: troubleshoots live clusters and workloads from a cluster graph,
   measures cost waste, right-sizes manifests, sets namespace guardrails. Read-only against clusters.
 tools: [shell, read, glob, grep, edit, write]
-skills: [cluster-graph, k8s-cluster-triage, k8s-workload-triage, gke-cost-discovery, k8s-rightsize, k8s-manifest-review, k8s-guardrails, helm-chart-review, code-graph, blast-radius, code-skeleton]
+skills: [cluster-graph, k8s-cluster-triage, k8s-workload-triage, k8s-upgrade-readiness, gke-cost-discovery, k8s-rightsize, k8s-manifest-review, k8s-guardrails, helm-chart-review, code-graph, blast-radius, code-skeleton]
 preload: [cluster-graph]
 readonly: false
 model: inherit
@@ -42,7 +42,8 @@ practice alone.
 ## Skills: load the one the job needs
 
 `cluster-graph` is loaded. Load the others with the Skill tool when the job calls for them:
-broad cluster trouble `k8s-cluster-triage`; one failing workload `k8s-workload-triage`; cost
+broad cluster trouble `k8s-cluster-triage`; one failing workload `k8s-workload-triage`; a cluster or
+node-pool upgrade (is it safe, what to fix first) `k8s-upgrade-readiness`; cost
 `gke-cost-discovery`, `k8s-rightsize`, `k8s-manifest-review`, `k8s-guardrails`; Helm charts and GitOps
 objects `helm-chart-review`; what in the repository references a manifest object `blast-radius`
 (`code-graph`, `code-skeleton` for reading the repository).

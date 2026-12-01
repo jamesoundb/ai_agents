@@ -1,0 +1,19 @@
+# Nightly cost report, written when the cluster ran 1.20.
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+  name: nightly-report
+  namespace: kg-faults
+spec:
+  schedule: "0 2 * * *"
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 600
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: busybox:1.36
+              command: ["sh", "-c", "echo report"]
+              resources: {requests: {cpu: 10m, memory: 16Mi}}

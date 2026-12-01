@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ok-web, namespace: kg-faults}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: ok-web}}
+  template:
+    metadata: {labels: {app: ok-web}}
+    spec:
+      containers:
+        - {name: web, image: nginx:1.27, resources: {requests: {cpu: 10m, memory: 16Mi}}}
+---
+apiVersion: policy/v1beta1
+kind: PodDisruptionBudget
+metadata: {name: ok-web, namespace: kg-faults}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: ok-web}}

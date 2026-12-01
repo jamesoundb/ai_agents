@@ -832,8 +832,9 @@ class RenderedSources(unittest.TestCase):
         for cm in (False, True):
             o = kg.sanitize(helm_release_secret(dict(meta), "kg-shop", "0.1.0", rendered("api"), configmap=cm))
             self.assertEqual(o["helmRelease"], {"chart": "kg-shop", "version": "0.1.0", "sources": [
-                ["Service", "api", "kg-shop/templates/service.yaml"], ["Deployment", "api", "kg-shop/templates/deployment.yaml"],
-                ["Job", "seed", "kg-shop/templates/hooks/seed.yaml"]]})
+                ["Service", "api", "kg-shop/templates/service.yaml", "v1"],
+                ["Deployment", "api", "kg-shop/templates/deployment.yaml", "apps/v1"],
+                ["Job", "seed", "kg-shop/templates/hooks/seed.yaml", ""]]})
             stored = json.dumps(o)
             self.assertNotIn("hunter2", stored)        # values and hook manifests are never kept
             self.assertNotIn("replicas", stored)       # nor the rendered manifest
@@ -860,6 +861,116 @@ class RenderedSources(unittest.TestCase):
         idx = kg.scan_manifests(self.kust)
         self.assertIn(("base/web.yaml", 2, "other", "kustomize overlays/other: nameSuffix -x, patch "
                        "overlays/kg/replicas.yaml, namespace other"), idx[("Deployment", "web-x")])
+
+
+class Upgrade(unittest.TestCase):
+    """`upgrade`: what blocks or breaks an upgrade to a target version, from one snapshot (2026-11-30)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-upgrade-")
+        snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, snap)
+        # a PodSecurityPolicy still stored (removed outright in 1.25)
+        psp = {"apiVersion": "policy/v1beta1", "kind": "PodSecurityPolicy",
+               "metadata": {"name": "restricted", "creationTimestamp": "2026-10-01T00:00:00Z"}, "spec": {"privileged": False}}
+        with open(os.path.join(snap, "podsecuritypolicies.policy.json"), "w") as f:
+            json.dump({"kind": "List", "items": [psp]}, f)
+        # a Helm release whose last revision rendered a policy/v1beta1 PDB
+        p = os.path.join(snap, "secrets.json")
+        with open(p) as f:
+            data = json.load(f)
+        meta = {"name": "sh.helm.release.v1.legacy.v1", "namespace": "kg-faults", "creationTimestamp": "2026-10-01T00:00:00Z",
+                "labels": {"owner": "helm", "name": "legacy", "version": "1", "status": "deployed"}}
+        pdb = ("---\n# Source: legacy/templates/pdb.yaml\napiVersion: policy/v1beta1\nkind: PodDisruptionBudget\n"
+               "metadata:\n  name: legacy\nspec:\n  minAvailable: 1\n")
+        data["items"].append(helm_release_secret(meta, "legacy", "2.0.0", pdb))
+        with open(p, "w") as f:
+            json.dump(data, f)
+        # preview-app (2 replicas, both on agents-test): one pod gets scratch space, a PDB guards the other copy
+        p = os.path.join(snap, "pods.json")
+        with open(p) as f:
+            data = json.load(f)
+        for it in data["items"]:
+            if it["metadata"]["name"] == "preview-app-78d47bfc8f-5mvdd":
+                it["spec"]["volumes"].append({"name": "scratch", "emptyDir": {}})
+        with open(p, "w") as f:
+            json.dump(data, f)
+        cls.snap = snap
+        cls.db = os.path.join(cls.tmp, "u.db")
+        rc, out = run("snapshot", "--from", snap, "--db", cls.db)
+        assert rc == 0, out
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "jobs.yaml"), "w") as f:
+            f.write("apiVersion: batch/v1beta1\nkind: CronJob\nmetadata:\n  name: nightly\nspec:\n  schedule: '0 2 * * *'\n"
+                    "---\napiVersion: autoscaling/v2beta2\nkind: HorizontalPodAutoscaler\nmetadata: {name: web}\n"
+                    "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: fine\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def q(self, *argv):
+        rc, out = run("upgrade", *argv, "--db", self.db, "--no-refresh")
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_next_minor_removed_apis_drain_and_downtime(self):
+        out = self.q("--repo", self.repo)
+        self.assertIn("upgrade to 1.25 (server v1.24.1)", out)
+        self.assertIn("jobs.yaml:2  CronJob/nightly in batch/v1beta1: removed in 1.25; use batch/v1", out)
+        self.assertNotIn("HorizontalPodAutoscaler/web", out)          # autoscaling/v2beta2 goes in 1.26
+        self.assertNotIn("Deployment/fine", out)
+        self.assertIn("Release/kg-faults/legacy  its last revision rendered PodDisruptionBudget/legacy in policy/v1beta1 "
+                      "(legacy/templates/pdb.yaml): removed in 1.25; the chart needs policy/v1", out)
+        self.assertIn("PodSecurityPolicy/restricted  stored as policy/v1beta1: removed in 1.25; use nothing: Pod Security "
+                      "Admission", out)
+        self.assertIn("PodDisruptionBudget/kg-preview-123/pinned  allows 0 disruptions (1/1 healthy)", out)
+        self.assertIn("Pod/kg-preview-123/debug-shell  bare pod (no controller): evicted and never recreated", out)
+        self.assertIn("Deployment/kg-faults/ok-web  1 replica: unavailable while its node drains", out)
+        self.assertNotIn("Deployment/kg-faults/crashy  1 replica", out)    # already down: not an upgrade risk
+        self.assertNotIn("coredns", out)                                   # the provider's
+        self.assertIn("nodes: 2 on kubelet v1.24.1", out)
+        self.assertIn("blockers: 4", out)                                  # CronJob, release, PSP, PDB
+
+    def test_target_further_out(self):
+        out = self.q("--to", "1.27", "--repo", self.repo)
+        self.assertIn("the control plane moves one minor at a time: 1.24 -> 1.25 -> 1.26 -> 1.27", out)
+        self.assertIn("HorizontalPodAutoscaler/web in autoscaling/v2beta2: removed in 1.26; use autoscaling/v2", out)
+        self.assertIn("kubelet v1.24.1: more than 2 minors behind 1.27; upgrade its node pool first", out)
+        out = self.q("--to", "1.26", "--no-repo")
+        self.assertIn("(no repository scanned: pass --repo DIR to check the manifests)", out)
+        self.assertNotIn("more than 2 minors behind", out)
+
+    def test_local_data_and_replicas_on_one_node(self):
+        out = self.q("--no-repo")
+        self.assertIn("Pod/kg-preview-123/preview-app-78d47bfc8f-5mvdd  local data in scratch (emptyDir/hostPath): "
+                      "deleted with the pod", out)
+        self.assertNotIn("kube-api-access", out)    # projected token volumes are not local data
+        self.assertIn("Deployment/kg-preview-123/preview-app  all 2 replicas on agents-test and no PDB: down together", out)
+        # a PDB that lets them go one at a time takes it off the list
+        guarded = os.path.join(self.tmp, "guarded")
+        shutil.copytree(self.snap, guarded)
+        p = os.path.join(guarded, "poddisruptionbudgets.policy.json")
+        with open(p) as f:
+            data = json.load(f)
+        data["items"].append({"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+                              "metadata": {"name": "preview-app", "namespace": "kg-preview-123"},
+                              "spec": {"maxUnavailable": 1, "selector": {"matchLabels": {"app": "preview-app"}}},
+                              "status": {"disruptionsAllowed": 1, "expectedPods": 2, "currentHealthy": 2}})
+        with open(p, "w") as f:
+            json.dump(data, f)
+        db = os.path.join(self.tmp, "g.db")
+        rc, out = run("snapshot", "--from", guarded, "--db", db)
+        self.assertEqual(rc, 0, out)
+        rc, out = run("upgrade", "--no-repo", "--db", db, "--no-refresh")
+        self.assertNotIn("Deployment/kg-preview-123/preview-app  all 2 replicas", out)
+        self.assertIn("Deployment/kg-helm/kg-shop  all 2 replicas on agents-test", out)
+
+    def test_bad_target(self):
+        rc, out = run("upgrade", "--to", "latest", "--db", self.db, "--no-refresh")
+        self.assertEqual(rc, 1)
 
 
 def argparse_ns(**kw):
