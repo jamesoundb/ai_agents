@@ -1,0 +1,41 @@
+{
+  "_about": "Answer keys for the mock applications in skills/dungeon-map/tests/org/, written before compass ran on them. Each lists every repository the application's environment needs (owner/name on localhost:3300) and why. test_compass's test_mock_applications_against_their_answer_keys checks recall (every needed repository is in the closure or named in a gap), precision (nothing else is in the closure) and the verdict. `gap_names` and `accepted_extra` were added after the first run: the text by which a gap names a needed repository compass cannot reach, and a repository in the closure the key does not need, with the reason it is accepted.",
+  "storefront": {
+    "kinds": "build,dev",
+    "needs": {
+      "dmtest/cart-lib": "Go module in go.mod",
+      "shared/telemetry": "Go module from the group `shared`, which the map does not have",
+      "dmtest/storefront-fixtures": "cloned by scripts/dev-setup.sh",
+      "dmtest/pricing-stub": "cloned by scripts/dev-setup.sh in a loop: the name is computed",
+      "dmtest/inventory-stub": "cloned by scripts/dev-setup.sh in a loop: the name is computed"
+    },
+    "verdict": "incomplete",
+    "gap_names": {
+      "shared/telemetry": "localhost:3300/shared is not in the map"
+    }
+  },
+  "catalog-env": {
+    "kinds": "deploy,build",
+    "needs": {
+      "dmtest/catalog-api": "image in environments/test/values.yaml",
+      "dmtest/helm-charts": "chart catalog-chart from a private chart repository, built from helm-charts/charts/catalog-chart",
+      "dmtest/catalog-indexer": "image in environments/test/indexer-job.yaml, its name computed by envsubst (INDEXER_FLAVOR=indexer)"
+    },
+    "verdict": "incomplete",
+    "gap_names": {
+      "dmtest/catalog-indexer": "localhost:3300/dmtest/catalog-${INDEXER_FLAVOR}:latest (k8s, environments/test/indexer-job.yaml:10): the name is computed at run time"
+    }
+  },
+  "ledger-ui": {
+    "kinds": "build",
+    "needs": {
+      "dmtest/chart-widgets": "npm package @dmtest/chart-widgets",
+      "dmtest/icons": "npm git dependency",
+      "dmtest/base-image": "Dockerfile FROM"
+    },
+    "verdict": "complete",
+    "accepted_extra": {
+      "dmtest/left-pad-fork": "left-pad matched the org's fork by name only (the edge says so); ledger-ui has no .npmrc, so npm takes the public package. Dropping such matches would lose internal unscoped packages of teams that set the registry in ~/.npmrc."
+    }
+  }
+}

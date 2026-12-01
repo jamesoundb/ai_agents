@@ -5,12 +5,15 @@ local git repos whose origin is the fixture's URL. Stdlib only:  python3 tests/t
 """
 import contextlib
 import io
+import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -175,7 +178,22 @@ class Compass(unittest.TestCase):
         rc, out = self.c("deps", "env-registries", "--kinds", "deploy")
         self.assertIn("no repository publishes 123456789012.dkr.ecr.us-east-1.amazonaws.com/reg-missing", out)
 
-    def test_deps_verdict_names_a_group_not_in_the_map_with_its_build_command(self):
+    def test_mock_applications_against_their_answer_keys(self):
+        """Recall, precision and verdict for each mock application of mock_apps.json: every repository
+        it needs is in the closure or named by a gap, nothing else is in the closure."""
+        with open(os.path.join(HERE, "mock_apps.json"), encoding="utf-8") as f:
+            keys = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+        for app, key in keys.items():
+            with self.subTest(app=app):
+                rc, out = self.c("deps", app, "--kinds", key["kinds"])
+                closure, _, gaps = out.partition("\nverdict: ")
+                found = set(re.findall(r"^  (\S+)", closure, re.M))
+                for repo in key["needs"]:
+                    if repo not in found:
+                        self.assertIn(key.get("gap_names", {}).get(repo, f"no gap for {repo}"), gaps)
+                self.assertEqual(found - set(key["needs"]) - set(key.get("accepted_extra", {})), set())
+                self.assertTrue(gaps.startswith(key["verdict"]), gaps)
+
         rc, out = self.c("deps", "checkout-web")
         self.assertIn("verdict: incomplete (2 gaps)", out)
         self.assertRegex(out, r"- localhost:3300/brand is not in the map \(dmtest/design-tokens -> localhost/brand/fonts "
@@ -205,6 +223,23 @@ class Compass(unittest.TestCase):
         gaps = compass.verdict_gaps(m, [k], set(dm.EDGE_KINDS), [], None, 10 ** 6)
         self.assertIn(("archived", "dmtest/design-tokens is archived: check the build still uses it, and which "
                                    "repository replaced it"), gaps)
+
+    def test_unread_test_code_is_a_gap_only_for_dev(self):
+        m = dm.load_map(self.cache)
+        k = "localhost:3300/dmtest/design-tokens"
+        m.repos[k]["gaps"] = [{"kind": "testcode-cap", "found": 12, "read": 10, "detail": "at most 10 a repository"}]
+        text = ("read-incompletely", "dmtest/design-tokens: read 10 of 12 integration test files (at most 10 a repository)")
+        self.assertIn(text, compass.verdict_gaps(m, [k], {"build", "dev"}, [], None, 10 ** 6))
+        self.assertNotIn(text, compass.verdict_gaps(m, [k], {"build"}, [], None, 10 ** 6))
+
+    def test_a_repository_used_as_data_is_a_leaf(self):
+        def e(src, dst, via):
+            return {"src": src, "dst": dst, "via": via, "kind": dm.VIA_KIND[via]}
+        m = types.SimpleNamespace(edges=[e("app", "example-apps", "test-git"), e("example-apps", "lib", "go"),
+                                         e("app", "tools", "ci-script"), e("tools", "tool-lib", "go")])
+        order, _via, _cut = compass.closure(m, ["app"], set(dm.EDGE_KINDS), None, False)
+        # the test only reads example-apps' files; a cloned tool may be built, so its library counts
+        self.assertEqual(sorted(order), ["example-apps", "tool-lib", "tools"])
 
     def test_deps_check_lists_the_missing_transitive_repositories(self):
         self.fake_clone("checkout-web", "http://localhost:3300/dmtest/checkout-web.git")
@@ -258,7 +293,7 @@ class Compass(unittest.TestCase):
                    "testcontainers", "ci-image", "ci-needs", "ci-checkout", "ci-script",
                    # and so are deployment and test environment definitions
                    "k8s", "helm-values", "helmfile", "kustomize", "argocd", "flux", "terraform-image",
-                   "terraform-helm", "jsonnet", "chart-name", "manifest-git"}
+                   "terraform-helm", "jsonnet", "chart-name", "manifest-git", "test-git"}
         self.assertEqual(set(dm.VIA_KIND) - set(dm.VIA_FAMILY), neutral)
 
     def test_every_edge_kind_has_compass_text(self):
@@ -267,7 +302,7 @@ class Compass(unittest.TestCase):
 
     def test_find_by_topic_and_language(self):
         rc, out = self.c("find", "--topic", "helm")
-        self.assertEqual([l.split(" ")[0] for l in out.splitlines()], ["dmtest/infra-live", "dmtest/service-chart"])
+        self.assertEqual([l.split(" ")[0] for l in out.splitlines()], ["dmtest/catalog-env", "dmtest/helm-charts", "dmtest/infra-live", "dmtest/service-chart"])
         rc, out = self.c("find", "--language", "HCL")  # gitops-env too: Gitea counts its terraform/main.tf
         self.assertEqual([l.split(" ")[0] for l in out.splitlines()],
                          ["dmtest/gitops-env", "dmtest/infra-live", "dmtest/terraform-google-network"], out)

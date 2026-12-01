@@ -45,7 +45,7 @@ except ImportError:  # pragma: no cover - exercised only on 3.10
 SCHEMA = 1
 # What the extractors and select_files read. Bump it whenever either changes: the next build then
 # rescans every repository, so the fix reaches repositories that have not changed since.
-SCANNER = 8
+SCANNER = 12
 # Manifests read per repository. 300 reads all but 3 of open-telemetry's 113 repositories completely
 # (4,032 file reads for the org; reading all of them would take ~4,600, close to GitHub's 5,000 calls
 # an hour). What the cap leaves out is reported as a gap, never dropped silently.
@@ -70,7 +70,7 @@ VIA_KIND = {
     "r-remotes": "build", "cpanfile": "build",
     # local development environments and CI job environments (dm-local-dev-builds)
     "compose": "dev", "devcontainer": "dev", "skaffold": "dev", "tilt": "dev", "earthly": "dev", "nix": "dev",
-    "nix-lock": "dev", "script": "dev", "testcontainers": "dev",
+    "nix-lock": "dev", "script": "dev", "testcontainers": "dev", "test-git": "dev",
     "ci-image": "ci", "ci-needs": "ci", "ci-checkout": "ci", "ci-script": "ci",
     # a package registry URL (repositories, nuget.config): recorded for dm-registries-static,
     # never matched to a repository yet
@@ -98,7 +98,7 @@ VIA_FAMILY = {
 # Edges found by regex in scripts and test code: marked heuristic everywhere (compass shows it).
 # chart-name: a Helm chart named by a Flux HelmRelease or a helmfile release whose chart repository
 # is not in the repository, matched by the chart's name alone.
-HEURISTIC_VIAS = {"script", "ci-script", "testcontainers", "chart-name", "manifest-git"}
+HEURISTIC_VIAS = {"script", "ci-script", "testcontainers", "test-git", "chart-name", "manifest-git"}
 # Lockfile evidence: an edge only when it resolves and nothing else links the two repositories.
 LOCK_VIAS = {"npm-lock", "nix-lock"}
 # Code hosts shared by many owners: a Go module path on one is internal only under host/org/.
@@ -1142,11 +1142,16 @@ def yaml_items(val):
 
 
 def image_ref(v):
-    """An image reference as the map's image identity, or None for variables, templates and empty values."""
+    """An image reference as the map's image identity, or None for variables, templates and empty
+    values in its name. A variable tag (`ghcr.io/acme/node:v${{ matrix.k8s }}-arm64`) still names the image."""
     v = (v or "").strip().strip("'\"")
-    if not v or "$" in v or " " in v or "{{" in v or "<" in v:
+    repo = v.split("@", 1)[0]
+    last = repo.rsplit("/", 1)[-1]
+    if ":" in last:  # the tag: whatever it holds, the repository part names the image
+        repo = repo[:len(repo) - len(last) + last.index(":")]
+    if not repo or "$" in repo or " " in repo or "{{" in repo or "<" in repo:
         return None
-    return image_path(v)
+    return image_path(repo)
 
 
 def raw_url_repo(url):
@@ -1168,45 +1173,92 @@ def raw_url_repo(url):
 SCRIPT_URL = r"""((?:https?|ssh|git)://[^\s'"`;|&)]+|git@[\w.\-]+:[^\s'"`;|&)]+)"""
 
 
-def script_refs(text, via, offset_line=0):
+def loop_bindings(loops, limit=20):
+    """The variable values of the enclosing literal `for VAR in a b c` loops, one dict per
+    combination ([{}] outside loops; None when a loop's words are not literal)."""
+    combos = [{}]
+    for var, words in loops:
+        if words is None:
+            return None
+        combos = [{**c, var: w} for c in combos for w in words][:limit]
+    return combos
+
+
+def script_refs(text, via, offset_line=0, env=None):
     """Repositories a script pulls in, found by regex (heuristic): git clone / git submodule add,
     go install|get module@version, npm|yarn|pnpm install|add of a git URL, pip install git+URL, and
-    curl / wget of a raw or archive URL on a code host. URLs with variables are skipped."""
-    rows = []
+    curl / wget of a raw or archive URL on a code host. Variables the file sets literally (`env`)
+    and the words of literal `for` loops are expanded; a clone URL that still holds a variable is
+    kept as a `computed` row (load_map reports it when it points into the org)."""
+    rows, loops = [], []
     for n, line in enumerate(text.splitlines(), 1 + offset_line):
         # credentials in a URL, variables and quotes included (https://bot:"$GITHUB_TOKEN"@host/...),
         # are dropped before matching; the map never stores them
         s = re.sub(r"://[^\s/@]*@", "://", line.strip())
         if s.startswith("#"):
             continue
-        for m in re.finditer(r"\bgit\s+(?:clone|submodule\s+add)\b[^\n]*?\s" + SCRIPT_URL, s):
-            g = git_ident(m.group(1).rstrip(".,"))
-            if g:
-                rows.append((via, "git", g, n, s[:120]))
-        for m in re.finditer(r"\bgo\s+(?:install|get)\s+(?:-\S+\s+)*((?:[\w.\-]+\.[a-z]{2,}|localhost|[\w\-]+:\d+)(?::\d+)?/[\w.\-/~]+)@", s):
-            rows.append((via, "go", go_ident(m.group(1)), n, s[:120]))
-        for m in re.finditer(r"\b(?:npm|yarn|pnpm)\s+(?:install|i|add)\b[^\n]*?\s(git\+[^\s'\"]+|github:[\w.\-]+/[\w.\-]+|"
-                             r"(?:https?|ssh)://[^\s'\"]+\.git)", s):
-            v = m.group(1)
-            g = norm_path(f"github.com/{v[7:].split('#')[0]}") if v.startswith("github:") else git_ident(v)
-            if g:
-                rows.append((via, "git", g, n, s[:120]))
-        for m in re.finditer(r"\bpip3?\s+install\b[^\n]*?\s(?:-e\s+)?(git\+[^\s'\"]+)", s):
-            g = git_ident(m.group(1))
-            if g:
-                rows.append((via, "git", g, n, s[:120]))
-        if re.search(r"\b(curl|wget)\b", s):
-            for m in re.finditer(SCRIPT_URL, s):
-                if "$" not in m.group(1):
-                    g = raw_url_repo(m.group(1))
-                    if g:
-                        rows.append((via, "git", g, n, s[:120]))
+        fm = re.match(r"for\s+(\w+)\s+in\s+([^;]*?)\s*(?:;\s*do\b|$)", s)
+        if fm:  # literal words only: `for r in $(cat repos.txt)` binds nothing
+            words = fm.group(2).split()
+            loops.append((fm.group(1), words if words and not re.search(r"[$`*?]", fm.group(2)) else None))
+        elif re.match(r"(?:while|until)\b", s):
+            loops.append(("", None))
+        variants = []
+        for b in loop_bindings(loops) or [{}]:
+            v = expand(s, {**(env or {}), **b}) if (env or b) else s
+            v = re.sub(r"://[^\s/@]*@", "://", v)  # a variable may hold credentials too: never stored
+            if v not in variants:
+                variants.append(v)
+        if loops and re.search(r"\bdone\b", s):
+            loops.pop()
+        for s in variants:
+            rows += script_line_refs(s, via, n)
+    return list(dict.fromkeys(rows))
+
+
+def script_line_refs(s, via, n):
+    """The references on one (expanded) script line."""
+    rows = []
+    for m in re.finditer(r"\bgit\s+(?:clone|submodule\s+add)\b[^\n]*?\s['\"]?" + SCRIPT_URL, s):
+        url = m.group(1).rstrip(".,")
+        if "$" in url:
+            rows.append((via, "computed", url, n, s[:120]))
+            continue
+        g = git_ident(url)
+        if g:
+            rows.append((via, "git", g, n, s[:120]))
+    for m in re.finditer(r"\bgo\s+(?:install|get)\s+(?:-\S+\s+)*((?:[\w.\-]+\.[a-z]{2,}|localhost|[\w\-]+:\d+)(?::\d+)?/[\w.\-/~]+)@", s):
+        rows.append((via, "go", go_ident(m.group(1)), n, s[:120]))
+    for m in re.finditer(r"\b(?:npm|yarn|pnpm)\s+(?:install|i|add)\b[^\n]*?\s(git\+[^\s'\"]+|github:[\w.\-]+/[\w.\-]+|"
+                         r"(?:https?|ssh)://[^\s'\"]+\.git)", s):
+        v = m.group(1)
+        g = norm_path(f"github.com/{v[7:].split('#')[0]}") if v.startswith("github:") else git_ident(v)
+        if g:
+            rows.append((via, "git", g, n, s[:120]))
+    for m in re.finditer(r"\bpip3?\s+install\b[^\n]*?\s(?:-e\s+)?(git\+[^\s'\"]+)", s):
+        g = git_ident(m.group(1))
+        if g:
+            rows.append((via, "git", g, n, s[:120]))
+    # a repository handed to a tool by flag: `flux create source git --url=https://github.com/o/r`,
+    # `--repo-url git@host:o/r.git`; a code host's owner/repo or a .git / ssh URL only
+    for m in re.finditer(r"--[\w-]*(?:url|repo|repository)[\w-]*[= ]['\"]?" + SCRIPT_URL, s, re.I):
+        url = m.group(1).rstrip(".,")
+        g = None if "$" in url else git_ident(url)
+        if g and (url.endswith(".git") or url.startswith(("git@", "ssh://"))
+                  or (g.split("/", 1)[0] in SHARED_GO_HOSTS and g.count("/") == 2)):
+            rows.append((via, "git", g, n, s[:120]))
+    if re.search(r"\b(curl|wget)\b", s):
+        for m in re.finditer(SCRIPT_URL, s):
+            if "$" not in m.group(1):
+                g = raw_url_repo(m.group(1))
+                if g:
+                    rows.append((via, "git", g, n, s[:120]))
     return rows
 
 
 def x_scripts(path, text, ctx):
     """Makefile, Taskfile, justfile and shell scripts in the root or scripts/ (heuristic)."""
-    return [], script_refs(text, "script")
+    return [], script_refs(text, "script", env=literal_vars(path, text, ctx))
 
 
 def sibling_or_git(path, v, ctx):
@@ -1470,7 +1522,7 @@ def x_ci_yaml(path, text, ctx):
                 req.append(("ci-image", "image", img, n, v))
         elif key == "name" and kp[-2:-1] and kp[-2] in ("image",) and image_ref(v):
             req.append(("ci-image", "image", image_ref(v), n, v))
-    return [], req + script_refs(text, "ci-script")  # run / script steps that clone or download
+    return [], req + script_refs(text, "ci-script", env=literal_vars(path, text, ctx))  # run / script steps that clone or download
 
 
 TESTCODE = re.compile(r"(?i)(integration|container|testcontainers|e2e|IT)[\w\-]*(?:Test|Tests|_test|\.test|\.spec)?"
@@ -1478,12 +1530,26 @@ TESTCODE = re.compile(r"(?i)(integration|container|testcontainers|e2e|IT)[\w\-]*
 TESTCODE_MAX = 10
 
 
+TEST_GIT = re.compile(r"""["'`]((?:https?|ssh)://[^\s"'`]+|git@[\w.\-]+:[^\s"'`]+)["'`]""")
+TESTCODE_SKIP = re.compile(r"(^|/)(node_modules|vendor|third_party|_?examples?|samples?)/", re.I)
+
+
 def x_testcontainers(path, text, ctx):
-    """Integration test code that uses Testcontainers: the container images it starts (heuristic;
-    only images an org repository builds become edges)."""
+    """Integration test code (heuristic): the container images a Testcontainers test starts, and
+    the git repositories an end-to-end test points at in a string literal
+    (`RepoURL: "https://github.com/acme/example-apps.git"`): a .git or ssh URL, or owner/repo on a
+    code host or the repository's own host. Only an org repository becomes an edge."""
+    req, seen = [], set()
+    own = (ctx or {}).get("host", "").split(":", 1)[0].lower()
+    for m in TEST_GIT.finditer(text):
+        url = m.group(1).rstrip(".,")
+        g = None if "$" in url or "{" in url else git_ident(url)
+        if g and g not in seen and (url.endswith(".git") or url.startswith(("git@", "ssh://"))
+                                    or (g.split("/", 1)[0] in SHARED_GO_HOSTS | {own} and g.count("/") == 2)):
+            seen.add(g)
+            req.append(("test-git", "git", g, _ln(text, m.start()), url[:100]))
     if "testcontainers" not in text.lower():
-        return [], []
-    req = []
+        return [], req
     for m in re.finditer(r"""(?:DockerImageName\.parse|GenericContainer(?:<[^>]*>)?|\w+Container(?:<[^>]*>)?)\s*\(\s*["']([^"']+)["']|"""
                          r"""\bImage\s*:\s*"([^"]+)\"""", text):
         img = image_ref(m.group(1) or m.group(2))
@@ -2776,9 +2842,20 @@ def remote_base(v):
 IMAGE_KEY = re.compile(r"(?i)^(image|\w*Image)$")
 
 
+def computed_ref(v):
+    """A reference whose name holds a variable (${FLAVOR}, $(X), {{ .Values.x }}) after a literal
+    host/owner/ prefix, as written; None when it is literal or the variable starts it."""
+    v = (v or "").strip().strip("'\"")
+    lit = re.split(r"\$|\{\{", v, maxsplit=1)[0]
+    if lit == v or " " in v or re.sub(r"^[a-z+]+://", "", lit).count("/") < 2:
+        return None
+    return v
+
+
 def image_reqs(via, rows, globals_registry=""):
     """Images in a manifest or values tree: `image: repo:tag` scalars, and image blocks, mappings
-    named image / *Image with repository (+ registry, falling back to global.imageRegistry)."""
+    named image / *Image with repository (+ registry, falling back to global.imageRegistry). An
+    image whose name is computed (registry/org/app-${FLAVOR}) is kept as a `computed` row."""
     out = []
     for parent, keys in yaml_maps(rows).items():
         if parent and parent[0] == "metadata":
@@ -2788,6 +2865,8 @@ def image_reqs(via, rows, globals_registry=""):
                 img = image_ref(v)
                 if img and (k == "image" or "/" in v or ":" in v):
                     out.append((via, "image", img, n, v))
+                elif not img and (c := computed_ref(v)):
+                    out.append((via, "computed", c, n, v))
         if parent and IMAGE_KEY.match(parent[-1]) and "repository" in keys:
             n, repo = keys["repository"]
             reg = (keys.get("registry") or (0, globals_registry))[1]
@@ -2795,6 +2874,8 @@ def image_reqs(via, rows, globals_registry=""):
             img = image_ref(ref)
             if img:
                 out.append((via, "image", img, n, ref))
+            elif c := computed_ref(ref):
+                out.append((via, "computed", c, n, ref))
     return out
 
 
@@ -3112,7 +3193,15 @@ def x_gitlab_ci(path, text, ctx):
     for k, val in subst.items():
         body = body.replace(k, val)
     body = body.replace("${CI_SERVER_URL}", f"https://{ctx['host']}").replace("$CI_SERVER_URL", f"https://{ctx['host']}")
-    req += script_refs(body, "ci-script")
+    req += script_refs(body, "ci-script", env=literal_vars(path, body, ctx))
+    # the API names another project by id or by its encoded path: a package, a job artifact or a
+    # file it downloads ($CI_API_V4_URL/projects/46863172/packages/generic/...)
+    for m in re.finditer(r"(?:\$\{?CI_API_V4_URL\}?|/api/v4)/projects/(\d+|[\w.\-]+(?:%2F[\w.\-]+)+)/", text):
+        ref, n = m.group(1), _ln(text, m.start())
+        if ref.isdigit():
+            req.append(("ci-script", "gitlab-project", f"{ctx['host']}#{ref}", n, m.group(0)))
+        elif g := norm_path(f"{ctx['host']}/{ref.replace('%2F', '/')}"):
+            req.append(("ci-script", "git", g, n, m.group(0)))
     return [], req
 
 
@@ -3159,12 +3248,17 @@ def x_workflow(path, text, ctx):
             img = image_ref(v)
             if img:
                 req.append(("ci-image", "image", img, n, v))
+        elif len(kp) >= 3 and kp[-2] == "with" and re.search(r"(?i)(?:^|[_-])image$", key) and v:
+            # an action's image input (helm/kind-action node_image, a docker-run action's image)
+            img = image_ref(v)
+            if img:
+                req.append(("ci-image", "image", img, n, v))
         elif key == "repository" and len(kp) >= 3 and kp[-2] == "with" and \
                 re.match(r"^actions/checkout@", uses.get(kp[-3], "")) and v.count("/") == 1 and "${{" not in v:
             g = norm_path(f"{host}/{v}")
             if g:
                 req.append(("ci-checkout", "git", g, n, f"actions/checkout repository: {v}"))
-    return [], req + script_refs(text, "ci-script")  # run: steps that clone or download
+    return [], req + script_refs(text, "ci-script", env=literal_vars(path, text, ctx))  # run: steps that clone or download
 
 
 def image_path(ref):
@@ -3351,7 +3445,7 @@ def plan_files(files, max_files=MAX_FILES):
     for path, size in sorted(files, key=lambda f: (f[0].count("/"), f[0])):
         x = extractor_for(path) or (x_deploy_yaml if deploy_candidate(path, gitops, chart_dirs) else None)
         if x is x_testcontainers:  # test code lives under src/test/: only vendored code is skipped
-            if re.search(r"(^|/)(node_modules|vendor|third_party|_?examples?|samples?)/", path, re.I) or testcode >= TESTCODE_MAX:
+            if TESTCODE_SKIP.search(path) or testcode >= TESTCODE_MAX:
                 continue
             testcode += 1
         elif SKIP_DIRS.search(path):
@@ -3466,6 +3560,7 @@ CREATE INDEX requires_repo ON requires(repo);
 # Why a repository's scan is incomplete. found / read are counts where the kind has them.
 GAP_KINDS = {
     "manifest-cap": "read {read} of {found} manifests ({detail})",
+    "testcode-cap": "read {read} of {found} integration test files ({detail})",
     "tree-truncated": "{detail}; deeper files not seen",
     "file-too-large": "{found} manifest(s) over 512 KB not read: {detail}",
     "scan-failed": "scan failed: {detail}",
@@ -3500,9 +3595,12 @@ def oci_ident(ref):
     digest or port. Docker Hub is docker.io, its official images docker.io/library/x."""
     r = (ref or "").strip().strip("'\"")
     r = re.sub(r"^(oci|docker|https?)://", "", r, flags=re.I)
+    r = r.split("@", 1)[0]
+    last = r.rsplit("/", 1)[-1]
+    if ":" in last:  # the tag, variables and all (`node:v${{ matrix.k8s }}-arm64`), names nothing
+        r = r[:len(r) - len(last) + last.index(":")]
     if not r or "$" in r or "{{" in r or " " in r or "<" in r:
         return None
-    r = r.split("@", 1)[0]
     if not re.fullmatch(r"[\w.\-/:]+", r):
         return None
     parts = [p for p in r.split("/") if p]
@@ -3852,6 +3950,8 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
     ctx = {"host": host.lower().split(":", 1)[0], "path": repo["path"], "provider": prov.name, "name": repo["name"],
            "git": git_ident(repo["clone_https"]) or norm_path(f"{host}/{repo['path']}")}
     provides = [("git", ctx["git"])] + tf_provides(repo)
+    if prov.name == "gitlab" and repo.get("_id"):  # CI jobs name projects by id in API URLs
+        provides.append(("gitlab-project", f"{ctx['host']}#{repo['_id']}"))
     if repo.get("empty") or not repo.get("default_branch"):
         return provides, [], "", [], "empty repository", []
     files, cut = prov.tree(repo, max_tree_entries)
@@ -3876,6 +3976,9 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
             pass
     if found > len(picked):
         gaps.append(("manifest-cap", found, len(picked), f"--max-files {max_files}"))
+    tests = sum(1 for p, _ in files if extractor_for(p) is x_testcontainers and not TESTCODE_SKIP.search(p))
+    if tests > TESTCODE_MAX:  # their images and git URLs (dev edges) may be missing
+        gaps.append(("testcode-cap", tests, TESTCODE_MAX, f"at most {TESTCODE_MAX} a repository"))
     if large:
         more = f" (+{len(large) - 5} more)" if len(large) > 5 else ""
         gaps.append(("file-too-large", len(large), 0, ", ".join(large[:5]) + more))
@@ -4389,6 +4492,11 @@ def load_map(cache=None, hosts=None):
                     r["gaps"].append({"kind": kind, "found": found, "read": read, "detail": detail})
         extra += json.loads(meta.get("internal") or "[]")
         for repo, ns, ident in db.execute("SELECT repo, ns, ident FROM provides"):
+            r = m.repos.get(f"{host}/{repo.lower()}")
+            if ns == "go" and r and r.get("fork") and not ident.startswith(f"{host.split(':', 1)[0]}/{repo.lower()}"):
+                # a fork keeps upstream's module path (github.com/go-git/go-billy/v5 in fluxcd/go-billy):
+                # Go fetches that path from upstream, so the fork provides it to nobody
+                continue
             provides.setdefault((ns, ident), set()).add(f"{host}/{repo.lower()}")
         for repo, via, ns, ident, f, line, detail in db.execute("SELECT * FROM requires"):
             requires.append((f"{host}/{repo.lower()}", via, ns, ident, f, line, detail, gk))
@@ -4429,6 +4537,11 @@ def load_map(cache=None, hosts=None):
         if via == "toolpin":
             m.pins.setdefault(src, []).append((ident, f, line))
             continue
+        if ns == "computed":
+            if why := computed_why(m, regs, ident):
+                m.unresolved.append({"src": src, "via": via, "kind": VIA_KIND.get(via, "build"), "ns": ns, "ident": ident,
+                                     "file": f, "line": line, "detail": detail, "src_graph": gk, "why": why})
+            continue
         # an image: the registry + path a repository publishes first, then the path convention
         oid = oci_ident(detail) if ns == "image" and detail else None
         hit = regs.image(oid) if oid else None
@@ -4451,6 +4564,9 @@ def load_map(cache=None, hosts=None):
             live = {d for d in dsts if not (m.repos.get(d, {}).get("archived") or m.repos.get(d, {}).get("fork"))}
             dsts = live or dsts
         why = "" if dsts or how == "self" else internal(ns, ident)
+        if not dsts and how != "self" and ns == "gitlab-project" and ident.split("#", 1)[0] in {
+                g["host"].lower().split(":", 1)[0] for g in m.graphs.values()}:
+            why = f"no repository in the map has this project id (glab api projects/{ident.split('#', 1)[1]} names it)"
         if not dsts and how != "self" and not why and oid and (under := regs.root_of(oid)):
             why = f"registry {under[0]} is the org's" + (f" ({under[1].split('/', 1)[1]} publishes to it)" if under[1] else
                                                          f" ({REGISTRIES_FILE})") + f"; no repository publishes {oid}"
@@ -4606,6 +4722,23 @@ def age_text(stamp):
     if s < 86400:
         return f"{int(s // 3600)} h ago"
     return f"{int(s // 86400)} days ago"
+
+
+def computed_why(m, regs, ref):
+    """Why a reference with a computed name is a gap: its literal part points into an org of the map
+    (host/org/ or a registry the org publishes to). "" when it points elsewhere."""
+    lit = re.split(r"\$|\{\{", ref, maxsplit=1)[0]
+    bare = re.sub(r"^[a-z+]+://(?:[^@/]+@)?", "", lit.lower())
+    host, _, rest = bare.partition("/")
+    host = host.split(":", 1)[0]
+    into = any(f"{host}/{rest}".startswith(f"{g['host'].lower().split(':', 1)[0]}/{g['org'].lower()}/")
+               for g in m.graphs.values())
+    if not into and "/" in rest:
+        into = bool(regs.root_of(oci_ident(lit.rsplit("/", 1)[0] + "/x")))
+    if not into:
+        return ""
+    names = ", ".join(dict.fromkeys(re.findall(r"\$\{?\(?\w+\}?\)?|\{\{[^}]*\}\}", ref)))
+    return f"the name is computed at run time ({names}): no repository can be matched to it; read the file"
 
 
 def unresolved_text(u):

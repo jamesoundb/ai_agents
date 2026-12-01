@@ -61,6 +61,7 @@ VIA_TEXT = {
     "terraform-image": "Terraform container image", "terraform-helm": "Terraform helm_release", "jsonnet": "jsonnet-bundler dependency",
     "chart-name": "Helm chart by name only (its chart repository is not in this repository)",
     "manifest-git": "git URL in a manifest value",
+    "test-git": "git URL in integration test code",
 }
 
 
@@ -433,6 +434,11 @@ def cmd_handoff(a):
 
 
 # --------------------------------------------------------------------------------- deps
+# edges to a repository used as data: an end-to-end test points a tool at its files, a deployed
+# controller syncs from it. The closure includes it, but does not follow its own dependencies.
+DATA_VIAS = {"test-git", "manifest-git"}
+
+
 def closure(m, roots, kinds, depth=None, all_ecosystems=False, other=None):
     """Everything the roots need, breadth first over edges of these kinds.
 
@@ -451,6 +457,8 @@ def closure(m, roots, kinds, depth=None, all_ecosystems=False, other=None):
     via, order, cut, queue = {}, [], [], list(roots)
     while queue:
         k = queue.pop(0)
+        if k in via and via[k]["via"] in DATA_VIAS:
+            continue  # a repository a test or a deployed tool only reads: its own dependencies are not needed
         came = dm.VIA_FAMILY.get(via[k]["via"]) if k in via else None
         for e in out_by.get(k, []):
             d = e["dst"]
@@ -543,12 +551,18 @@ def verdict_gaps(m, keys, kinds, cut, depth, max_days):
     for k in keys:
         r = m.repos[k]
         for g in r.get("gaps") or []:
+            if g["kind"] == "testcode-cap" and "dev" not in kinds:
+                continue  # unread test code only hides dev edges (Testcontainers images, test git URLs)
             gaps.append(("read-incompletely", f"{short(m, k)}: {dm.gap_text(g)}"))
         if r["archived"]:
             gaps.append(("archived", f"{short(m, k)} is archived: check the build still uses it, and which "
                                       f"repository replaced it"))
     for u in m.unresolved:
-        if u["src"] in keys and u["kind"] in kinds:
+        if u["src"] in keys and u["kind"] in kinds and u["ns"] == "computed":
+            # a name only known at run time: say so, and that the file must be read
+            gaps.append(("computed", f"{short(m, u['src'])} -> {u['ident']} ({u['via']}, {u['file']}:{u['line']}): "
+                                     f"{u['why']}"))
+        elif u["src"] in keys and u["kind"] in kinds:
             gaps.append(("no-repository", f"{short(m, u['src'])} -> {dm.unresolved_text(u)}: no repository in the "
                                           f"map provides it"))
     groups = {}

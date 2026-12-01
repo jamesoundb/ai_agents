@@ -1,0 +1,4 @@
+image:
+  repository: {HOST}/{ORG}/catalog-api
+  tag: "1.8.0"
+replicaCount: 1
