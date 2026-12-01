@@ -184,7 +184,7 @@ write_context() {  # generated per-task context and tool permissions; safe to re
     echo "- Before reporting the work done: ask the task-reviewer agent to check the change against $ROOT/$(field "$log" instructions); fix what it reports missing, then note its verdict."
     # Harnesses default docs to their own store (Antigravity: ~/.gemini/antigravity*/brain/<conversation>/),
     # which is outside the workspace, so a resumed session or another tool never sees them.
-    echo "- Docs (plans, reports, analyses, walkthroughs, any notes you write for this task): write them in $DOCS/$id/. Never write them to a tool's own artifact or conversation directory (such as Antigravity's ~/.gemini/antigravity/brain/<conversation-id>/) or anywhere else outside $ROOT. A doc that is part of a repository's change goes in that repository's checkout."
+    echo "- Docs (plans, reports, analyses, walkthroughs, any notes you write for this task): write them in $DOCS/$id/. Never write them to a tool's own artifact or conversation directory (such as Antigravity's ~/.gemini/antigravity*/brain/<conversation-id>/) or anywhere else outside $ROOT. A doc that is part of a repository's change goes in that repository's checkout."
     if [ -n "$repos" ]; then
       echo "- Branch in every checkout: $branch. Make all changes in the checkouts below, never in the clones in $ROOT."
       echo "- Checkouts and their reference docs (correct them when wrong or missing):"
