@@ -66,7 +66,7 @@ ok "start creates the task's docs directory" "test -d .ai/docs/$D-first"
 ok "start names the docs directory" "$A start first | grep -q 'docs: *.*/\.ai/docs/$D-first/'"
 ok "the task context names the docs directory" "grep -q 'Docs.*/\.ai/docs/$D-first/' .tasks/$D-first/CLAUDE.md"
 ok "the task context forbids a tool's artifact directory" "grep -q 'Never write them to a tool.s own artifact or conversation directory' .tasks/$D-first/CLAUDE.md"
-echo plan > .ai/docs/$D-first/plan.md
+echo plan > ".ai/docs/$D-first/plan.md"
 ok "the reference file exists" "test -f .ai/instructions/reference/demo.md"
 no "a repo's .github/instructions.md is not copied" "grep -q OLD-LAYOUT-NOTES .ai/instructions/reference/demo.md"
 ok "the reference starts as the plain stub" "grep -q '^Living reference' .ai/instructions/reference/demo.md"
