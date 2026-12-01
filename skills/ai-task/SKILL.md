@@ -48,9 +48,16 @@ commit.
 From the root, call `.ai/bin/ai-task <command>`, one command per call: no `cd`, no pipes, no chains.
 Permission rules match the literal command.
 
-**No workspace yet:** run this skill's `scripts/ai-task init` by its installed path (for example
-`~/.claude/skills/ai-task/scripts/ai-task init`) in the directory that holds the clones. Existing
-clones are not changed. Rerun `init` after updating this skill to refresh `.ai/bin/ai-task`.
+The workspace is `$AI_WORKSPACE` when set, otherwise the current directory or the nearest one
+above it that contains `.ai/ai_work_logs/`.
+
+**No workspace yet:** run `ai-task init` (on PATH after a user-scope install), or this skill's
+`scripts/ai-task init` by its installed path (for example
+`~/.claude/skills/ai-task/scripts/ai-task init`), in the directory that holds the clones, or in a
+plain folder for a problem with no repositories. Existing clones are not changed. Never in the home
+directory or `/` (every folder below would belong to it; `init` does not stop you), and not inside
+a git checkout or another workspace (`init` refuses): ask the user where the workspace should go.
+Rerun `init` after updating this skill to refresh `.ai/bin/ai-task`.
 
 ## Procedure
 
@@ -65,8 +72,10 @@ clones are not changed. Rerun `init` after updating this skill to refresh `.ai/b
 3. Work in `.tasks/<id>/<repo>/`. Once you have a plan, record it first:
    `.ai/bin/ai-task note <slug> "plan: the parts, their order, how each is checked"`. Then add a
    `note` at each milestone (a part done, a decision, a dead end) when it is reached, not at the
-   end. `note` records the real time. Any doc you write goes in `.ai/docs/<id>/` (the path `start`
-   prints), never in your tool's artifact directory.
+   end. `note` records the real time. Never edit the worklog's front matter or `INDEX.md`
+   (generated): `list`, `status` and `close` read them. Any doc you write goes in `.ai/docs/<id>/`
+   (the path `start` prints; a doc that belongs to no task goes in `.ai/docs/`), never in your
+   tool's artifact directory.
 4. Before you report the work done, ask the `task-reviewer` agent to check the change against
    `.ai/instructions/<slug>.md` (give it that path and the checkouts). It has not seen your session,
    so it reads the request fresh and lists every requirement or example the change misses. Fix what
@@ -75,7 +84,8 @@ clones are not changed. Rerun `init` after updating this skill to refresh `.ai/b
 5. Commit and push only when asked.
 6. Add a final `note` with the result, then `.ai/bin/ai-task close <slug>`. It refuses when work is
    uncommitted or unpushed or the worklog is empty. Report that; use `--force` only if the user asks
-   (it deletes uncommitted changes).
+   (it deletes uncommitted changes). A slug closed today cannot be started again today: pick a new
+   slug for follow-up work.
 
 `.ai/bin/ai-task status` shows open tasks and unstarted instructions. `.ai/bin/ai-task list [repo]`
 shows history. `.ai/bin/ai-task sync` updates every clone it safely can.

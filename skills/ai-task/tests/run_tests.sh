@@ -102,6 +102,8 @@ rm .ai/instructions/first.md
 ok "start with no repos" "$A start solo --title 'No repos'"
 ok "no branch is recorded" "grep -q '^branch: *$' .ai/ai_work_logs/$D-solo.md"
 ok "a stub problem file is created" "test -s .ai/instructions/solo.md"
+# Sessions run .ai/bin/ai-task by its path (sandboxes may lack the PATH entry), with the real slug.
+ok "a task with no repos names the exact command that adds one" "grep -q '/\.ai/bin/ai-task start solo <repo>' .tasks/$D-solo/CLAUDE.md"
 ok "a task with no repos has a docs directory too" "test -d .ai/docs/$D-solo && grep -q 'Docs.*/\.ai/docs/$D-solo/' .tasks/$D-solo/CLAUDE.md"
 # A resumed session has only the files: an empty log makes start ask for the request verbatim and a plan note.
 ok "start on an empty worklog asks for the verbatim request" "$A start solo | grep -q 'word for word'"

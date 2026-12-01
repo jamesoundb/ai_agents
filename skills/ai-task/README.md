@@ -22,15 +22,19 @@ holding only the generated task context.
   .tasks/<id>/                         one folder per open task; close removes it
     <repo>/                            worktrees on feature/<slug>: all changes go here
     CLAUDE.md, GEMINI.md               generated task context: problem file, worklog, docs path
+    .claude/settings.local.json        generated: lets a Claude session started here write to .ai/
   .ai/                                 its own git repository: the history of every task
     bin/ai-task                        the copy sessions run
-    instructions/<slug>.md             the problem definition, written before the session
+    instructions/<slug>.md             the problem definition, usually written before the session
     instructions/reference/<repo>.md   lasting notes per repository or topic (not a worklog)
     instructions/archive/<id>.md       problem definitions of closed tasks
     ai_work_logs/<id>.md               one worklog per problem, with tracking front matter
     ai_work_logs/INDEX.md              generated index of every task
     docs/<id>/                         every doc the agent writes for the task (plans, reports)
 ```
+
+ai-task commits every change it makes in `.ai/` to that repository by itself. It has no remote:
+add one and push if you want the history of your tasks kept off this machine.
 
 Each repository exists once as a clone at the root. The folder under `.tasks/<id>/` is a git
 worktree of that clone: it has its own working files and branch, but its `.git` is a one-line
@@ -40,12 +44,13 @@ Docs the agent writes for a task (an implementation plan, a report, a walkthroug
 `.ai/docs/<id>/`, which `start` creates and which is kept after `close`. Agents are told never to
 use their tool's own artifact folder, such as Antigravity's
 `~/.gemini/antigravity/brain/<conversation-id>/` (`antigravity-cli/brain/` for `agy`), which is
-outside the workspace. `init` writes
-that rule into `<workspace>/GEMINI.md`, which Antigravity and Gemini CLI load from the root, unless
-you already have a `GEMINI.md` there (then it is kept and `init` says so).
+outside the workspace. A doc that belongs to no task goes in `.ai/docs/`. `init` writes that rule
+into `<workspace>/GEMINI.md`, which Antigravity and Gemini CLI load from the root, unless you
+already have a `GEMINI.md` there (then it is kept and `init` says so).
 
 `<slug>` is the problem's name in lowercase letters, digits and hyphens (`fix-login-timeout`).
-`<id>` is the slug with its start date: `2026-11-12-fix-login-timeout`.
+`<id>` is the slug with its start date: `2026-11-12-fix-login-timeout`. A slug that was closed
+today cannot be started again today (`task <id> is already closed; use a different slug`).
 
 ## Set up once per machine
 
@@ -72,11 +77,14 @@ you already have a `GEMINI.md` there (then it is kept and `init` says so).
    Check with `command -v ai-task`. Details below, under "The `ai-task` command".
 
 3. **Give the agent the workflow rules.** The agent follows this workflow because its global
-   instructions tell it to. The [global_ai_instructions](https://gitlab.com/jamesoundb/global_ai_instructions)
-   repository has a ready-made `CLAUDE.md` and `GEMINI.md` with a "Workspace workflow" section, and
-   an `install.sh` that links them into `~/.claude/` and `~/.gemini/`. Read them before installing:
-   they replace your current global files (which are kept as `.bak-<timestamp>`). To keep your own,
-   copy just the "Workspace workflow" section into them.
+   instructions tell it to, in every session and before any skill is loaded. Copy
+   [workspace-workflow.md](workspace-workflow.md) in this folder, everything below its opening
+   comment, to the end of your own global instructions: `~/.claude/CLAUDE.md` (Claude Code),
+   `~/.gemini/GEMINI.md` (Antigravity, Gemini CLI), `~/.codex/AGENTS.md` (Codex). Copy it again when
+   it changes after an update. It holds only the workflow, nothing personal. For an example of
+   complete global files that include it, see
+   [global_ai_instructions](https://gitlab.com/jamesoundb/global_ai_instructions); those carry
+   their author's personal preferences too, so take the workflow section from here.
 
 4. **Optional, Claude Code: stop the permission prompts.** Add both forms to `permissions.allow` in
    `~/.claude/settings.json`; agents call the script by its relative and its absolute path:
@@ -95,11 +103,12 @@ they are:
 ```bash
 cd ~/dev
 ai-task init
-# without the PATH entry: ~/.claude/skills/ai-task/scripts/ai-task init (or your tool's path, above)
+# without the PATH entry: ~/.claude/skills/ai-task/scripts/ai-task init (or your tool's path,
+# above; a plugin install puts the skill elsewhere: install.sh --status shows where)
 ```
 
 `init` refuses inside another workspace and inside a git checkout. Do not run it in your home
-directory: every folder below would belong to that workspace. Add repositories with `clone`, which
+directory or `/`: every folder below would belong to that workspace (`init` does not stop you). Add repositories with `clone`, which
 accepts a full URL or, for GitHub, `owner/name`:
 
 ```bash
@@ -134,12 +143,13 @@ Everything the agent does is a plain command, so you can run any of them yoursel
 | `ai-task note <slug> "text"` | Add a worklog entry stamped with the real time. |
 | `ai-task status` | Open tasks with uncommitted and unpushed counts, and problem files not started yet. |
 | `ai-task list [repo]` | Every task, newest first; optionally only those touching a repository. |
-| `ai-task close <slug> [--force]` | Remove the worktrees and `.tasks/<id>/`, delete each local branch whose commits are all pushed, archive the problem file, mark the worklog done. `.ai/docs/<id>/` is kept. |
+| `ai-task close <slug> [--force]` | Remove the worktrees and `.tasks/<id>/`, delete each local branch whose commits are all pushed, archive the problem file, mark the worklog done. `.ai/docs/<id>/` is kept, and so is any file you put in `.tasks/<id>/` yourself (`close` names it). |
 
 You type `ai-task` (the command on your PATH). Agents run `.ai/bin/ai-task`, the workspace's own
 copy, from the workspace root: a sandbox can reach only that folder, and a literal path is easy to
-grant. Both find the workspace the same way: the nearest folder above you that has `.ai/`, or
-`$AI_WORKSPACE` when it is set. The copy only changes when `init` is rerun (see "Updating").
+grant. Both find the workspace the same way: `$AI_WORKSPACE` when it is set, otherwise the current
+folder or the nearest folder above it that contains `.ai/ai_work_logs/` (other tools create
+folders named `.ai` too, so `.ai/` alone is not enough). The copy only changes when `init` is rerun (see "Updating").
 
 `close` refuses while any worktree has uncommitted or unpushed work, or the worklog is empty, so
 nothing is lost by accident. `--force` overrides that and **deletes uncommitted changes** with the
@@ -211,3 +221,7 @@ Changing the script: keep it to bash 3.2 and POSIX tools. That means no `mapfile
 cd ~/ai_agents && git pull && ./install.sh --update
 cd ~/dev && ai-task init                    # refresh the workspace's copy of the script
 ```
+
+Rerun `init` in every workspace you have. If `skills/ai-task/workspace-workflow.md` changed in the
+pull (`git diff ORIG_HEAD -- skills/ai-task/workspace-workflow.md`), copy it into your global
+instructions again (step 3 of the setup).

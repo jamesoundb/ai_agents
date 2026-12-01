@@ -339,6 +339,25 @@ class Compass(unittest.TestCase):
         self.assertIn(os.path.join(".ai", "bin", "ai-task") + " clone", out)
         self.assertIn(f"{compass.RUN} --cache {self.cache} seed dmtest/ui-kit", out)
 
+    def test_workspace_is_found_as_ai_task_finds_it(self):
+        # Other tools create folders named .ai too: like ai-task, compass needs .ai/ai_work_logs/,
+        # so a stray .ai/ in a subdirectory does not become the workspace.
+        sub = os.path.join(self.ws, "sub")
+        os.makedirs(os.path.join(sub, ".ai"))
+        self.assertEqual(os.path.realpath(compass.find_workspace(sub)), os.path.realpath(self.ws))
+        # AI_WORKSPACE names the workspace when no --workspace is given, from any directory.
+        outside = tempfile.mkdtemp(dir=self.tmp)
+        os.chdir(outside)
+        old = os.environ.get("AI_WORKSPACE")
+        os.environ["AI_WORKSPACE"] = self.ws
+        try:
+            self.assertEqual(os.path.realpath(compass.find_workspace()), os.path.realpath(self.ws))
+        finally:
+            if old is None:
+                os.environ.pop("AI_WORKSPACE")
+            else:
+                os.environ["AI_WORKSPACE"] = old
+
     def test_handoff_without_a_workspace(self):
         bare = tempfile.mkdtemp(dir=self.tmp)
         rc, out = self.c("handoff", "ui-kit", "--workspace", bare)

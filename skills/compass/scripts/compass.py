@@ -9,8 +9,8 @@
   compass.py seed payments-api                       # map facts into .ai/instructions/reference/<repo>.md
 
 Reads the graphs that ../../dungeon-map builds in ~/.cache/dungeon-map (DUNGEONMAP_DIR); never
-calls a provider API. The workspace is the nearest parent of the working directory (or
---workspace) that contains .ai/, as for ai-task.
+calls a provider API. The workspace is found as ai-task finds it: $AI_WORKSPACE, otherwise the
+working directory (or --workspace) or its nearest parent that contains .ai/ai_work_logs/.
 """
 import argparse
 import contextlib
@@ -198,9 +198,16 @@ def need_one(m, name):
 
 # --------------------------------------------------------------------------------- workspace
 def find_workspace(start=None):
+    """The ai-task workspace, found the way ai-task finds it: $AI_WORKSPACE when no start directory
+    is given, otherwise start (or the working directory) or its nearest parent that contains
+    .ai/ai_work_logs/ (other tools create folders named .ai too)."""
+    env = os.environ.get("AI_WORKSPACE")
+    if start is None and env:
+        d = os.path.abspath(env)
+        return d if os.path.isdir(os.path.join(d, ".ai", "ai_work_logs")) else None
     d = os.path.abspath(start or os.getcwd())
     while True:
-        if os.path.isdir(os.path.join(d, ".ai")):
+        if os.path.isdir(os.path.join(d, ".ai", "ai_work_logs")):
             return d
         parent = os.path.dirname(d)
         if parent == d:
@@ -260,8 +267,8 @@ def print_handoff(m, root, keys, slug, ssh, cwd_root, cache=None):
             print(f"  missing  {short(m, k)}")
         else:
             print(f"  CLASH    {short(m, k)}: {name}/ already holds another repository "
-                  f"({origin_ident(os.path.join(root, name))}); ai-task clones by basename, so clone this one "
-                  f"by hand under another name or work in a separate workspace")
+                  f"({origin_ident(os.path.join(root, name))}); ai-task clones by basename, so it cannot "
+                  f"clone this one here: tell the developer (a separate workspace avoids the clash)")
     missing = [x for x in st if x[1] == "missing"]
     names = [name for _, s, name, _ in st if s != "collision"]
     print("\nnext (one command per call):")
@@ -720,7 +727,7 @@ def main(argv=None):
     common.add_argument("--host", action="append", help="only graphs of this host (repeatable)")
     common.add_argument("--max-age-days", type=int, default=MAX_AGE_DAYS, help="call a graph stale after N days (default 7)")
     ws = argparse.ArgumentParser(add_help=False)
-    ws.add_argument("--workspace", help="the ai-task workspace (default: nearest parent with .ai/)")
+    ws.add_argument("--workspace", help="the ai-task workspace (default: $AI_WORKSPACE, else the nearest parent with .ai/ai_work_logs/)")
     ws.add_argument("--ssh", action="store_true", help="clone over ssh instead of https")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", parents=[common], help="maps in the cache and their age")

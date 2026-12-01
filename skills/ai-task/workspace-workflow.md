@@ -1,0 +1,22 @@
+<!--
+The workflow rules every session needs, before any skill is loaded. Copy everything below this
+comment, unchanged, to the end of your global instructions: ~/.claude/CLAUDE.md (Claude Code),
+~/.gemini/GEMINI.md (Antigravity, Gemini CLI), ~/.codex/AGENTS.md (Codex). Keep it in step with
+SKILL.md and the script: when this file changes, copy it again.
+-->
+## Workspace workflow
+
+A workspace is the session directory or the nearest directory above it that contains `.ai/ai_work_logs/`, with any repositories cloned once directly under it; it may hold none. Start sessions at the workspace root: a sandboxed session can reach only its own directory, and a worktree's git data lives in the main clone. Run the tool as `.ai/bin/ai-task` from the root, one command per call, with no `cd`, pipes, or chains.
+
+- `.ai/instructions/<slug>.md`: the problem definition for one task, usually written by the user before the session. If the user describes a new problem in chat, write it here first, word for word (every requirement, name, exact message and example, not a summary; a session that resumes the task has only the files), then start the task with that slug.
+- `.ai/instructions/reference/<repo-or-topic>.md`: lasting architecture and setup notes, not a worklog. Update it when work shows it is wrong or missing.
+- `.ai/ai_work_logs/<id>.md`: one worklog per problem, created by `ai-task`. Record the plan as the first entry as soon as you have one, then add one entry per milestone (a part done, a decision, a dead end), when it is reached, not at the end, with `.ai/bin/ai-task note <slug> "what was found, what was decided, the result"`, which records the real time. Do not edit its front matter or `INDEX.md`, which is generated. Summarize it in replies; do not repeat it.
+- `.ai/docs/<id>/`: every doc you write for a task (plan, task list, report, analysis, walkthrough, notes); `start` creates it and prints its path. A doc that belongs to no task goes in `.ai/docs/`, and one that is part of a repository's change goes in that repository's checkout. Never write a doc to your tool's own artifact or conversation directory (Antigravity: `~/.gemini/antigravity*/brain/<conversation-id>/`) or anywhere else outside the workspace.
+- Before reporting a task's change done, ask the `task-reviewer` agent to check it against the task's instructions file (give it that path and the checkouts): it has not seen your session, so it reads the request fresh. Fix what it reports missing, then record its verdict with `note`.
+- `.tasks/<id>/`: the task's git worktrees of the root clones (not second clones), on `feature/<slug>`, next to its generated `CLAUDE.md` and `GEMINI.md`. Make all changes there, never in the clones.
+
+For a new problem that changes something or spans multiple steps: read its instructions file first, then run `.ai/bin/ai-task start <slug> [repo...]`, listing the repositories the problem needs, or none if it needs none. Do not clone, create directories, or pull by hand: use `.ai/bin/ai-task clone <url>` for a missing repository (the short form `owner/name` always clones from github.com), and rerun `start` with the same slug to add one mid-task. If a session starts inside `.tasks/<id>/`, read the `CLAUDE.md` (or `GEMINI.md`, the same file) at that level for the instructions file and worklog paths.
+
+Commit and push only when asked. Before closing, add a final `note` with the result. `.ai/bin/ai-task close <slug>` removes the worktrees, archives the instructions, and marks the log done. It refuses when work is uncommitted or unpushed or the worklog is empty; report that instead of using `--force` (which deletes uncommitted changes), unless the user asks for it. Use `status` for open tasks and `list [repo]` for history.
+
+No workspace (no `.ai/ai_work_logs/` in the session directory or any parent): before writing anything, make the session directory a workspace by running `ai-task init`, or, when that command is not on PATH, the `ai-task` skill's `scripts/ai-task init` by its installed path. It needs no repositories and no git checkout, so a plain folder such as `~/wifi_troubleshooting` works. Then write the problem file and run `start` as above, with no repositories. Never create a workspace in the home directory or `/`, since every folder below would belong to it, and not inside a git checkout, where `init` refuses: in those cases ask the user where the workspace should go.

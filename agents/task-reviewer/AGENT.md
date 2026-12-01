@@ -23,7 +23,8 @@ requirement it read past.
 
 The caller names the problem definition (`.ai/instructions/<slug>.md`) and the checkouts that hold
 the change (`.tasks/<id>/<repo>`). If it names only the task, read `.tasks/<id>/CLAUDE.md`: it lists
-both.
+both. A task with no repositories has no checkouts: its result is what it wrote in `.ai/docs/<id>/`,
+so review that against the problem definition.
 
 ## Procedure
 

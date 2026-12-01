@@ -76,8 +76,9 @@ example `storefront -> storefront-fixtures (script: scripts/dev-setup.sh:5, heur
    with the file to read.
 2. **Check the labels.** Confirm a `heuristic` edge at its cited line. `name only` and `provenance`
    say how an image or package was matched.
-3. **Hand off.** `deps APP --handoff --slug S` prints the `ai-task clone` and `ai-task start`
-   commands for the whole closure; the agent runs them one by one.
+3. **Hand off.** `deps APP --handoff --slug S` prints the commands for the whole closure:
+   `.ai/bin/ai-task clone` for each missing repository, `run.sh seed` (the map's facts into each
+   repository's reference note), then `.ai/bin/ai-task start`. The agent runs them one by one.
 
 ## How well it works
 
