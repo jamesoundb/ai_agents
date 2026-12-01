@@ -42,6 +42,25 @@ from run_agy import NOT_CASES, case_harnesses, load_frontmatter  # noqa: E402
 
 PLUGIN = "ai-agents"                       # the plugin name install.sh --plugin writes
 GATED_TOOLS = {"Bash", "Write", "Edit", "WebFetch"}   # need an operator grant (--allow-tools)
+# `claude plugin eval` roots each run under $TMPDIR, and on Linux (CLI 2.1.310+) its sandbox denies Bash
+# every write below these directories: a run rooted there gets a read-only workspace, $TMPDIR and HOME, and
+# every Bash call exits 1 on the CLI's own cwd file (anthropics/claude-code#104631).
+SANDBOX_DENIED_TMP = ("/tmp", "/var/tmp", "/dev/shm", "/run/shm")
+
+
+def claude_env(environ=None, platform=None):
+    """The environment for `claude plugin eval`: on Linux, TMPDIR moved out of the sandbox-denied
+    temp directories into <cache>/claude-evals-tmp (a TMPDIR already outside them is kept)."""
+    env = dict(os.environ if environ is None else environ)
+    if not (platform or sys.platform).startswith("linux"):
+        return env                       # macOS carves the run root out of its deny list itself
+    cur = os.path.realpath(env.get("TMPDIR") or "/tmp")
+    if not any(cur == d or cur.startswith(d + "/") for d in map(os.path.realpath, SANDBOX_DENIED_TMP)):
+        return env
+    cache = env.get("XDG_CACHE_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache")
+    env["TMPDIR"] = os.path.join(cache, "claude-evals-tmp")
+    os.makedirs(env["TMPDIR"], exist_ok=True)
+    return env
 
 
 def claude_bin(explicit):
@@ -128,6 +147,7 @@ def run_claude(args, rest):
     if args.max_turns:
         override_max_turns(plugin, cases, args.max_turns)
     summary, worst = [], 0
+    env = claude_env()                   # runs (and --keep-temp workspaces) land in env["TMPDIR"]
     try:
         # One plugin build, one settings.json per agent: group the cases by their agent.
         by_agent = {}
@@ -156,7 +176,7 @@ def run_claude(args, rest):
                     cmd += ["--keep-temp"]
                 cmd += rest
                 print(f"== {c}  (agent: {agent or 'none'})", flush=True)
-                r = subprocess.run(cmd, capture_output=True, text=True)
+                r = subprocess.run(cmd, capture_output=True, text=True, env=env)
                 summary.append(report_case(c, res, r))
                 worst = max(worst, summary[-1]["status"])
     finally:

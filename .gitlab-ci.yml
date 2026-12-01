@@ -113,6 +113,7 @@ repo-checks:
     # and missing fixtures before anyone pays for a run.
     - python3 evals/validate.py
     - python3 evals/tests/test_validate.py   # validate.py against what `claude plugin eval` refuses
+    - python3 evals/tests/test_run_evals.py  # runs rooted where the CLI's Linux sandbox lets Bash write
     - sh tools/ci/test_scan_images.sh   # image-scan re-runs a rate-limited scan, never a finding
 
 lint:
