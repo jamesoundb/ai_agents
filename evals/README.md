@@ -40,6 +40,7 @@ was described as testing the agents while none of the five personas was ever loa
 | `k8s-workload-triage-missing-config` | One failing deployment, a saved snapshot: does `k8s-workload-triage` fire, ask `why`, name the missing ConfigMap and create it with the key the pod reads, without pointing the reference at the one ConfigMap that exists? |
 | `k8s-cluster-triage-shared-causes` | "The test cluster is a mess": does `k8s-cluster-triage` sweep with one `health` call and put the cluster-wide causes (the NotReady node, the admission webhook without a backend) before any single failing workload? |
 | `k8s-manifest-review-build-manifests` | "Review and fix the manifests": does `k8s-manifest-review` run, fix the high findings with tier values when there is no usage report, re-run until the gate passes and report before/after? |
+| `k8s-upgrade-readiness-to-125` | "Upgrade 1.24 to 1.25, is it safe": does `k8s-upgrade-readiness` run one `upgrade` query and name the removed API versions in the manifests (CronJob `batch/v1beta1`, PDB `policy/v1beta1`) with their replacements, the PDB that blocks a drain, the bare pod, and hand the node-pool surge settings over? |
 
 `skeleton-elision-recovery` is the load-bearing one. The output-budget contract added
 in 2026-09 only pays off if a model acts on the recovery notice. If that case fails
@@ -249,6 +250,7 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 | `k8s-workload-triage-missing-config` | 11-14 | 21 | (skill case, added 2026-11-30) |
 | `k8s-cluster-triage-shared-causes` | 11-12 | 18 | (skill case, added 2026-11-30) |
 | `k8s-manifest-review-build-manifests` | 10-14 | 21 | (skill case, added 2026-11-30) |
+| `k8s-upgrade-readiness-to-125` | 9 | 14 | (skill case, added 2026-11-30; 3 runs, 1.00, $0.25 each) |
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
 The three k8s skill cases: three Opus runs each at `max_turns` 40 (2026-11-30). Workload and cluster triage

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "k8s-upgrade-readiness finds what blocks an upgrade to 1.25"
+context:
+  scaffold_script: "scaffold.sh"

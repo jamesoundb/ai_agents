@@ -137,6 +137,16 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   policies selecting A, ingress policies selecting B, each with the rule that allows it or the rules that
   exist when it is denied; whether A's egress policies allow DNS to kube-dns (53/UDP); and whether a
   policy-enforcing CNI runs in kube-system (without one, policies are not enforced at all).
+- `upgrade [--to 1.N]`: what blocks or breaks an upgrade to the target (default: the next minor of the
+  server). API versions removed by then and still in use, from the official removals (1.16, 1.22, 1.25,
+  1.26, 1.27, 1.29, 1.32): in the repository's manifests and chart templates (`file:line`, with `--repo`),
+  in Helm release records (the apiVersion each rendered object was stored in: `helm upgrade` fails on them
+  until the record is rewritten), and stored objects of a removed kind (PodSecurityPolicy; FlowSchemas the
+  API server maintains itself are skipped). Then what a drain meets: PDBs that allow 0 disruptions, bare
+  pods, emptyDir/hostPath data. Healthy Deployments and StatefulSets outside the system namespaces that go
+  down while a node drains: one replica, or every running replica on one node with no PDB selecting them; kubelet versions against the target (3 minors of skew from
+  1.28, 2 before) and the one-minor-at-a-time steps. Node pool surge/max-unavailable, maintenance windows
+  and the release channel are GKE settings outside the cluster's objects: the output says where to look.
 
 ## Limits
 
