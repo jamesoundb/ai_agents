@@ -25,7 +25,19 @@ workspace with a problem file and a worklog, and no worktrees.
     instructions/archive/<id>.md       problem definitions of closed tasks
     ai_work_logs/<id>.md               one worklog per problem, with tracking front matter
     ai_work_logs/INDEX.md              generated index of every task
+    docs/<id>/                         every doc the agent writes for the task (plans, reports)
 ```
+
+Each repository exists once as a clone at the root. The folder under `.tasks/<id>/` is a git
+worktree of that clone: it has its own working files and branch, but its `.git` is a one-line
+pointer to the clone and the history is shared, so nothing is cloned twice.
+
+Docs the agent writes for a task (an implementation plan, a report, a walkthrough) go in
+`.ai/docs/<id>/`, which `start` creates and which is kept after `close`. Agents are told never to
+use their tool's own artifact folder, such as Antigravity's
+`~/.gemini/antigravity/brain/<conversation-id>/`, which is outside the workspace. `init` writes
+that rule into `<workspace>/GEMINI.md`, which Antigravity and Gemini CLI load from the root, unless
+you already have a `GEMINI.md` there (then it is kept and `init` says so).
 
 `<slug>` is the problem's name in lowercase letters, digits and hyphens (`fix-login-timeout`).
 `<id>` is the slug with its start date: `2026-11-12-fix-login-timeout`.
@@ -113,7 +125,7 @@ Everything the agent does is a plain command, so you can run any of them yoursel
 | `ai-task init` | Make the current folder a workspace. Rerun after updating the skill, to refresh `.ai/bin/ai-task`. |
 | `ai-task clone <url\|owner/name>...` | Clone into the workspace once and create its reference file. |
 | `ai-task sync [repo...]` | Fetch every clone; fast-forward those that are clean and on the default branch. Others are only reported. |
-| `ai-task start <slug> [repo...] [--title "text"]` | Use `.ai/instructions/<slug>.md` (a stub if there is none), sync the repositories, create worktrees on `feature/<slug>` and the worklog. Rerun with another repository to add it to the task. |
+| `ai-task start <slug> [repo...] [--title "text"]` | Use `.ai/instructions/<slug>.md` (a stub if there is none), sync the repositories, create worktrees on `feature/<slug>`, the worklog and `.ai/docs/<id>/`. Rerun with another repository to add it to the task. |
 | `ai-task note <slug> "text"` | Add a worklog entry stamped with the real time. |
 | `ai-task status` | Open tasks with uncommitted and unpushed counts, and problem files not started yet. |
 | `ai-task list [repo]` | Every task, newest first; optionally only those touching a repository. |

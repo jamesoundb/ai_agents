@@ -32,6 +32,12 @@ no "every array expansion survives an empty array under bash 3.2" "grep -v '^[[:
 no "commands outside a workspace fail" "cd '$T/outside' && '$TOOL' status"
 ok "init" "cd '$W' && '$TOOL' init"
 ok "init places the workspace copy" "test -x '$W/.ai/bin/ai-task'"
+ok "init creates the docs directory" "test -d '$W/.ai/docs'"
+# Antigravity and Gemini CLI load GEMINI.md from the session directory up: a session at the root sees
+# the docs rule before any task exists, when Antigravity writes its first plan.
+ok "init writes the root GEMINI.md with the docs rule" "grep -q '\.ai/docs/<id>/' '$W/GEMINI.md' && grep -q 'brain/<conversation-id>' '$W/GEMINI.md'"
+echo 'MY OWN RULES' > "$T/own-gemini"; mkdir "$T/own"; cp "$T/own-gemini" "$T/own/GEMINI.md"
+ok "init keeps a GEMINI.md the user wrote" "cd '$T/own' && '$TOOL' init && cmp -s '$T/own-gemini' '$T/own/GEMINI.md'"
 ok "the copy runs on its own" "cd '$W' && .ai/bin/ai-task status"
 ok "the git identity reaches the clone (sandboxes replace HOME)" "[ \"\$(git -C '$W/demo' config --local user.email)\" = t@example.invalid ]"
 ok "init can be rerun" "cd '$W' && .ai/bin/ai-task init"
@@ -53,6 +59,14 @@ ok "the title comes from the problem file" "grep -q '^title: \"My problem\"' $L"
 ok "the worktree is on the feature branch" "[ \"\$(git -C .tasks/$D-first/demo branch --show-current)\" = feature/first ]"
 no "the new branch has no upstream" "git -C .tasks/$D-first/demo rev-parse --abbrev-ref '@{u}'"
 ok "the clone stays on main" "[ \"\$(git -C demo branch --show-current)\" = main ]"
+# A task checkout is a worktree of the root clone, never a second clone: .git is a pointer file.
+ok "the task checkout is a worktree, not a clone" "test -f .tasks/$D-first/demo/.git && grep -q '^gitdir: .*/demo/.git/worktrees/' .tasks/$D-first/demo/.git"
+# Docs live in the workspace: harnesses (Antigravity) otherwise default to their own artifact directory.
+ok "start creates the task's docs directory" "test -d .ai/docs/$D-first"
+ok "start names the docs directory" "$A start first | grep -q 'docs: *.*/\.ai/docs/$D-first/'"
+ok "the task context names the docs directory" "grep -q 'Docs.*/\.ai/docs/$D-first/' .tasks/$D-first/CLAUDE.md"
+ok "the task context forbids a tool's artifact directory" "grep -q 'Never write them to a tool.s own artifact or conversation directory' .tasks/$D-first/CLAUDE.md"
+echo plan > .ai/docs/$D-first/plan.md
 ok "the reference file exists" "test -f .ai/instructions/reference/demo.md"
 no "a repo's .github/instructions.md is not copied" "grep -q OLD-LAYOUT-NOTES .ai/instructions/reference/demo.md"
 ok "the reference starts as the plain stub" "grep -q '^Living reference' .ai/instructions/reference/demo.md"
@@ -76,6 +90,7 @@ chmod 640 "$L"
 ok "pushed work closes, from inside the task" "cd .tasks/$D-first/demo && '$TOOL' close first"
 ok "rewriting the log's fields keeps its permissions" "ls -l $L | grep -q '^-rw-r-----'"
 ok "the problem file is archived" "test -f .ai/instructions/archive/$D-first.md"
+ok "the task's docs survive close and are tracked" "git -C .ai ls-files --error-unmatch docs/$D-first/plan.md"
 ok "the log points at the archive" "grep -q '^instructions: .ai/instructions/archive/' $L"
 ok "the log is marked done" "grep -q '^status: done' $L"
 no "the local branch is gone once pushed" "git -C demo rev-parse --verify -q feature/first"
@@ -87,6 +102,7 @@ rm .ai/instructions/first.md
 ok "start with no repos" "$A start solo --title 'No repos'"
 ok "no branch is recorded" "grep -q '^branch: *$' .ai/ai_work_logs/$D-solo.md"
 ok "a stub problem file is created" "test -s .ai/instructions/solo.md"
+ok "a task with no repos has a docs directory too" "test -d .ai/docs/$D-solo && grep -q 'Docs.*/\.ai/docs/$D-solo/' .tasks/$D-solo/CLAUDE.md"
 # A resumed session has only the files: an empty log makes start ask for the request verbatim and a plan note.
 ok "start on an empty worklog asks for the verbatim request" "$A start solo | grep -q 'word for word'"
 ok "start on an empty worklog asks for a plan note" "$A start solo | grep -q 'ai-task note solo \"plan:'"
