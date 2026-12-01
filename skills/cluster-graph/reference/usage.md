@@ -147,6 +147,18 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   down while a node drains: one replica, or every running replica on one node with no PDB selecting them; kubelet versions against the target (3 minors of skew from
   1.28, 2 before) and the one-minor-at-a-time steps. Node pool surge/max-unavailable, maintenance windows
   and the release channel are GKE settings outside the cluster's objects: the output says where to look.
+- `rbac [-n NS] [--who-can VERB RESOURCE] [--subject sa/NS/NAME|user/NAME|group/NAME]`: who can do what,
+  from the Roles, ClusterRoles and their bindings. Without options: the risky grants outside the provider's
+  defaults (bootstrap `rbac-defaults`, add-ons, `system:` subjects and kube-system are counted, `--all` lists
+  them), most dangerous first: cluster-admin or `*`/`*`/`*`, broad groups (`system:authenticated`,
+  `system:serviceaccounts`), escalate/bind, impersonate, nodes/proxy (ClusterRoleBindings only), wildcards,
+  secrets read (all, or the `resourceNames`), serviceaccounts/token, pods/exec, creating pods or workloads, and
+  bindings whose service account or role does not exist. Each finding quotes the rule, the workloads running as
+  the service account and where the binding and role are defined. `-n NS`: the namespace's access table
+  (its RoleBindings and every ClusterRoleBinding) and the service accounts with no binding, then its findings.
+  `--who-can`: the subjects allowed (`secrets`, `pods/exec`, `deployments.apps`; a bare plural takes the group
+  the cluster serves it in). `--subject`: every grant of one subject, including those through the groups every
+  service account and authenticated user belongs to. RBAC only: cloud IAM and admission policies are not seen.
 
 ## Limits
 

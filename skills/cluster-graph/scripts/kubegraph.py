@@ -3219,6 +3219,324 @@ def q_reach(g, a):
     if g.h(d_id)[0] == "fail":
         print(f"also: the destination is unhealthy: {line(g, d_id)}")
 
+# --------------------------------------------------------------------------- rbac: who can do what
+#
+# Bindings and roles come from the snapshot (Role, ClusterRole, RoleBinding, ClusterRoleBinding). An aggregated
+# ClusterRole is stored with the rules the controller filled in, so its rules are read like any other role's.
+
+BROAD_GROUPS = {"system:authenticated": "every authenticated user and service account",
+                "system:unauthenticated": "every anonymous request",
+                "system:anonymous": "every anonymous request",
+                "system:serviceaccounts": "every service account in the cluster"}
+RBAC_DEFAULT_PREFIX = ("system:", "gce:", "gke:", "gke-", "kubeadm:")
+RBAC_GROUP = "rbac.authorization.k8s.io"
+POD_STARTERS = (("pods", ""), ("deployments", "apps"), ("statefulsets", "apps"), ("daemonsets", "apps"),
+                ("replicasets", "apps"), ("jobs", "batch"), ("cronjobs", "batch"), ("replicationcontrollers", ""))
+
+
+def rbac_rule_text(r):
+    """One PolicyRule as 'verbs resources (groups) named x': the evidence quoted in every row."""
+    s = ",".join(r.get("verbs") or []) + " "
+    if r.get("nonResourceURLs") and not r.get("resources"):
+        return s + "URLs " + ",".join(r["nonResourceURLs"])
+    s += ",".join(r.get("resources") or [])
+    groups = r.get("apiGroups") or [""]
+    if groups != [""]:                       # the core group alone stays implicit
+        s += f" ({','.join(x or 'core' for x in groups)})"
+    if r.get("resourceNames"):
+        s += f" named {','.join(r['resourceNames'])}"
+    return s
+
+
+def rbac_allows(rule, verb, resource, group):
+    """Does one PolicyRule allow verb on resource ('pods', 'pods/exec') in API group group (None: any group)?"""
+    verbs = rule.get("verbs") or []
+    if "*" not in verbs and verb not in verbs:
+        return False
+    groups = rule.get("apiGroups") or []
+    if group is not None and "*" not in groups and group not in groups:
+        return False
+    res = rule.get("resources") or []
+    if "*" in res or resource in res:
+        return True
+    return "/" in resource and "*/" + resource.split("/", 1)[1] in res
+
+
+def rbac_broad(subj):
+    """What a group or user subject stands for when it covers many callers ('' when it does not)."""
+    k, _ns, name = subj
+    if k == "ServiceAccount":
+        return ""
+    if name in BROAD_GROUPS:
+        return BROAD_GROUPS[name]
+    if name.startswith("system:serviceaccounts:"):
+        return f"every service account in namespace {name.split(':', 2)[2]}"
+    return ""
+
+
+def rbac_system_subject(subj):
+    """A subject the cluster or provider runs (a service account in a system namespace, a system: user or group)."""
+    k, ns, name = subj
+    if k == "ServiceAccount":
+        return ns in SYSTEM_NS
+    return name.startswith(RBAC_DEFAULT_PREFIX) and not rbac_broad(subj)
+
+
+def rbac_default(g, i):
+    """A binding the cluster or provider installed: bootstrap defaults, managed add-ons, system names."""
+    n = g.nodes[i]
+    labels = (g.raw(i).get("metadata") or {}).get("labels") or {}
+    return ((n[3] or "") in SYSTEM_NS or n[4].startswith(RBAC_DEFAULT_PREFIX)
+            or labels.get("kubernetes.io/bootstrapping") == "rbac-defaults"
+            or "addonmanager.kubernetes.io/mode" in labels)
+
+
+def subject_text(subj):
+    k, ns, name = subj
+    return f"ServiceAccount {ns}/{name}" if k == "ServiceAccount" else f"{k} {name}"
+
+
+def rbac_grants(g):
+    """Every grant the bindings make: dicts with subject (kind, ns, name), scope (a namespace, '' = the whole
+    cluster), binding id, role id (None when the roleRef names no stored role), role text and its rules."""
+    roles = {(n[1], n[3] or "", n[4]): i for i, n in g.nodes.items() if n[1] in ("Role", "ClusterRole")}
+    out = []
+    for i, n in sorted(g.nodes.items()):
+        if n[1] not in ("RoleBinding", "ClusterRoleBinding"):
+            continue
+        o = g.raw(i)
+        if not o:
+            continue
+        rr = o.get("roleRef") or {}
+        rid = roles.get((rr.get("kind"), (n[3] or "") if rr.get("kind") == "Role" else "", rr.get("name")))
+        scope = (n[3] or "") if n[1] == "RoleBinding" else ""
+        for s in o.get("subjects") or []:
+            k = s.get("kind")
+            subj = (k, (s.get("namespace") or n[3] or "") if k == "ServiceAccount" else "", s.get("name") or "")
+            out.append({"subject": subj, "scope": scope, "binding": i, "role": rid,
+                        "role_text": f"{rr.get('kind')}/{rr.get('name')}",
+                        "rules": (g.raw(rid).get("rules") or []) if rid else None})
+    return out
+
+
+def rbac_where(scope):
+    return "the whole cluster" if not scope else f"namespace {scope}"
+
+
+def rbac_findings(g, grants):
+    """(rank, label, grant, rule text, what it means, fix) per risky grant, most dangerous first."""
+    sas = {(n[3], n[4]) for n in g.nodes.values() if n[1] == "ServiceAccount" and n[5] != "fail"}
+    collected = set(g.meta.get("namespaces") or []) or None
+    out = []
+    for gr in grants:
+        subj, scope, rules = gr["subject"], gr["scope"], gr["rules"]
+        where_ = rbac_where(scope)
+        if subj[0] == "ServiceAccount" and sas and (subj[1], subj[2]) not in sas \
+                and (collected is None or subj[1] in collected):
+            out.append((7, "missing subject", gr, "", f"{subject_text(subj)} does not exist: whoever creates it gets "
+                        f"{gr['role_text']} in {where_}", "delete the binding, or create the service account in the "
+                        "manifest that owns the binding"))
+        if rules is None:
+            out.append((7, "missing role", gr, "", f"{gr['role_text']} does not exist: the binding grants nothing now, "
+                        "and will grant whatever a role of that name holds once someone creates it",
+                        "delete the binding, or create the role it means in the same manifest"))
+            continue
+        broad = rbac_broad(subj)
+        if broad:
+            out.append((1, "broad group", gr, "; ".join(rbac_rule_text(r) for r in rules[:4]),
+                        f"{broad} gets {gr['role_text']} in {where_}",
+                        "bind the specific users, groups or service accounts that need it instead"))
+            continue
+        admin = gr["role_text"] == "ClusterRole/cluster-admin" or any(
+            "*" in (r.get("verbs") or []) and "*" in (r.get("resources") or []) and "*" in (r.get("apiGroups") or [])
+            for r in rules)
+        if admin:
+            what = ("full control of the cluster: every namespace, secret, node and RBAC object" if not scope else
+                    f"full control of namespace {scope}, its secrets and RoleBindings included (it can grant itself "
+                    "anything there)")
+            out.append((0, "cluster-admin" if not scope else "namespace admin", gr, "* * (*)", what,
+                        "bind a Role listing only the verbs and resources it uses, in the namespaces it works in"))
+            continue
+        seen = set()
+
+        def hit(rank, label, rule, what, fix, gr=gr, seen=seen):   # bound now: called in this iteration only
+            if label not in seen:
+                seen.add(label)
+                out.append((rank, label, gr, rbac_rule_text(rule), what, fix))
+
+        for r in rules:
+            if any(rbac_allows(r, v, x, RBAC_GROUP) for v in ("escalate", "bind") for x in ("roles", "clusterroles")):
+                hit(2, "escalation", r, f"can grant permissions it does not hold itself, in {where_}",
+                    "remove escalate/bind unless this subject manages RBAC (an operator's own controller)")
+            if any(rbac_allows(r, "impersonate", x, None) for x in ("users", "groups", "serviceaccounts")):
+                hit(2, "impersonation", r, f"can act as other users, groups or service accounts, in {where_}",
+                    "remove impersonate, or limit it with resourceNames to the identities it must act as")
+            # nodes are cluster-scoped: only a ClusterRoleBinding grants nodes/proxy
+            if not scope and (rbac_allows(r, "get", "nodes/proxy", "") or rbac_allows(r, "create", "nodes/proxy", "")):
+                hit(2, "kubelet access", r, "nodes/proxy reaches the kubelet API: exec into any pod on those nodes, "
+                    "around the RBAC on pods/exec", "remove nodes/proxy; metrics come from metrics.k8s.io or /metrics")
+            if "*" in (r.get("verbs") or []) or "*" in (r.get("resources") or []):
+                hit(3, "wildcard", r, f"`*` grants every current and future verb or resource it matches, in {where_}",
+                    "list the verbs and resources it uses instead of *")
+            # a read limited to named secrets is the recommended form: shown in the access table, not a finding
+            if any(rbac_allows(r, v, "secrets", "") for v in ("get", "list", "watch")) and not r.get("resourceNames"):
+                what = f"reads every secret in {where_}" + (" (list/watch return their values)"
+                                                            if not set(r.get("verbs") or []) <= {"get"} else "")
+                hit(4, "secrets read", r, what, "limit it with resourceNames to the secrets it needs, or mount them "
+                    "into the pod instead of reading them through the API")
+            if rbac_allows(r, "create", "serviceaccounts/token", ""):
+                hit(4, "token minting", r, f"mints tokens for any service account in {where_}, and so acts as them",
+                    "remove serviceaccounts/token create, or name the accounts with resourceNames")
+            if any(rbac_allows(r, v, x, "") for v in ("create", "get") for x in ("pods/exec", "pods/attach")):
+                hit(5, "pod exec", r, f"runs commands in running pods in {where_}, with the tokens and secrets "
+                    "mounted there", "keep pods/exec in a role for people who debug, not in a workload's role")
+            if any(rbac_allows(r, "create", x, gp) for x, gp in POD_STARTERS):
+                hit(6, "starts pods", r, f"can start pods in {where_} that run as any service account there and "
+                    "mount any secret there", "expected for a deployer: keep the other service accounts in those "
+                    "namespaces weaker than it")
+    out.sort(key=lambda f: (f[0], f[2]["scope"] != "", subject_text(f[2]["subject"]), f[1]))
+    return out
+
+
+def rbac_users(g, subj):
+    """Top owners of the pods that run as a service account subject."""
+    k, ns, name = subj
+    if k != "ServiceAccount":
+        return []
+    sa = next((i for i, n in g.nodes.items() if n[1] == "ServiceAccount" and n[3] == ns and n[4] == name), None)
+    tops = [g.root(s) for s, t, _d in g.inn.get(sa, []) if t == "uses" and g.nodes[s][1] == "Pod"] if sa else []
+    return list(dict.fromkeys(tops))
+
+
+def rbac_finding_rows(g, findings, cap):
+    rows = []
+    for n, (_rank, label, gr, rule, what, fix) in enumerate(findings[:cap], 1):
+        subj = gr["subject"]
+        default_sa = (f" (the default service account: every pod in {subj[1]} without serviceAccountName gets this)"
+                      if subj[0] == "ServiceAccount" and subj[2] == "default" else "")
+        rows.append(f"{n}. {label}  {subject_text(subj)}{default_sa} via {gr['binding']} -> {gr['role_text']}: {what}")
+        if rule:
+            rows.append(f"   rule: {rule}")
+        users = rbac_users(g, subj)
+        if users:
+            rows.append(f"   used by: {', '.join(users[:4])}" + (f" (+{len(users) - 4})" if len(users) > 4 else ""))
+        locs = [f"binding {where(g, gr['binding'])}"]
+        if gr["role"] and not rbac_default(g, gr["role"]):
+            locs.append(f"role {where(g, gr['role'])}")
+        locs = [x for x in locs if not x.endswith(" ")]
+        if locs:
+            rows.append(f"   {'; '.join(locs)}")
+        rows.append(f"   fix: {fix}")
+    if len(findings) > cap:
+        rows.append(f"... {len(findings) - cap} more findings (--max-rows N)")
+    return rows
+
+
+def rbac_resource_group(g, resource):
+    """'deployments.apps' -> ('deployments', 'apps'); a bare plural takes the group the cluster serves it in."""
+    base, _, sub = resource.partition("/")
+    if "." in base:
+        base, grp = base.split(".", 1)
+    else:
+        grps = sorted({k[1] for k in g.kinds if k[2] == base})
+        grp = grps[0] if len(grps) == 1 else (None if grps else "")
+    return base + (f"/{sub}" if sub else ""), grp
+
+
+def rbac_parse_subject(spec):
+    parts = spec.split("/")
+    kind = {"sa": "ServiceAccount", "serviceaccount": "ServiceAccount", "user": "User", "group": "Group"}.get(
+        parts[0].lower())
+    if kind == "ServiceAccount" and len(parts) == 3:
+        return (kind, parts[1], parts[2])
+    if kind in ("User", "Group") and len(parts) >= 2:
+        return (kind, "", "/".join(parts[1:]))
+    raise QueryError(f"--subject takes sa/NAMESPACE/NAME, user/NAME or group/NAME, not {spec}")
+
+
+def q_rbac(g, a):
+    """Who can do what: risky grants outside the provider's defaults, the access table of a namespace (-n),
+    who can do one thing (--who-can VERB RESOURCE), or everything one subject can do (--subject)."""
+    header(g)
+    grants = rbac_grants(g)
+    if not any(g.nodes[gr["binding"]][1] == "ClusterRoleBinding" for gr in grants):
+        print("note: no ClusterRoleBinding in the snapshot: cluster-wide grants are not checked (were "
+              "clusterrolebindings excluded or forbidden?)")
+    nss = a.namespace or []
+    in_scope = (lambda gr: True) if not nss else (lambda gr: gr["scope"] in ("", *nss))   # noqa: E731
+
+    if a.subject:
+        subj = rbac_parse_subject(a.subject)
+        # the groups every service account / authenticated user belongs to without a binding naming them
+        # (users and service accounts only: a group is not a member of another group)
+        implicit = {("Group", "", "system:authenticated")} if subj[0] != "Group" else set()
+        if subj[0] == "ServiceAccount":
+            implicit |= {("Group", "", "system:serviceaccounts"), ("Group", "", f"system:serviceaccounts:{subj[1]}")}
+        mine = [gr for gr in grants if (gr["subject"] == subj or gr["subject"] in implicit) and in_scope(gr)]
+        print(f"{subject_text(subj)}: {len(mine)} grants" + (", namespaces " + ",".join(nss) if nss else "")
+              + (" (a system subject: the cluster's or provider's own)" if rbac_system_subject(subj) else ""))
+        users = rbac_users(g, subj)
+        if users:
+            print(f"used by: {', '.join(users)}")
+        for gr in sorted(mine, key=lambda x: (x["scope"], x["binding"])):
+            via = "" if gr["subject"] == subj else f" (as member of {gr['subject'][2]})"
+            rules = "; ".join(rbac_rule_text(r) for r in gr["rules"]) if gr["rules"] is not None else "(role missing)"
+            print(f"  {rbac_where(gr['scope'])}: {gr['binding']} -> {gr['role_text']}{via}: {rules}")
+        found = rbac_findings(g, [gr for gr in mine if gr["subject"] == subj])
+        print("\nfindings" if found else "\nfindings: none")
+        for r in rbac_finding_rows(g, found, a.max_rows):
+            print("  " + r)
+        return
+
+    if a.who_can:
+        verb, resource = a.who_can
+        res, grp = rbac_resource_group(g, resource)
+        rows, hidden = [], 0
+        for gr in grants:
+            if gr["rules"] is None or not in_scope(gr):
+                continue
+            for r in gr["rules"]:
+                names = r.get("resourceNames")
+                if rbac_allows(r, verb, res, grp):
+                    if (rbac_default(g, gr["binding"]) or rbac_system_subject(gr["subject"])) and not a.all:
+                        hidden += 1
+                        break
+                    rows.append(f"{subject_text(gr['subject'])}  in {rbac_where(gr['scope'])}: {gr['binding']} -> "
+                                f"{gr['role_text']}: {rbac_rule_text(r)}" + (" (only those names)" if names else ""))
+                    break
+        print(f"who can {verb} {res}" + (f" ({grp})" if grp else "") + (f" in {', '.join(nss)}" if nss else "")
+              + f": {len(rows)}" + (f" (+{hidden} system or provider subjects; --all lists them)" if hidden else ""))
+        for r in sorted(rows)[:a.max_rows]:
+            print("  " + r)
+        if len(rows) > a.max_rows:
+            print(f"  ... {len(rows) - a.max_rows} more (--max-rows N)")
+        return
+
+    mine = [gr for gr in grants if in_scope(gr) and (a.all or not (rbac_default(g, gr["binding"])
+                                                                   or rbac_system_subject(gr["subject"])))]
+    hidden = len([gr for gr in grants if in_scope(gr)]) - len(mine)
+    bindings = {gr["binding"] for gr in mine}
+    print(f"rbac: {len(bindings)} bindings grant {len({gr['subject'] for gr in mine})} subjects"
+          + (f" in {', '.join(nss)} (RoleBindings there and every ClusterRoleBinding)" if nss else "")
+          + (f"; {hidden} grants by the provider's defaults or to system subjects not shown (--all)" if hidden else ""))
+    if nss:
+        print("\naccess (subject: where, binding -> role: rules)")
+        for gr in sorted(mine, key=lambda x: (subject_text(x["subject"]), x["scope"], x["binding"])):
+            rules = "; ".join(rbac_rule_text(r) for r in gr["rules"]) if gr["rules"] is not None else "(role missing)"
+            print(f"  {subject_text(gr['subject'])}: {rbac_where(gr['scope'])}, {gr['binding']} -> {gr['role_text']}: {rules}")
+        bound = {gr["subject"] for gr in grants}
+        idle = sorted(n[4] for n in g.nodes.values() if n[1] == "ServiceAccount" and n[3] in nss
+                      and ("ServiceAccount", n[3], n[4]) not in bound)
+        if idle:
+            print(f"  service accounts with no binding (only what every service account gets): {', '.join(idle)}")
+    found = rbac_findings(g, mine)
+    print(f"\nfindings, most dangerous first: {len(found)}" if found else "\nfindings: none")
+    for r in rbac_finding_rows(g, found, a.max_rows):
+        print("  " + r)
+    print("next: change the bindings and roles in the manifests named above (GitOps); RBAC is never edited on the "
+          "cluster from here")
+
+
 # --------------------------------------------------------------------------- CLI
 
 def open_graph(a):
@@ -3314,7 +3632,8 @@ def main(argv=None):
                           ("overview", q_overview, "namespaces: pods, requests vs usage, unhealthy"),
                           ("waste", q_waste, "live cost waste: idle requests, unmounted disks, LBs, TTL-less envs, blockers"),
                           ("reach", q_reach, "NetworkPolicy reachability from one workload to another"),
-                          ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew")):
+                          ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew"),
+                          ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -3335,6 +3654,10 @@ def main(argv=None):
             sp.add_argument("--min-age", type=float, default=4, help="hours before a TTL-less environment is listed")
         if name == "upgrade":
             sp.add_argument("--to", help="target Kubernetes version, e.g. 1.29 (default: the next minor of the server)")
+        if name == "rbac":
+            sp.add_argument("--who-can", nargs=2, metavar=("VERB", "RESOURCE"),
+                            help="subjects that may VERB RESOURCE (secrets, pods/exec, deployments.apps)")
+            sp.add_argument("--subject", help="everything one subject may do: sa/NAMESPACE/NAME, user/NAME, group/NAME")
         if name == "reach":
             sp.add_argument("source", help="pod, workload or Service the traffic comes from")
             sp.add_argument("dest", help="pod, workload or Service it goes to")
@@ -3345,13 +3668,14 @@ def main(argv=None):
     if a.cmd == "snapshot":
         cmd_snapshot(a)
         return 0
-    defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25}
+    defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
+                "rbac": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "upgrade") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "upgrade", "rbac") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:
