@@ -62,6 +62,7 @@ queries read the newest snapshot of the context wherever it is, one taken outsid
    | what the cluster wastes now (~$/month) | `waste` |
    | can A talk to B (NetworkPolicy, DNS) | `reach A B` (`--port N`) |
    | what blocks or breaks an upgrade | `upgrade --to 1.N` (removed APIs, drains, one-replica downtime, skew) |
+   | who can do what (RBAC) | `rbac` (risky grants), `rbac -n NS`, `rbac --who-can VERB RESOURCE`, `rbac --subject sa/NS/NAME` |
 
    Helm releases are objects too (`Release/NS/NAME`, from Helm's release Secrets: status per revision,
    linked to what they deployed), and Argo CD Applications / Flux HelmReleases and Kustomizations link to

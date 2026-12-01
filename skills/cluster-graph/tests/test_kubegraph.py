@@ -973,6 +973,214 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+def rbac_obj(kind, name, ns=None, defaults=False, **body):
+    md = {"name": name, "creationTimestamp": "2026-10-01T00:00:00Z"}
+    if ns:
+        md["namespace"] = ns
+    if defaults:
+        md["labels"] = {"kubernetes.io/bootstrapping": "rbac-defaults"}
+    return {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": kind, "metadata": md, **body}
+
+
+def binding(kind, name, role_kind, role, subjects, ns=None, defaults=False):
+    subs = []
+    for s in subjects:
+        k, _, rest = s.partition(":")
+        if k == "sa":
+            sns, sname = rest.split("/")
+            subs.append({"kind": "ServiceAccount", "namespace": sns, "name": sname})
+        else:
+            subs.append({"kind": k, "apiGroup": "rbac.authorization.k8s.io", "name": rest})
+    return rbac_obj(kind, name, ns, defaults, roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": role_kind,
+                                                        "name": role}, subjects=subs)
+
+
+class Rbac(unittest.TestCase):
+    """`rbac`: who can do what, risky grants first, from one snapshot (2026-12-01). The fixture leaves out the
+    cluster-scoped RBAC objects (too many), so the risky ones are added here."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-rbac-")
+        snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, snap)
+
+        def write(name, items, append=False):
+            p = os.path.join(snap, name)
+            data = {"kind": "List", "items": []}
+            if append:
+                with open(p) as f:
+                    data = json.load(f)
+            data["items"] += items
+            with open(p, "w") as f:
+                json.dump(data, f)
+
+        R = "rbac.authorization.k8s.io"
+        write("clusterroles.rbac.authorization.k8s.io.json", [
+            rbac_obj("ClusterRole", "cluster-admin", defaults=True, rules=[
+                {"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}, {"nonResourceURLs": ["*"], "verbs": ["*"]}]),
+            rbac_obj("ClusterRole", "view", defaults=True, rules=[
+                {"apiGroups": [""], "resources": ["pods", "services", "configmaps"], "verbs": ["get", "list", "watch"]}]),
+            rbac_obj("ClusterRole", "rbac-manager", rules=[
+                {"apiGroups": [R], "resources": ["roles", "rolebindings"], "verbs": ["get", "list", "create", "bind", "escalate"]}]),
+            rbac_obj("ClusterRole", "node-debug", rules=[{"apiGroups": [""], "resources": ["nodes/proxy"], "verbs": ["get"]}]),
+            rbac_obj("ClusterRole", "secret-reader-all", rules=[
+                {"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "list", "watch"]}]),
+            rbac_obj("ClusterRole", "token-minter", rules=[
+                {"apiGroups": [""], "resources": ["serviceaccounts/token"], "verbs": ["create"]}]),
+            rbac_obj("ClusterRole", "impersonator", rules=[
+                {"apiGroups": [""], "resources": ["users", "groups", "serviceaccounts"], "verbs": ["impersonate"]}]),
+        ])
+        write("clusterrolebindings.rbac.authorization.k8s.io.json", [
+            binding("ClusterRoleBinding", "system:basic-user", "ClusterRole", "system:basic-user",
+                    ["Group:system:authenticated"], defaults=True),
+            binding("ClusterRoleBinding", "minikube-rbac", "ClusterRole", "cluster-admin", ["sa:kube-system/default"]),
+            binding("ClusterRoleBinding", "ci-admin", "ClusterRole", "cluster-admin", ["sa:kg-faults/default"]),
+            binding("ClusterRoleBinding", "everyone-view", "ClusterRole", "view", ["Group:system:authenticated"]),
+            binding("ClusterRoleBinding", "rbac-manager", "ClusterRole", "rbac-manager", ["User:ops@example.com"]),
+            binding("ClusterRoleBinding", "node-debug", "ClusterRole", "node-debug", ["sa:kg-faults/ghost"]),
+            binding("ClusterRoleBinding", "secret-sync", "ClusterRole", "secret-reader-all", ["sa:kg-helm/deployer"]),
+            binding("ClusterRoleBinding", "impersonate", "ClusterRole", "impersonator", ["Group:platform-team"]),
+        ])
+        write("roles.rbac.authorization.k8s.io.json", [
+            rbac_obj("Role", "deployer", "kg-helm", rules=[
+                {"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["create", "get", "list", "patch"]},
+                {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["kg-shop-db"], "verbs": ["get"]},
+                {"apiGroups": [""], "resources": ["pods/exec"], "verbs": ["create"]}]),
+            rbac_obj("Role", "ns-admin", "kg-net", rules=[{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]),
+            rbac_obj("Role", "wide", "kg-net", rules=[{"apiGroups": [""], "resources": ["*"], "verbs": ["get", "list"]}]),
+        ], append=True)
+        write("rolebindings.rbac.authorization.k8s.io.json", [
+            binding("RoleBinding", "deployer", "Role", "deployer", ["sa:kg-helm/deployer"], ns="kg-helm"),
+            binding("RoleBinding", "alice-admin", "Role", "ns-admin", ["User:alice@example.com"], ns="kg-net"),
+            binding("RoleBinding", "wide-reader", "Role", "wide", ["sa:kg-net/default"], ns="kg-net"),
+            binding("RoleBinding", "stale", "Role", "gone", ["sa:kg-quota/default"], ns="kg-quota"),
+            binding("RoleBinding", "old-ci", "Role", "ci-runner", ["sa:kg-quota/old-ci"], ns="kg-quota"),
+            binding("RoleBinding", "token-minter", "ClusterRole", "token-minter", ["User:ci-bot@example.com"], ns="kg-faults"),
+        ], append=True)
+        write("serviceaccounts.json", [{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {
+            "name": "deployer", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"}}], append=True)
+        # kg-shop's pods run as the deployer service account
+        p = os.path.join(snap, "pods.json")
+        with open(p) as f:
+            data = json.load(f)
+        for it in data["items"]:
+            if it["metadata"]["name"].startswith("kg-shop-"):
+                it["spec"]["serviceAccountName"] = "deployer"
+        with open(p, "w") as f:
+            json.dump(data, f)
+        cls.db = os.path.join(cls.tmp, "r.db")
+        rc, out = run("snapshot", "--from", snap, "--db", cls.db)
+        assert rc == 0, out
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "rbac.yaml"), "w") as f:
+            f.write("apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: ci-admin\n"
+                    "roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}\n"
+                    "subjects: [{kind: ServiceAccount, name: default, namespace: kg-faults}]\n"
+                    "---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: deployer\n"
+                    "  namespace: kg-helm\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def q(self, *argv, rc=0):
+        code, out = run("rbac", *argv, "--db", self.db, "--no-refresh")
+        self.assertEqual(code, rc, out)
+        return out
+
+    def test_risky_grants_most_dangerous_first(self):
+        out = self.q("--repo", self.repo)
+        order = ["1. cluster-admin  ServiceAccount kg-faults/default (the default service account: every pod in "
+                 "kg-faults without serviceAccountName gets this) via ClusterRoleBinding/ci-admin -> "
+                 "ClusterRole/cluster-admin: full control of the cluster",
+                 "namespace admin  User alice@example.com via RoleBinding/kg-net/alice-admin -> Role/ns-admin: full "
+                 "control of namespace kg-net",
+                 "broad group  Group system:authenticated via ClusterRoleBinding/everyone-view -> ClusterRole/view: "
+                 "every authenticated user and service account gets ClusterRole/view in the whole cluster",
+                 "impersonation  Group platform-team via ClusterRoleBinding/impersonate",
+                 "kubelet access  ServiceAccount kg-faults/ghost via ClusterRoleBinding/node-debug",
+                 "escalation  User ops@example.com via ClusterRoleBinding/rbac-manager",
+                 "wildcard  ServiceAccount kg-net/default",
+                 "secrets read  ServiceAccount kg-helm/deployer via ClusterRoleBinding/secret-sync -> "
+                 "ClusterRole/secret-reader-all: reads every secret in the whole cluster (list/watch return their values)",
+                 "secrets read  ServiceAccount kg-net/default",
+                 "token minting  User ci-bot@example.com via RoleBinding/kg-faults/token-minter -> "
+                 "ClusterRole/token-minter: mints tokens for any service account in namespace kg-faults",
+                 "pod exec  ServiceAccount kg-helm/deployer",
+                 "starts pods  ServiceAccount kg-helm/deployer",
+                 "missing subject  ServiceAccount kg-faults/ghost via ClusterRoleBinding/node-debug -> ClusterRole/node-debug: "
+                 "ServiceAccount kg-faults/ghost does not exist: whoever creates it gets ClusterRole/node-debug",
+                 "missing role  ServiceAccount kg-quota/default (the default service account: every pod in kg-quota "
+                 "without serviceAccountName gets this) via RoleBinding/kg-quota/stale -> Role/gone: Role/gone does not "
+                 "exist: the binding grants nothing now"]
+        at = [out.find(s) for s in order]
+        self.assertTrue(all(x >= 0 for x in at), [s for s, x in zip(order, at, strict=True) if x < 0])
+        self.assertEqual(at, sorted(at))
+        self.assertIn("findings, most dangerous first: 17", out)
+        # get limited to named secrets is the recommended form, not a finding
+        self.assertNotIn("secrets read  ServiceAccount kg-helm/deployer via RoleBinding/kg-helm/deployer", out)
+        # a Role cannot grant cluster-scoped nodes/proxy, even through `*`
+        self.assertNotIn("kubelet access  ServiceAccount kg-net/default", out)
+        self.assertIn("missing subject  ServiceAccount kg-quota/old-ci via RoleBinding/kg-quota/old-ci", out)
+        self.assertIn("missing role  ServiceAccount kg-quota/old-ci via RoleBinding/kg-quota/old-ci", out)
+        self.assertIn("   rule: create pods/exec", out)                     # the rule quoted as evidence
+        self.assertIn("   rule: create,get,list,patch deployments (apps)", out)
+        self.assertIn("   used by: Deployment/kg-helm/kg-shop", out)        # pods running as the subject
+        self.assertIn("   binding defined at rbac.yaml:2", out)
+        self.assertIn("role defined at rbac.yaml:9", out)
+        self.assertIn("fix: bind a Role listing only the verbs and resources it uses", out)
+        # the provider's defaults and system subjects are counted, not listed
+        self.assertNotIn("minikube-rbac", out)
+        self.assertNotIn("system:basic-user", out)
+        self.assertNotIn("token-cleaner", out)
+        self.assertIn("grants by the provider's defaults or to system subjects not shown (--all)", out)
+
+    def test_namespace_access_table(self):
+        out = self.q("-n", "kg-helm", "--no-repo")
+        self.assertIn("in kg-helm (RoleBindings there and every ClusterRoleBinding)", out)
+        self.assertIn("  ServiceAccount kg-helm/deployer: namespace kg-helm, RoleBinding/kg-helm/deployer -> Role/deployer: "
+                      "create,get,list,patch deployments (apps); get secrets named kg-shop-db; create pods/exec", out)
+        self.assertIn("  ServiceAccount kg-faults/default: the whole cluster, ClusterRoleBinding/ci-admin", out)
+        self.assertNotIn("alice", out)                                     # her RoleBinding is in kg-net
+        self.assertIn("service accounts with no binding (only what every service account gets): default", out)
+
+    def test_who_can(self):
+        out = self.q("--who-can", "get", "secrets", "-n", "kg-helm", "--no-repo")
+        self.assertIn("who can get secrets in kg-helm: 3 (+1 system or provider subjects; --all lists them)", out)
+        self.assertIn("ServiceAccount kg-helm/deployer  in namespace kg-helm: RoleBinding/kg-helm/deployer -> Role/deployer: "
+                      "get secrets named kg-shop-db (only those names)", out)
+        self.assertIn("ServiceAccount kg-faults/default  in the whole cluster: ClusterRoleBinding/ci-admin", out)
+        self.assertNotIn("kg-net/default", out)                            # its Role is in kg-net
+        out = self.q("--who-can", "create", "deployments", "--no-repo")
+        self.assertIn("who can create deployments (apps):", out)
+        self.assertIn("Role/deployer: create,get,list,patch deployments (apps)", out)
+        self.assertNotIn("kg-net/default ", out)                           # core-group wildcard: not apps
+
+    def test_one_subject(self):
+        out = self.q("--subject", "sa/kg-faults/default", "--no-repo")
+        self.assertIn("ServiceAccount kg-faults/default: 3 grants", out)    # with system:basic-user, a default
+        self.assertIn("used by: ", out)
+        self.assertIn("the whole cluster: ClusterRoleBinding/everyone-view -> ClusterRole/view (as member of "
+                      "system:authenticated)", out)
+        self.assertIn("1. cluster-admin  ServiceAccount kg-faults/default", out)
+        out = self.q("--subject", "user/ops@example.com", "--no-repo")
+        self.assertIn("User ops@example.com: 3 grants", out)            # its own + 2 through system:authenticated
+        self.assertIn("1. escalation  User ops@example.com", out)
+        out = self.q("--subject", "group/platform-team", "--no-repo")
+        self.assertIn("Group platform-team: 1 grants", out)              # a group is in no other group
+        self.assertNotIn("system:authenticated", out)
+        self.q("--subject", "kg-faults/default", rc=1)
+
+    def test_no_cluster_bindings_collected(self):
+        rc, out = run("snapshot", "--from", FIXTURE, "--db", os.path.join(self.tmp, "plain.db"))
+        self.assertEqual(rc, 0, out)
+        rc, out = run("rbac", "--db", os.path.join(self.tmp, "plain.db"), "--no-refresh", "--no-repo")
+        self.assertIn("note: no ClusterRoleBinding in the snapshot", out)
+        self.assertIn("findings: none", out)
+
+
 def argparse_ns(**kw):
     import argparse
     return argparse.Namespace(db=None, **kw)

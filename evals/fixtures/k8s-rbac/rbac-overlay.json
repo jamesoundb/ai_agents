@@ -1,0 +1,306 @@
+{
+ "append": {
+  "clusterroles.rbac.authorization.k8s.io.json": [
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRole",
+    "metadata": {
+     "name": "cluster-admin",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "labels": {
+      "kubernetes.io/bootstrapping": "rbac-defaults"
+     }
+    },
+    "rules": [
+     {
+      "apiGroups": [
+       "*"
+      ],
+      "resources": [
+       "*"
+      ],
+      "verbs": [
+       "*"
+      ]
+     },
+     {
+      "nonResourceURLs": [
+       "*"
+      ],
+      "verbs": [
+       "*"
+      ]
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRole",
+    "metadata": {
+     "name": "view",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "labels": {
+      "kubernetes.io/bootstrapping": "rbac-defaults"
+     }
+    },
+    "rules": [
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resources": [
+       "pods",
+       "services",
+       "configmaps"
+      ],
+      "verbs": [
+       "get",
+       "list",
+       "watch"
+      ]
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRole",
+    "metadata": {
+     "name": "secret-reader-all",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    },
+    "rules": [
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resources": [
+       "secrets"
+      ],
+      "verbs": [
+       "get",
+       "list",
+       "watch"
+      ]
+     }
+    ]
+   }
+  ],
+  "clusterrolebindings.rbac.authorization.k8s.io.json": [
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+     "name": "system:basic-user",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "labels": {
+      "kubernetes.io/bootstrapping": "rbac-defaults"
+     }
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "ClusterRole",
+     "name": "system:basic-user"
+    },
+    "subjects": [
+     {
+      "kind": "Group",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "name": "system:authenticated"
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+     "name": "minikube-rbac",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "ClusterRole",
+     "name": "cluster-admin"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "namespace": "kube-system",
+      "name": "default"
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+     "name": "ci-admin",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "ClusterRole",
+     "name": "cluster-admin"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "namespace": "kg-faults",
+      "name": "default"
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+     "name": "everyone-view",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "ClusterRole",
+     "name": "view"
+    },
+    "subjects": [
+     {
+      "kind": "Group",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "name": "system:authenticated"
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "ClusterRoleBinding",
+    "metadata": {
+     "name": "secret-sync",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "ClusterRole",
+     "name": "secret-reader-all"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "namespace": "kg-helm",
+      "name": "deployer"
+     }
+    ]
+   }
+  ],
+  "roles.rbac.authorization.k8s.io.json": [
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "Role",
+    "metadata": {
+     "name": "deployer",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "namespace": "kg-helm"
+    },
+    "rules": [
+     {
+      "apiGroups": [
+       "apps"
+      ],
+      "resources": [
+       "deployments"
+      ],
+      "verbs": [
+       "create",
+       "get",
+       "list",
+       "patch"
+      ]
+     },
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resources": [
+       "secrets"
+      ],
+      "resourceNames": [
+       "kg-shop-db"
+      ],
+      "verbs": [
+       "get"
+      ]
+     },
+     {
+      "apiGroups": [
+       ""
+      ],
+      "resources": [
+       "pods/exec"
+      ],
+      "verbs": [
+       "create"
+      ]
+     }
+    ]
+   }
+  ],
+  "rolebindings.rbac.authorization.k8s.io.json": [
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "RoleBinding",
+    "metadata": {
+     "name": "deployer",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "namespace": "kg-helm"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "Role",
+     "name": "deployer"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "namespace": "kg-helm",
+      "name": "deployer"
+     }
+    ]
+   },
+   {
+    "apiVersion": "rbac.authorization.k8s.io/v1",
+    "kind": "RoleBinding",
+    "metadata": {
+     "name": "old-ci",
+     "creationTimestamp": "2026-10-01T00:00:00Z",
+     "namespace": "kg-helm"
+    },
+    "roleRef": {
+     "apiGroup": "rbac.authorization.k8s.io",
+     "kind": "Role",
+     "name": "ci-runner"
+    },
+    "subjects": [
+     {
+      "kind": "ServiceAccount",
+      "namespace": "kg-helm",
+      "name": "old-ci"
+     }
+    ]
+   }
+  ],
+  "serviceaccounts.json": [
+   {
+    "apiVersion": "v1",
+    "kind": "ServiceAccount",
+    "metadata": {
+     "name": "deployer",
+     "namespace": "kg-helm",
+     "creationTimestamp": "2026-10-01T00:00:00Z"
+    }
+   }
+  ]
+ },
+ "pods_service_account": {
+  "kg-helm": {
+   "kg-shop-": "deployer"
+  }
+ }
+}
