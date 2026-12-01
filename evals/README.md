@@ -223,6 +223,12 @@ What the CLI does that the Antigravity runner does not (2.1.331, checked by runn
   in `flags:` (`i`, `m`, `s`; `run_agy.py` applies the same set). Lookaheads work.
 - **`max_turns` is enforced**, `env:` takes `EVAL_*` keys only, and `--case` matches the case
   `name:` (`run_evals.py` takes directory globs and does the mapping).
+- **Runs are rooted under `$TMPDIR`, and on Linux the sandbox denies Bash every write below
+  `/tmp`, `/var/tmp`, `/dev/shm` and `/run/shm`** (2.1.310+, anthropics/claude-code#104631), so a
+  run there has a read-only workspace, `$TMPDIR` and HOME, and every Bash call exits 1. `run_evals.py`
+  therefore hands the CLI `TMPDIR=$XDG_CACHE_HOME/claude-evals-tmp` (`~/.cache/...` by default;
+  a `TMPDIR` already outside those four is kept), where `--keep-temp` workspaces land too. A bare
+  `claude plugin eval .` still has the read-only workspace.
 
 Exit codes: `0` every case scored 1.0, `1` a case scored lower or did not load, `2` setup.
 
@@ -433,6 +439,11 @@ Known limits on Claude Code:
   2026-11-28; before that `snapshot` died with an OSError traceback, agents read
   `cluster-snapshot/*.json` by hand and `01-uses-waste` / `01-uses-reach` failed for that reason
   alone). In an ordinary sandboxed session `$TMPDIR` persists and kubegraph keeps its snapshot there.
+  **Since 2026-12-01 `run_evals.py` roots the runs outside the denied temp directories** (see
+  Running): probed on 2.1.333, the workspace, `$TMPDIR` and HOME are writable and keep their files
+  between calls, and Bash results exit 0 (only `home/.bashrc: Permission denied` remains). `/tmp`
+  still empties between calls, the network stays closed, and the in-memory `--from` path is kept
+  for bare `claude plugin eval` runs.
 - The eval-time plugin `agent` setting is undocumented; see Running.
 
 Also verified: the fixture provokes every behavior its graders assert on (each checked
