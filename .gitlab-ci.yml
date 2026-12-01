@@ -79,6 +79,11 @@ default:
     - *git-install
     - *pip-lock
     - pip install --quiet -r skills/code-graph/scripts/requirements.txt
+    # The language pack fetches each grammar (and its parsers.json manifest) from GitHub release
+    # assets on first parse, and does not retry. A transient non-JSON reply ("JSON parse error:
+    # expected value" in get_parser) failed engine-tests mid-suite twice on 2026-12-01 (pipelines
+    # 3137899266, 3139381191). Fetch every grammar here, with retries, so the tests never download.
+    - for i in 1 2 3; do skills/code-graph/scripts/run.sh --setup && break; [ "$i" -lt 3 ] || exit 1; echo "grammar download failed (attempt $i of 3); retrying in 15s"; sleep 15; done
 
 # Pinned lint tools, so a new ruff/shellcheck release cannot turn a green pipeline red by itself.
 .lint-tools:
