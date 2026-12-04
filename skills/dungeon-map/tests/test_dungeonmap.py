@@ -24,8 +24,10 @@ GITEA = json.load(open(os.path.join(HERE, "fixture", "gitea", "responses.json"),
 # numpy, github.com/google/uuid, bitnami redis, the dns registry module, golang/debian images).
 PLANTED = {
     # the mock applications (skills/compass/tests/mock_apps.json): clones through a variable and a
-    # literal for-loop, a chart from a private chart repository; left-pad-fork matches by name only
-    ("storefront", "cart-lib", "go"), ("storefront", "storefront-fixtures", "script"),
+    # literal for-loop, a chart from a private chart repository; left-pad-fork matches by name only;
+    # cart-testkit is a Go module only cart-lib's tests need (build-verify's removal candidate)
+    ("storefront", "cart-lib", "go"), ("cart-lib", "cart-testkit", "go"), ("recommender", "base-image", "image"),
+    ("storefront", "storefront-fixtures", "script"),
     ("storefront", "pricing-stub", "script"), ("storefront", "inventory-stub", "script"),
     ("catalog-env", "catalog-api", "helm-values"), ("catalog-env", "helm-charts", "helmfile"),
     ("ledger-ui", "base-image", "image"), ("ledger-ui", "chart-widgets", "npm"), ("ledger-ui", "icons", "npm"),
@@ -162,9 +164,20 @@ class GiteaFixture(Tmp):
     def test_every_planted_edge_and_no_decoy(self):
         rc, out = self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("105 repos (105 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("108 repos (108 scanned, 0 unchanged, 0 failed, 1 incomplete)", out)
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), PLANTED)
+
+    def test_the_loaded_map_answers_identity_lookups(self):
+        """build-verify maps what a build fetched back to repositories with the map's own rules."""
+        self.replay(GITEA, "localhost:3300/dmtest", "gitea")
+        m = dm.load_map(self.cache)
+        self.assertEqual(m.lookup("go", "localhost/dmtest/cart-lib"),
+                         ({"localhost:3300/dmtest/cart-lib"}, "exact"))
+        self.assertEqual(m.lookup("npm", "@dmtest/chart-widgets"), ({"localhost:3300/dmtest/chart-widgets"}, "exact"))
+        self.assertEqual(m.lookup("go", "github.com/nobody/nothing"), (set(), ""))
+        self.assertTrue(m.internal("go", "localhost/dmtest/not-in-the-map"))
+        self.assertEqual(m.internal("go", "github.com/nobody/nothing"), "")
 
     def test_metadata(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -187,10 +200,10 @@ class GiteaFixture(Tmp):
                         r["updated_at"] = "2030-01-01T00:00:00Z"
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
         self.assertEqual(rc, 0, out)
-        self.assertIn("105 repos (1 scanned, 104 unchanged, 0 failed, 1 incomplete)", out)
+        self.assertIn("108 repos (1 scanned, 107 unchanged, 0 failed, 1 incomplete)", out)
         self.assertEqual(edges(dm.load_map(self.cache)), PLANTED)  # reused rows keep their edges
         rc, out = self.replay(changed, "localhost:3300/dmtest", "gitea")
-        self.assertIn("(0 scanned, 105 unchanged", out)
+        self.assertIn("(0 scanned, 108 unchanged", out)
 
     def test_no_credentials_in_the_map(self):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
@@ -205,7 +218,7 @@ class GiteaFixture(Tmp):
         self.replay(GITEA, "localhost:3300/dmtest", "gitea")
         rc, out = run("--cache", self.cache, "maps")
         self.assertEqual(rc, 0)
-        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+105 repos\s+132 edges out.*gaps: 1 incomplete, 8 unresolved")
+        self.assertRegex(out, r"localhost:3300/dmtest\s+gitea\s+108 repos\s+134 edges out.*gaps: 1 incomplete, 8 unresolved")
 
 
 def gh_repo(name, **kw):
@@ -463,7 +476,7 @@ class Completeness(Tmp):
     def test_scanner_version_change_rescans_every_repository(self):
         self.build()
         rc, out = self.build()
-        self.assertIn("(0 scanned, 105 unchanged", out)
+        self.assertIn("(0 scanned, 108 unchanged", out)
         old = dm.SCANNER
         try:
             dm.SCANNER = old + 1
@@ -471,7 +484,7 @@ class Completeness(Tmp):
         finally:
             dm.SCANNER = old
         self.assertIn(f"scanner {old} -> {old + 1}: rescanning every repository", out)
-        self.assertIn("(105 scanned, 0 unchanged", out)
+        self.assertIn("(108 scanned, 0 unchanged", out)
 
     def test_a_map_from_before_scanner_versions_is_rescanned(self):
         self.build()
@@ -483,7 +496,7 @@ class Completeness(Tmp):
         self.assertEqual(dm.load_map(self.cache).repos["localhost:3300/dmtest/big-monorepo"]["gaps"], [])
         rc, out = self.build()
         self.assertIn(f"scanner 1 -> {dm.SCANNER}", out)
-        self.assertIn("(105 scanned, 0 unchanged", out)
+        self.assertIn("(108 scanned, 0 unchanged", out)
 
     def test_reused_repositories_keep_their_gaps(self):
         self.build()

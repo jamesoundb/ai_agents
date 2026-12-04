@@ -1,5 +1,5 @@
 {
-  "_about": "Answer keys for the mock applications in skills/dungeon-map/tests/org/, written before compass ran on them. Each lists every repository the application's environment needs (owner/name on localhost:3300) and why. test_compass's test_mock_applications_against_their_answer_keys checks recall (every needed repository is in the closure or named in a gap), precision (nothing else is in the closure) and the verdict. `gap_names` and `accepted_extra` were added after the first run: the text by which a gap names a needed repository compass cannot reach, and a repository in the closure the key does not need, with the reason it is accepted.",
+  "_about": "Answer keys for the mock applications in skills/dungeon-map/tests/org/, written before compass ran on them. Each lists every repository the application's environment needs (owner/name on localhost:3300) and why. test_compass's test_mock_applications_against_their_answer_keys checks recall (every needed repository is in the closure or named in a gap), precision (nothing else is in the closure) and the verdict. `gap_names` and `accepted_extra` were added after the first run: the text by which a gap names a needed repository compass cannot reach, and a repository in the closure the key does not need, with the reason it is accepted. `resolution_only` and `runtime_only` were added for build-verify (skills/build-verify/tests): repositories the environment needs that no manifest at the default branch names, so compass cannot find them and its test does not ask for them; build-verify must, by resolving the build or through the code-graph runtime pass.",
   "storefront": {
     "kinds": "build,dev",
     "needs": {
@@ -12,6 +12,12 @@
     "verdict": "incomplete",
     "gap_names": {
       "shared/telemetry": "localhost:3300/shared is not in the map"
+    },
+    "accepted_extra": {
+      "dmtest/cart-testkit": "cart-lib's go.mod requires it for cart-lib's own tests; no package of it is compiled for storefront. build-verify lists it as a removal candidate (go list -m all has it, go list -deps does not), the gitkit case of fluxcd/flux2."
+    },
+    "runtime_only": {
+      "dmtest/recommender": "main.go calls it through RECOMMENDER_URL (default http://recommender:9000)"
     }
   },
   "catalog-env": {
@@ -34,6 +40,9 @@
       "dmtest/base-image": "Dockerfile FROM"
     },
     "verdict": "complete",
+    "resolution_only": {
+      "dmtest/date-utils": "the published @dmtest/chart-widgets@2.0.3 depends on @dmtest/date-utils; chart-widgets' default branch no longer declares it"
+    },
     "accepted_extra": {
       "dmtest/left-pad-fork": "left-pad matched the org's fork by name only (the edge says so); ledger-ui has no .npmrc, so npm takes the public package. Dropping such matches would lose internal unscoped packages of teams that set the registry in ~/.npmrc."
     }

@@ -304,6 +304,7 @@ the actual cause. To fix it:
 | [ai-task](skills/ai-task/README.md) | Task workspaces over cloned repositories, or none: worktrees, a problem definition and a worklog per problem. Start with its [README](skills/ai-task/README.md) |
 | [dungeon-map](skills/dungeon-map/SKILL.md) | Map of every repository in a GitHub org, GitLab group (subgroups as their own graphs) or Gitea org, read through `gh`/`glab`/`gt api` without cloning: metadata, README summary and cross-repository edges (submodules, packages, Helm, Terraform, CI includes, workflow `uses:`, base images) with file:line; incremental rebuilds; `build`, `maps` |
 | [compass](skills/compass/SKILL.md) | Queries the dungeon map: `plan` proposes the repositories a problem needs with reasons and related dependencies, `find`, `show`, `handoff` prints the `ai-task clone`/`start` commands (skips present clones, flags basename clashes), `seed` writes map facts into the repository's reference note; `deps` lists every repository an environment needs with a completeness verdict. [Developer guide](docs/dungeon-map-compass.md) |
+| [build-verify](skills/build-verify/SKILL.md) | The second pass after compass, in the cloned workspace: resolves what an application's build really fetches (`go list -deps`, lockfiles, npm and pip dry runs in a temporary directory, Maven, submodules, Dockerfiles, `helm template`, `kustomize build`) without running any build script, and compares it with compass's closure: misses with the map's likely cause and the `ai-task clone` command, removal candidates, and runtime dependencies found through code-graph. [Developer guide](docs/dungeon-map-compass.md#verify-a-cloned-environment) |
 | [bug-fix](skills/bug-fix/SKILL.md) | Bug-fix procedure: checklist of every case the report names, a failing test per case, the cause fixed at every site, each case proven |
 | [install-agents](skills/install-agents/SKILL.md) | Bootstrap: lets the harness install/update/remove this repo's agents and skills via `install.sh` (not installed into target projects) |
 | [terraform-review](skills/terraform-review/SKILL.md) | Deterministic Terraform/GCP review: Google style rules, security rules, configurable policy from `tfreview.json`; optional terraform/tflint/trivy; CI gate |
@@ -445,6 +446,7 @@ skills/ai-task/tests/run_tests.sh       # ai-task: workspace, task lifecycle, re
 python3 skills/cluster-graph/tests/test_kubegraph.py   # cluster-graph: one test per troubleshooting case
 python3 skills/dungeon-map/tests/test_dungeonmap.py    # dungeon-map: Gitea replay, GitHub/GitLab API shapes, extractors
 python3 skills/compass/tests/test_compass.py           # compass: plan, handoff states, seed, stale map
+python3 skills/build-verify/tests/test_buildverify.py # build-verify: resolvers, mock apps, stale map, runtime pass
 python3 tools/ci/test_create_release.py # the release job's API call, against a local stand-in
 python3 tools/ci/test_setup_runner.py   # the project runner's set-up, with a stand-in glab
 tools/ci/smoke.sh                       # every skill script runs on fixtures and synthetic data

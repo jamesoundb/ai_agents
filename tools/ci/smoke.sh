@@ -62,6 +62,9 @@ echo "== dungeon-map -> compass on the saved Gitea org (offline, no provider API
 DM="$S/dungeon-map/scripts/run.sh"
 step "build --from the fixture" "$DM" --cache "$WORK/dm" build localhost:3300/dmtest --provider gitea --from "$S/dungeon-map/tests/fixture/gitea"
 step "maps, compass plan and show" sh -c "'$DM' --cache '$WORK/dm' maps && '$S/compass/scripts/run.sh' plan 'refunds fail' --cache '$WORK/dm' && '$S/compass/scripts/run.sh' show payments-api --cache '$WORK/dm'"
+mkdir -p "$WORK/bv"
+# build-verify on the eval's workspace: ledger-ui cloned with a committed lockfile (no resolver, no network)
+step "build-verify check, a miss from the lockfile" sh -c "cd '$WORK/bv' && EVAL_REPO_ROOT='$REPO' '$REPO/evals/build-verify-ledger/scaffold.sh' >/dev/null && '$S/build-verify/scripts/run.sh' --cache '$WORK/bv/home/.cache/dungeon-map' check ledger-ui --no-runtime | grep -q 'clone: .ai/bin/ai-task clone http://localhost:3300/dmtest/date-utils.git'"
 
 echo "== reviews on the fixture =="
 review "terraform-review on fixture/infra"  "$S/terraform-review/scripts/run.sh" "$FIX/infra" --no-tools

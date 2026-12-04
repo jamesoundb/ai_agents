@@ -4228,6 +4228,10 @@ class Map:
         self.pins = {}     # repo key -> [(tool and version, file, line)]: the toolchain it expects
         self.registries = None  # Registries: what is published where, and registries.json
         self.provenance_gaps = []  # registry lookups skipped (not logged in, no CLI): run.sh provenance
+        # (ns, ident) -> ({repo keys}, how) and (ns, ident) -> why it is the org's ("" if not),
+        # with load_map's matching rules: build-verify maps fetched dependencies back through them
+        self.lookup = lambda ns, ident: (set(), "")
+        self.internal = lambda ns, ident: ""
 
     def out_edges(self, key):
         return [e for e in self.edges if e["src"] == key]
@@ -4611,6 +4615,8 @@ def load_map(cache=None, hosts=None):
                             "heuristic": via in HEURISTIC_VIAS, "registry": reg or used})
             edge_at[(src, dst, via)] = m.edges[-1]
     apply_provenance(m, lookup)
+    # build-verify maps what a build really fetched back to repositories with the same rules
+    m.lookup, m.internal = lookup, internal
     linked = {(e["src"], e["dst"]) for e in m.edges}
     for src, via, ns, ident, f, line, detail, gk in lock_rows:
         dsts, how = lookup(ns, ident)
