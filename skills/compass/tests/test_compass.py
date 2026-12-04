@@ -53,10 +53,15 @@ class Compass(unittest.TestCase):
         self.ws = tempfile.mkdtemp(prefix="ws-", dir=self.tmp)
         subprocess.run([AI_TASK, "init"], cwd=self.ws, check=True, capture_output=True)
         self.cwd = os.getcwd()
+        # The workspace is the scratch one this test made: a developer's exported AI_WORKSPACE
+        # would win over the working directory, and seed would write into that workspace.
+        self.ai_workspace = os.environ.pop("AI_WORKSPACE", None)
         os.chdir(self.ws)
 
     def tearDown(self):
         os.chdir(self.cwd)
+        if self.ai_workspace is not None:
+            os.environ["AI_WORKSPACE"] = self.ai_workspace
 
     def c(self, *argv):
         return run(*argv[:1], "--cache", self.cache, *argv[1:])
