@@ -10,6 +10,17 @@
 # Remove this entry when BASH32_IMAGE moves to a rebuilt digest.
 CVE-2026-124709 exp:2026-12-10
 
+# BASH32_IMAGE (as above) also has, reported from 2026-12-04, with still no rebuilt digest:
+# - CVE-2026-107494: OpenSSL QUIC denial of service (unbounded RETIRE_CONNECTION_ID frames),
+#   libcrypto3 / libssl3 3.5.9-r0, fixed in 3.5.10-r0. Same reasoning: no QUIC in the job.
+# - CVE-2026-140044: BusyBox httpd started by the busybox-extras OpenRC service without a
+#   document root (busybox, busybox-binsh, ssl_client 1.37.0-r20, fixed in -r21). The job runs no
+#   OpenRC services and no httpd.
+# ai-task-portable upgrades all of these packages at start. Decided by Jim on 2026-12-04.
+# Remove with the entry above when BASH32_IMAGE moves to a rebuilt digest.
+CVE-2026-107494 exp:2026-12-10
+CVE-2026-140044 exp:2026-12-10
+
 # PYTHON_IMAGE (mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:935c3c5b1235..., debian
 # 12.15) has libpam-modules / -modules-bin / -runtime / libpam0g 1.5.2-6+deb12u2 (CVE-2025-6020,
 # directory traversal in pam_namespace, fixed in deb12u3) and libzstd1 1.5.4+dfsg2-5

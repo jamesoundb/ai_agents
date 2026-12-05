@@ -54,7 +54,7 @@ ai-task list [repo]                every task, newest first, optionally only tho
 ai-task close <slug|id> [--force]  remove worktrees, archive the instructions, mark the log done;
                                    refuses to lose work
 
-Workspace: the nearest parent directory with .ai/, or $AI_WORKSPACE.
+Workspace: $AI_WORKSPACE, or the current directory or nearest parent with .ai/ai_work_logs/.
 EOF
 }
 
@@ -83,7 +83,7 @@ discover_root() {  # prints the workspace root, or nothing when there is none
 
 use_workspace() {
   local r; r="$(discover_root)"
-  [ -n "$r" ] || die "not inside a workspace (no parent directory has .ai/); run 'ai-task init' in your repositories directory"
+  [ -n "$r" ] || die "not inside a workspace (no directory here or above has .ai/ai_work_logs/); run 'ai-task init' in the directory that should be the workspace"
   set_paths "$r"
 }
 
@@ -190,12 +190,12 @@ write_context() {  # generated per-task context and tool permissions; safe to re
       echo "- Checkouts and their reference docs (correct them when wrong or missing):"
       for r in $repos; do echo "  - $dir/$r -> $REF/$r.md"; done
     else
-      echo "- This task has no repositories. Rerun 'ai-task start <slug> <repo>' if one becomes necessary."
+      echo "- This task has no repositories. If one becomes necessary, run: $AI/bin/ai-task start ${id:11} <repo>"
     fi
   } > "$dir/CLAUDE.md"
   ln -sfn CLAUDE.md "$dir/GEMINI.md"     # the same task context for both tools
-  # The worklog lives outside the session directory, so Claude must be told it may write there.
-  # Antigravity has no equivalent project setting; it is launched with --add-dir (see cmd_start).
+  # A Claude session started in this directory has the worklog outside it, so it must be told it may
+  # write there. Sessions started at the workspace root (the documented way) already contain .ai/.
   mkdir -p "$dir/.claude"
   printf '{ "permissions": { "additionalDirectories": ["%s"] } }\n' "$AI" > "$dir/.claude/settings.local.json"
 }

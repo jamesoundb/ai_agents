@@ -53,10 +53,15 @@ class Compass(unittest.TestCase):
         self.ws = tempfile.mkdtemp(prefix="ws-", dir=self.tmp)
         subprocess.run([AI_TASK, "init"], cwd=self.ws, check=True, capture_output=True)
         self.cwd = os.getcwd()
+        # The workspace is the scratch one this test made: a developer's exported AI_WORKSPACE
+        # would win over the working directory, and seed would write into that workspace.
+        self.ai_workspace = os.environ.pop("AI_WORKSPACE", None)
         os.chdir(self.ws)
 
     def tearDown(self):
         os.chdir(self.cwd)
+        if self.ai_workspace is not None:
+            os.environ["AI_WORKSPACE"] = self.ai_workspace
 
     def c(self, *argv):
         return run(*argv[:1], "--cache", self.cache, *argv[1:])
@@ -338,6 +343,25 @@ class Compass(unittest.TestCase):
         self.assertIn(f"(run these from the workspace root {os.path.realpath(self.ws)})", out.replace(self.ws, os.path.realpath(self.ws)))
         self.assertIn(os.path.join(".ai", "bin", "ai-task") + " clone", out)
         self.assertIn(f"{compass.RUN} --cache {self.cache} seed dmtest/ui-kit", out)
+
+    def test_workspace_is_found_as_ai_task_finds_it(self):
+        # Other tools create folders named .ai too: like ai-task, compass needs .ai/ai_work_logs/,
+        # so a stray .ai/ in a subdirectory does not become the workspace.
+        sub = os.path.join(self.ws, "sub")
+        os.makedirs(os.path.join(sub, ".ai"))
+        self.assertEqual(os.path.realpath(compass.find_workspace(sub)), os.path.realpath(self.ws))
+        # AI_WORKSPACE names the workspace when no --workspace is given, from any directory.
+        outside = tempfile.mkdtemp(dir=self.tmp)
+        os.chdir(outside)
+        old = os.environ.get("AI_WORKSPACE")
+        os.environ["AI_WORKSPACE"] = self.ws
+        try:
+            self.assertEqual(os.path.realpath(compass.find_workspace()), os.path.realpath(self.ws))
+        finally:
+            if old is None:
+                os.environ.pop("AI_WORKSPACE")
+            else:
+                os.environ["AI_WORKSPACE"] = old
 
     def test_handoff_without_a_workspace(self):
         bare = tempfile.mkdtemp(dir=self.tmp)

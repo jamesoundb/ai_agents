@@ -12,8 +12,9 @@ allowed-tools: Bash(*/compass/scripts/run.sh *), Bash(.ai/bin/ai-task *), Read
 
 `scripts/run.sh` queries the map that the `dungeon-map` skill builds
 (`~/.cache/dungeon-map/`, every org and group that was built). It never calls a provider API, so
-it answers in well under a second. It knows the ai-task workspace (the nearest parent with
-`.ai/`): what is already cloned, and the commands that clone the rest and start the task.
+it answers in well under a second. It knows the ai-task workspace, found as ai-task finds it
+(`$AI_WORKSPACE`, else the nearest parent with `.ai/ai_work_logs/`): what is already cloned, and
+the commands that clone the rest and start the task.
 
 Engine: `scripts/run.sh` (stdlib Python 3.10+, reads `../dungeon-map/scripts/dungeonmap.py`).
 Call it by its full path, one command per call, nothing piped or chained after it.
