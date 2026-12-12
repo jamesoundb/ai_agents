@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# pi-review — run a fresh-context, read-only Pi task-reviewer against an ai-task problem.
+#
+# Usage:
+#   pi-review <slug-or-id> [-- <extra pi args...>]
+#
+# Environment:
+#   PI_BIN        Pi executable to invoke (default: pi)
+#   AI_WORKSPACE  Workspace root override (same as ai-task)
+#
+# Portable (bash 3.2+, macOS & Linux).
+set -euo pipefail
+
+die() { printf 'pi-review: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage: pi-review <slug-or-id> [-- <extra pi args...>]
+
+Runs a fresh, read-only Pi subprocess (--no-session --no-extensions --tools read,bash)
+to check the finished change against .ai/instructions/<slug>.md.
+EOF
+  exit "${1:-0}"
+}
+
+discover_root() {
+  if [ -n "${AI_WORKSPACE:-}" ]; then
+    [ -d "$AI_WORKSPACE/.ai/ai_work_logs" ] || die "AI_WORKSPACE is not a workspace: $AI_WORKSPACE"
+    (cd "$AI_WORKSPACE" && pwd -P)
+    return 0
+  fi
+  local d
+  d="$(pwd -P)"
+  while [ "$d" != "/" ]; do
+    if [ -d "$d/.ai/ai_work_logs" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+    d="$(dirname "$d")"
+  done
+  return 1
+}
+
+find_task() {
+  local trees="$1" key="$2" d name
+  [ -d "$trees" ] || return 0
+  for d in "$trees"/*/; do
+    [ -f "${d}CLAUDE.md" ] || continue
+    name="$(basename "$d")"
+    if [ "$name" = "$key" ] || [ "${name#????-??-??-}" = "$key" ]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+}
+
+[ $# -ge 1 ] || usage 1
+case "$1" in
+  -h|--help) usage 0 ;;
+esac
+
+KEY="$1"; shift
+EXTRA=()
+if [ $# -gt 0 ]; then
+  [ "$1" = "--" ] && shift
+  while [ $# -gt 0 ]; do
+    EXTRA+=("$1")
+    shift
+  done
+fi
+
+ROOT="$(discover_root)" || die "not inside an ai-task workspace (no .ai/ai_work_logs found)"
+PI_BIN="${PI_BIN:-pi}"
+if [ -f "$PI_BIN" ] && [ -x "$PI_BIN" ]; then
+  :
+elif [ ! -d "$PI_BIN" ] && command -v "$PI_BIN" >/dev/null 2>&1; then
+  :
+else
+  die "pi executable not found: $PI_BIN (set PI_BIN or add pi to PATH)"
+fi
+
+ID="$(find_task "$ROOT/.tasks" "$KEY")"
+SLUG="$KEY"
+if [ -n "$ID" ]; then
+  SLUG="${ID#????-??-??-}"
+fi
+
+INSTR="$ROOT/.ai/instructions/$SLUG.md"
+if [ ! -f "$INSTR" ]; then
+  if [ -n "$ID" ] && [ -f "$ROOT/.ai/instructions/archive/$ID.md" ]; then
+    INSTR="$ROOT/.ai/instructions/archive/$ID.md"
+  elif [ -f "$ROOT/.ai/instructions/archive/$KEY.md" ]; then
+    INSTR="$ROOT/.ai/instructions/archive/$KEY.md"
+    ID="$KEY"
+  else
+    arch=""
+    for f in "$ROOT/.ai/instructions/archive"/????-??-??-"$SLUG.md"; do
+      [ -f "$f" ] && arch="$f"
+    done
+    if [ -n "$arch" ]; then
+      INSTR="$arch"
+      ID="$(basename "$arch" .md)"
+    fi
+  fi
+fi
+[ -f "$INSTR" ] || die "instructions file not found: $ROOT/.ai/instructions/$SLUG.md"
+
+CHECKOUTS=()
+if [ -n "$ID" ] && [ -d "$ROOT/.tasks/$ID" ]; then
+  for wt in "$ROOT/.tasks/$ID"/*/; do
+    [ -e "${wt}.git" ] || continue
+    CHECKOUTS+=("${wt%/}")
+  done
+fi
+
+TARGET_DESC=""
+if [ "${#CHECKOUTS[@]}" -gt 0 ]; then
+  TARGET_DESC="Checkouts to review:"
+  for wt in "${CHECKOUTS[@]}"; do
+    TARGET_DESC="${TARGET_DESC}
+- ${wt}"
+  done
+elif [ -n "$ID" ] && [ -d "$ROOT/.ai/docs/$ID" ]; then
+  TARGET_DESC="No repository checkouts; review the task docs in: $ROOT/.ai/docs/$ID"
+else
+  TARGET_DESC="Workspace root: $ROOT"
+fi
+
+PROMPT="Adopt the task-reviewer persona (read-only requirements review).
+Instructions file: $INSTR
+$TARGET_DESC
+
+Procedure:
+1. Read the instructions file and extract a checklist of every requirement, named command/case, example, exact message, and decision (quote each item).
+2. Inspect git status and git diff in each checkout (or inspect the task docs if there are no checkouts). Never edit files or commit.
+3. For each checklist item, classify it as covered (code file:line + test name), code, no test, missing, or contradicted.
+4. Run only targeted read-only checks if needed to settle a doubt.
+5. Reply ONLY with a Markdown table (Item | Status | Evidence) followed by one final line: 'complete' or 'N to fix: <items>'."
+
+exec "$PI_BIN" --no-session --no-extensions --tools read,bash ${EXTRA[@]+"${EXTRA[@]}"} -p "$PROMPT"
