@@ -1,0 +1,38 @@
+{
+ "buildType": [
+  {
+   "id": "Api_Integration",
+   "name": "Integration",
+   "projectName": "Api",
+   "steps": {
+    "step": [
+     {
+      "name": "deploy env",
+      "type": "simpleRunner",
+      "properties": {
+       "property": [
+        {
+         "name": "script.content",
+         "value": "kubectl apply -f env.yaml && kubectl scale deploy api --replicas=2"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "Api_UnitTests",
+   "name": "Unit",
+   "projectName": "Api",
+   "steps": {
+    "step": [
+     {
+      "name": "test",
+      "type": "gradle-runner"
+     }
+    ]
+   }
+  }
+ ]
+}

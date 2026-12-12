@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "k8s-guardrails generates namespace guardrails and explains ADM consequences"
+context:
+  scaffold_script: "scaffold.sh"

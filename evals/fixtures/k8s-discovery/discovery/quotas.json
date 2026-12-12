@@ -1,0 +1,10 @@
+{
+ "items": [
+  {
+   "kind": "LimitRange",
+   "metadata": {
+    "namespace": "test-envs"
+   }
+  }
+ ]
+}

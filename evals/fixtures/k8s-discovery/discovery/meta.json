@@ -1,0 +1,8 @@
+{
+ "collected_at": "2026-10-15T10:00:00Z",
+ "days": 14,
+ "project": "acme-ci",
+ "cluster": "ci-standard",
+ "location": "europe-west1",
+ "build_namespaces": "teamcity-agents,test-envs"
+}

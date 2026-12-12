@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: integration-tests
+  namespace: ci-builds
+  labels:
+    app: integration-tests
+spec:
+  template:
+    metadata:
+      labels:
+        app: integration-tests
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: tests
+          image: europe-docker.pkg.dev/acme/ci/api-tests:1.42.0
+          command: ["./gradlew", "integrationTest"]
+          resources:
+            requests:
+              cpu: "8"
+              memory: 16Gi
+            limits:
+              cpu: "8"
+              memory: 16Gi

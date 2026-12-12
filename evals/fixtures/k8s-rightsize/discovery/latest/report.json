@@ -1,0 +1,52 @@
+{
+ "missing": [],
+ "cluster": {
+  "name": "ci-standard",
+  "location": "europe-west1",
+  "autopilot": false,
+  "current_nodes": 8
+ },
+ "usage": {
+  "unused_cost_month": 412.5,
+  "build_unused_cost_month": 412.5,
+  "workloads": [
+   {
+    "namespace": "ci-builds",
+    "workload": "integration-tests",
+    "container": "tests",
+    "req_cpu": 8.0,
+    "req_mem_gib": 16.0,
+    "p95_cpu_util": 0.15,
+    "p95_mem_util": 0.15,
+    "rec_cpu": 1.5,
+    "rec_mem_gib": 3.0,
+    "hours_present": 210,
+    "unused_cost_month": 412.5,
+    "build": true
+   }
+  ]
+ },
+ "teamcity": {
+  "builds": 1440,
+  "peak_concurrency": 12,
+  "mean_concurrency": 4.5,
+  "k8s_related_build_types": [
+   "Api_IntegrationTests"
+  ]
+ },
+ "tiers": {
+  "small": {
+   "cpu": 1.0,
+   "memory_gib": 2.0
+  },
+  "medium": {
+   "cpu": 2.0,
+   "memory_gib": 4.0
+  },
+  "large": {
+   "cpu": 4.0,
+   "memory_gib": 8.0
+  },
+  "_derived_from": "96 build container(s), p95 usage x headroom 1.25"
+ }
+}

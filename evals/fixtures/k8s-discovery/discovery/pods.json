@@ -1,0 +1,522 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-unit-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-1",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       },
+       "limits": {
+        "cpu": "16",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:30:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-unit-1",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-2",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       },
+       "limits": {
+        "cpu": "16",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:30:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-unit-2",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-3",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       },
+       "limits": {
+        "cpu": "16",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:30:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-unit-3",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-4",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       },
+       "limits": {
+        "cpu": "16",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:30:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-integration-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-1",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "8",
+        "memory": "32Gi"
+       },
+       "limits": {
+        "cpu": "8",
+        "memory": "32Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-integration-1",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-2",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "8",
+        "memory": "32Gi"
+       },
+       "limits": {
+        "cpu": "8",
+        "memory": "32Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-nolimits-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-build-agents-4",
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {}
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-101-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-test-envs-1",
+    "containers": [
+     {
+      "name": "api",
+      "resources": {
+       "requests": {
+        "cpu": "2",
+        "memory": "4Gi"
+       },
+       "limits": {
+        "cpu": "2",
+        "memory": "4Gi"
+       }
+      }
+     },
+     {
+      "name": "db",
+      "resources": {
+       "requests": {
+        "cpu": "1",
+        "memory": "2Gi"
+       },
+       "limits": {
+        "cpu": "1",
+        "memory": "2Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-01T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-102-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-test-envs-2",
+    "containers": [
+     {
+      "name": "api",
+      "resources": {
+       "requests": {
+        "cpu": "2",
+        "memory": "4Gi"
+       },
+       "limits": {
+        "cpu": "2",
+        "memory": "4Gi"
+       }
+      }
+     },
+     {
+      "name": "db",
+      "resources": {
+       "requests": {
+        "cpu": "1",
+        "memory": "2Gi"
+       },
+       "limits": {
+        "cpu": "1",
+        "memory": "2Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-01T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-103-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-test-envs-3",
+    "containers": [
+     {
+      "name": "api",
+      "resources": {
+       "requests": {
+        "cpu": "2",
+        "memory": "4Gi"
+       },
+       "limits": {
+        "cpu": "2",
+        "memory": "4Gi"
+       }
+      }
+     },
+     {
+      "name": "db",
+      "resources": {
+       "requests": {
+        "cpu": "1",
+        "memory": "2Gi"
+       },
+       "limits": {
+        "cpu": "1",
+        "memory": "2Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-01T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "debug-shell",
+    "annotations": {
+     "cluster-autoscaler.kubernetes.io/safe-to-evict": "false"
+    },
+    "ownerReferences": []
+   },
+   "spec": {
+    "nodeName": "gke-ci-test-envs-3",
+    "containers": [
+     {
+      "name": "sh",
+      "resources": {
+       "requests": {
+        "cpu": "100m",
+        "memory": "128Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-01T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-old-0",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": null,
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Failed",
+    "startTime": "2026-10-13T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-old-1",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": null,
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Succeeded",
+    "startTime": "2026-10-13T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-agent-old-2",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": null,
+    "containers": [
+     {
+      "name": "agent",
+      "resources": {
+       "requests": {
+        "cpu": "4",
+        "memory": "16Gi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Failed",
+    "startTime": "2026-10-13T00:00:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "namespace": "kube-system",
+    "name": "kube-dns-1",
+    "annotations": {},
+    "ownerReferences": [
+     {
+      "kind": "Job"
+     }
+    ]
+   },
+   "spec": {
+    "nodeName": "gke-ci-system-1",
+    "containers": [
+     {
+      "name": "dns",
+      "resources": {
+       "requests": {
+        "cpu": "250m",
+        "memory": "70Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-10-15T09:00:00Z"
+   }
+  }
+ ]
+}

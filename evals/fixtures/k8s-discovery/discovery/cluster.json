@@ -1,0 +1,59 @@
+{
+ "name": "ci-standard",
+ "location": "europe-west1",
+ "currentNodeCount": 8,
+ "autoscaling": {
+  "autoscalingProfile": "BALANCED"
+ },
+ "verticalPodAutoscaling": {
+  "enabled": false
+ },
+ "nodePools": [
+  {
+   "name": "system",
+   "config": {
+    "machineType": "e2-standard-2"
+   },
+   "autoscaling": {
+    "enabled": true,
+    "minNodeCount": 1,
+    "maxNodeCount": 3
+   },
+   "locations": [
+    "europe-west1-b"
+   ]
+  },
+  {
+   "name": "build-agents",
+   "config": {
+    "machineType": "n2-standard-16"
+   },
+   "autoscaling": {
+    "enabled": true,
+    "minNodeCount": 2,
+    "maxNodeCount": 10
+   },
+   "locations": [
+    "europe-west1-b",
+    "europe-west1-c",
+    "europe-west1-d"
+   ]
+  },
+  {
+   "name": "test-envs",
+   "config": {
+    "machineType": "e2-standard-8",
+    "spot": false
+   },
+   "autoscaling": {
+    "enabled": true,
+    "minNodeCount": 1,
+    "maxNodeCount": 6
+   },
+   "locations": [
+    "europe-west1-b",
+    "europe-west1-c"
+   ]
+  }
+ ]
+}
