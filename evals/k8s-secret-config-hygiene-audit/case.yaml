@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "k8s-secret-config-hygiene audits Secrets, ConfigMaps, and SA tokens without exposing values"
+context:
+  scaffold_script: "scaffold.sh"

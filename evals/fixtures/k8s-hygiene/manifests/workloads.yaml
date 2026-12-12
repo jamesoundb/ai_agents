@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api-sa
+  namespace: app-prod
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker-sa
+  namespace: app-prod
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing-api
+  namespace: app-prod
+  labels:
+    app: billing-api
+    owner: platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: billing-api
+  template:
+    metadata:
+      labels:
+        app: billing-api
+    spec:
+      serviceAccountName: api-sa
+      containers:
+        - name: api
+          image: europe-docker.pkg.dev/acme/billing/api:1.4.2
+          envFrom:
+            - secretRef:
+                name: api-db-secret
+            - configMapRef:
+                name: api-settings
+          env:
+            - name: STRIPE_API_KEY
+              value: sk_test_demo_secret_98765
+            - name: OAUTH_ISSUER
+              value: https://idp.internal.example
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: batch-worker
+  namespace: app-prod
+  labels:
+    app: batch-worker
+    owner: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: batch-worker
+  template:
+    metadata:
+      labels:
+        app: batch-worker
+    spec:
+      serviceAccountName: worker-sa
+      containers:
+        - name: worker
+          image: europe-docker.pkg.dev/acme/billing/worker:1.4.2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080

@@ -35,6 +35,7 @@ allowed-tools: Bash(*/cluster-graph/scripts/run.sh *), Bash(python3 */cluster-gr
    | Pod Security Standards & admission | `pss` (`-n NS`, `--profile baseline\|restricted`) |
    | autoscaling, HPA/VPA conflicts, PDBs and multi-replica resilience | `scaling` (`-n NS`, `--env-ns`) |
    | Ingress, Gateway API, and TLS audit | `ingress` (`-n NS`, `--expiry-days N`, `--repo DIR`) |
+   | Secret, ConfigMap, envFrom, immutability, SA token hygiene | `hygiene` (`-n NS`, `--repo DIR`, `--from DIR`; key names only, never Secret values) |
 
    Object syntax: `Kind/ns/name`, `kind/name` (`deploy/api`, `Release/ns/name`), or bare name (`-n` narrows).
 3. **Trust the output:** `why` already traces owners/dependencies, fetches logs, lists `existing:` candidates for missing refs, and locates `defined at file:line` across YAML/Helm/Kustomize (`--repo DIR`). Do not re-run `kubectl get -A`, `grep`, or whole-file reads; read only lines around `defined at`.

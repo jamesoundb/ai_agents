@@ -192,6 +192,14 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   cert-manager `Certificate`/`Issuer`/`ClusterIssuer` status and expiry, conflicting host/path rules, and
   missing `IngressClass`/`GatewayClass`, mapped to `defined at file:line`. When Gateway API or cert-manager
   CRDs are absent, emits a clean `note:` line and audits the remaining resources.
+- `hygiene [-n NS]`: Secret and ConfigMap hygiene without reading or storing Secret values: unused/orphaned
+  Secrets and ConfigMaps (excluding Helm releases, SA/bootstrap tokens, `kube-root-ca.crt`, `istio-ca-root-cert`),
+  secret-like ConfigMap `dataKeys` and redacted literal Pod `env` entries (excluding benign names such as
+  `*_URL`, `*_MODE`, `*_TTL`, `*_PREFIX`, `PUBLIC_KEY`, `OAUTH_ISSUER`, `ca.crt`, `Corefile`, `index.html`),
+  `envFrom` (`secretRef`/`configMapRef`) over-exposure, missing `immutable: true`, unencrypted `kind: Secret`
+  manifests in `--repo` YAML (vs `ExternalSecret`/`SealedSecret`), and automounted ServiceAccount tokens across
+  Pod specs and `ServiceAccount` inheritance (noting RBAC bindings). Snapshots keep key names (`dataKeys`) only;
+  value-level scanning runs via `k8s-manifest-review` on `--repo` YAML.
 
 ## Limits
 
