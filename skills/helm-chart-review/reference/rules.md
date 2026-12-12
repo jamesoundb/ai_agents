@@ -29,3 +29,16 @@
 | HG009 | medium | Flux remediation retries -1 |
 | HL001 | high/low | helm lint error / warning |
 | HR-<rule> | as reported | k8s-manifest-review finding on rendered manifests (medium and above) |
+
+
+## Policy file (`helm-review.json`, optional)
+
+```json
+{
+  "allowed_projects": ["platform", "apps"],
+  "require_pinned_revision": true,
+  "test_namespaces": ["test-envs"],
+  "max_test_replicas": 2,
+  "k8s_review_policy": "k8s-review.json"
+}
+```

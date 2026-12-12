@@ -66,3 +66,18 @@ switch off with `disabled_rules`. Default gate: `--fail-on high`.
 |---|---|---|
 | CO001 | medium | labelable resource missing `required_labels` |
 | CO002 | medium | region/location/zone literal outside `allowed_regions` |
+
+
+## Company policy file (`tfreview.json` in reviewed root, optional)
+
+```json
+{
+  "required_backend": "gcs",
+  "required_labels": ["environment", "owner", "cost_center"],
+  "allowed_regions": ["us-central1", "us-east1"],
+  "allowed_primitive_roles": [],
+  "disabled_rules": ["SEC008"],
+  "severity_overrides": {"TF012": "info"},
+  "external_tools": true
+}
+```

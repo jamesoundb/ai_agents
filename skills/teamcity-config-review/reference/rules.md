@@ -15,3 +15,16 @@
 | TC010 | low | step image untagged or :latest |
 | TC012 | high | build creates/scales Kubernetes resources with no teardown step |
 | TC013 | medium | build scales a test deployment above 2 replicas |
+
+
+## Policy file (`tc-review.json`, optional)
+
+```json
+{
+  "max_execution_timeout_min": 180,
+  "require_branch_filter": true,
+  "k8s_review_policy": "k8s-review.json",
+  "teardown_patterns": ["kubectl delete", "helm uninstall", "teardown"],
+  "deploy_patterns": ["kubectl apply", "kubectl scale", "helm upgrade", "helm install"]
+}
+```
