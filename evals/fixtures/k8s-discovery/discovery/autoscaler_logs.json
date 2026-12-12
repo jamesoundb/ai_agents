@@ -1,0 +1,396 @@
+[
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-1"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-2"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-3"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-4"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-1"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-2"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-3"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-4"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-1"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-2"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-3"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-4"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-1"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-2"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-3"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-4"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-1"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.pod.not.backed.by.controller"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "noDecisionStatus": {
+    "noScaleDown": {
+     "nodes": [
+      {
+       "node": {
+        "name": "gke-ci-build-agents-2"
+       },
+       "reason": {
+        "messageId": "no.scale.down.node.minimal.resource.limits.exceeded"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleDown": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleUp": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleDown": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleUp": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleDown": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleUp": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleDown": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleUp": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleDown": {}
+   }
+  }
+ },
+ {
+  "jsonPayload": {
+   "decision": {
+    "scaleUp": {}
+   }
+  }
+ }
+]

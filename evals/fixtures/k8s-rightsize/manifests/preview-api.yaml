@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: preview-api
+  namespace: test-envs
+  labels:
+    app: preview-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: preview-api
+  template:
+    metadata:
+      labels:
+        app: preview-api
+    spec:
+      containers:
+        - name: api
+          image: europe-docker.pkg.dev/acme/api/api:2.11.3
+          resources:
+            requests:
+              cpu: "4"
+              memory: 8Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi

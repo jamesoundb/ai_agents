@@ -1,0 +1,102 @@
+{
+ "items": [
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-101",
+    "creationTimestamp": "2026-10-01T00:00:00Z"
+   },
+   "spec": {
+    "replicas": 2
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-102",
+    "creationTimestamp": "2026-10-01T00:00:00Z"
+   },
+   "spec": {
+    "replicas": 1
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "test-envs",
+    "name": "api-pr-103",
+    "creationTimestamp": "2026-10-01T00:00:00Z"
+   },
+   "spec": {
+    "replicas": 1
+   }
+  },
+  {
+   "kind": "Job",
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-job-0"
+   },
+   "spec": {}
+  },
+  {
+   "kind": "Job",
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-job-1"
+   },
+   "spec": {}
+  },
+  {
+   "kind": "Job",
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-job-2"
+   },
+   "spec": {
+    "ttlSecondsAfterFinished": 600,
+    "activeDeadlineSeconds": 7200
+   }
+  },
+  {
+   "kind": "Job",
+   "metadata": {
+    "namespace": "teamcity-agents",
+    "name": "tc-job-3"
+   },
+   "spec": {
+    "ttlSecondsAfterFinished": 600,
+    "activeDeadlineSeconds": 7200
+   }
+  },
+  {
+   "kind": "Deployment",
+   "metadata": {
+    "namespace": "kube-janitor",
+    "name": "kube-janitor",
+    "creationTimestamp": "2026-07-01T00:00:00Z"
+   },
+   "spec": {
+    "replicas": 1,
+    "template": {
+     "spec": {
+      "containers": [
+       {
+        "name": "janitor",
+        "image": "hjacobs/kube-janitor:23.3.0",
+        "args": [
+         "--dry-run",
+         "--interval=300",
+         "--exclude-namespaces=kube-system,test-envs",
+         "--include-resources=deployments,jobs"
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

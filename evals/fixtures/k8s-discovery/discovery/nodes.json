@@ -1,0 +1,124 @@
+{
+ "items": [
+  {
+   "metadata": {
+    "name": "gke-ci-system-1",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "system",
+     "node.kubernetes.io/instance-type": "e2-standard-2"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "1900m",
+     "memory": "6692Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-build-agents-1",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "build-agents",
+     "node.kubernetes.io/instance-type": "n2-standard-16"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "15900m",
+     "memory": "64036Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-build-agents-2",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "build-agents",
+     "node.kubernetes.io/instance-type": "n2-standard-16"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "15900m",
+     "memory": "64036Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-build-agents-3",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "build-agents",
+     "node.kubernetes.io/instance-type": "n2-standard-16"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "15900m",
+     "memory": "64036Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-build-agents-4",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "build-agents",
+     "node.kubernetes.io/instance-type": "n2-standard-16"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "15900m",
+     "memory": "64036Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-test-envs-1",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "test-envs",
+     "node.kubernetes.io/instance-type": "e2-standard-8"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "7900m",
+     "memory": "31268Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-test-envs-2",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "test-envs",
+     "node.kubernetes.io/instance-type": "e2-standard-8"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "7900m",
+     "memory": "31268Mi"
+    }
+   }
+  },
+  {
+   "metadata": {
+    "name": "gke-ci-test-envs-3",
+    "labels": {
+     "cloud.google.com/gke-nodepool": "test-envs",
+     "node.kubernetes.io/instance-type": "e2-standard-8"
+    }
+   },
+   "status": {
+    "allocatable": {
+     "cpu": "7900m",
+     "memory": "31268Mi"
+    }
+   }
+  }
+ ]
+}
