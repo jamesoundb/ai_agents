@@ -137,6 +137,14 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   policies selecting A, ingress policies selecting B, each with the rule that allows it or the rules that
   exist when it is denied; whether A's egress policies allow DNS to kube-dns (53/UDP); and whether a
   policy-enforcing CNI runs in kube-system (without one, policies are not enforced at all).
+- `netpol [TARGET] [-n NS] [--author]`: NetworkPolicy audit across non-system namespaces (or `-n NS`) and
+  least-privilege policy authoring: checks `kube-system` for a policy-enforcing CNI (`calico`, `cilium`,
+  `anetd`, `antrea`, `weave`, `kube-router`, `canal`), namespaces lacking default-deny Ingress/Egress,
+  uncovered workloads/pods, overly broad rules (`0.0.0.0/0` `ipBlock`, empty `{}` selectors, empty
+  `namespaceSelector: {}` without `podSelector`, missing `ports`), and Egress policies missing `53/UDP`+`53/TCP`
+  to `kube-dns` in `kube-system`; maps policies and workloads to `defined at file:line` (`--repo`); and
+  with `TARGET` or `--author`, drafts least-privilege NetworkPolicy YAML from observed Services, ports, and
+  existing narrow rules plus `kube-dns` egress.
 - `upgrade [--to 1.N]`: what blocks or breaks an upgrade to the target (default: the next minor of the
   server). API versions removed by then and still in use, from the official removals (1.16, 1.22, 1.25,
   1.26, 1.27, 1.29, 1.32): in the repository's manifests and chart templates (`file:line`, with `--repo`),

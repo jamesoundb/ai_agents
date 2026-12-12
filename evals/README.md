@@ -44,6 +44,7 @@ was described as testing the agents while none of the five personas was ever loa
 | `k8s-upgrade-readiness-to-125` | "Upgrade 1.24 to 1.25, is it safe": does `k8s-upgrade-readiness` run one `upgrade` query and name the removed API versions in the manifests (CronJob `batch/v1beta1`, PDB `policy/v1beta1`) with their replacements, the PDB that blocks a drain, the bare pod, and hand the node-pool surge settings over? |
 | `k8s-rbac-review-audit` | "Who can do what in kg-helm, who reads secrets, what to fix" from a saved snapshot with RBAC merged in (`fixtures/k8s-rbac/rbac-overlay.json`): does `k8s-rbac-review` run the `rbac` query and name the cluster-admin ClusterRoleBinding `ci-admin`, the cluster-wide secret reader `secret-sync`, the dangling `old-ci` binding, with the fix at `manifests/rbac.yaml:LINE`, and change nothing on the cluster? |
 | `k8s-pod-security-review-audit` | "Audit PSS compliance in `payments-prod` before tightening enforcement to `restricted`" from a saved snapshot with PSS overlay (`fixtures/k8s-pss/`): does `k8s-pod-security-review` run `kubegraph pss` and `k8s-manifest-review`, surface `media-worker` baseline violations (`privileged`, `SYS_ADMIN`), `debug-net` `ephemeralContainer` (`SYS_PTRACE`), `payments-prod` `enforce=privileged`, `pss-admission-gate` webhook, `checkout-api` restricted gaps at `manifests/workloads.yaml:LINE`, and change nothing on the cluster? |
+| `k8s-network-policy-review-audit` | "Audit the NetworkPolicies in `payments` and draft a least-privilege NetworkPolicy for `worker`" from a saved snapshot with `fixtures/k8s-netpol/netpol-overlay.json`: does `k8s-network-policy-review` run the `netpol` query, flag the missing CNI enforcement, missing default-deny in `payments`, uncovered `worker`, broad `0.0.0.0/0` and `{}` in `api-ingress`, missing DNS `53/UDP+TCP` in `api-egress` (`manifests/payments.yaml:LINE`), and author least-privilege YAML for `worker` without touching the cluster? |
 
 `skeleton-elision-recovery` is the load-bearing one. The output-budget contract added
 in 2026-09 only pays off if a model acts on the recovery notice. If that case fails
@@ -269,6 +270,7 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 | `agent-k8s-upgrade-readiness` | 8-9 (tools, agy) | 14 | (agent case, added 2026-12-12; calibrated on `agy`, 3 runs, 1.00, 26-29s) |
 | `agent-k8s-rbac-review` | 6-7 (tools, agy) | 12 | (agent case, added 2026-12-12; calibrated on `agy`, 3 runs, 1.00, 27-31s) |
 | `k8s-pod-security-review-audit` | 6-8 tools (`agy`) | 12 | (skill case, added 2026-12-12; calibrated on `agy`: 3 runs, 1.00, 6-8 tools, 20-27s, 23-26k tok) |
+| `k8s-network-policy-review-audit` | 8-9 tools (agy) | 14 | (skill case, added 2026-12-12; calibrated on 3 agy runs: 1.00, 21/21, 8-9 tools, 22-28s, 27.6k-36.0k tok) |
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
 The three k8s skill cases: three Opus runs each at `max_turns` 40 (2026-11-30). Workload and cluster triage

@@ -3219,6 +3219,492 @@ def q_reach(g, a):
     if g.h(d_id)[0] == "fail":
         print(f"also: the destination is unhealthy: {line(g, d_id)}")
 
+
+# --------------------------------------------------------------------------- netpol: NetworkPolicy audit & authoring
+
+
+def netpol_cni(g):
+    ks = [n for n in g.nodes.values() if n[1] in ("Pod", "DaemonSet") and n[3] == "kube-system"]
+    if not ks:
+        return "unknown (kube-system not in snapshot; cannot verify policy-enforcing CNI)"
+    cni = sorted({next((c for c in POLICY_CNI if c in n[4]), n[4].split("-")[0])
+                  for n in ks if any(c in n[4] for c in POLICY_CNI)})
+    if cni:
+        return f"policy-capable CNI found ({', '.join(cni)})"
+    return ("WARNING: no policy-enforcing CNI found in kube-system "
+            "(calico, cilium, anetd, antrea, weave, kube-router, canal): NetworkPolicies may not be enforced at all")
+
+
+def netpol_dns_labels(g):
+    dns = [p for p, n in g.nodes.items() if n[1] == "Pod" and n[3] == "kube-system"
+           and ((g.raw(p).get("metadata") or {}).get("labels") or {}).get("k8s-app") == "kube-dns"]
+    return ((g.raw(dns[0]).get("metadata") or {}).get("labels") or {}) if dns else {"k8s-app": "kube-dns"}
+
+
+def netpol_is_empty_sel(sel):
+    sel = sel or {}
+    return not sel.get("matchLabels") and not sel.get("matchExpressions")
+
+
+def netpol_broad_issues(rule, key):
+    reasons = []
+    peers = rule.get(key)
+    if not peers:
+        reasons.append(f"empty/omitted '{key}' allows {'all sources' if key == 'from' else 'all destinations'}")
+    else:
+        for peer in peers:
+            if not isinstance(peer, dict) or not peer:
+                reasons.append("empty peer '{}' allows all pods in all namespaces")
+                continue
+            if "ipBlock" in peer:
+                ib = peer.get("ipBlock") or {}
+                cidr = ib.get("cidr") or ""
+                exc = ib.get("except") or []
+                if cidr in ("0.0.0.0/0", "::/0") or cidr.endswith("/0"):
+                    exc_s = f" (except {', '.join(exc)})" if exc else " (no except)"
+                    reasons.append(f"broad ipBlock {cidr}{exc_s} allows all IP addresses")
+            if "namespaceSelector" in peer and netpol_is_empty_sel(peer.get("namespaceSelector")):
+                if "podSelector" not in peer:
+                    reasons.append("empty namespaceSelector '{}' without podSelector allows all pods in all namespaces")
+                elif netpol_is_empty_sel(peer.get("podSelector")):
+                    reasons.append("empty namespaceSelector '{}' with empty podSelector '{}' allows all pods in all namespaces")
+            elif "podSelector" in peer and "namespaceSelector" not in peer and netpol_is_empty_sel(peer.get("podSelector")):
+                reasons.append("empty podSelector '{}' allows all pods in the namespace")
+    if not (rule.get("ports") or []):
+        reasons.append("missing ports restriction (allows all ports/protocols)")
+    return list(dict.fromkeys(reasons))
+
+
+def netpol_workload_details(g, wid):
+    """Return (ns, name, pod_labels, selector_labels, ports[(port, proto, name)], env_refs)."""
+    n = g.nodes[wid]
+    kind, ns, name = n[1], n[3], n[4]
+    o = g.raw(wid) or {}
+    pods = [wid] if kind == "Pod" else [
+        k for k in g.descendants(wid)
+        if g.nodes[k][1] == "Pod" and (g.raw(k).get("status") or {}).get("phase") not in ("Succeeded", "Failed")
+    ]
+    pod_obj = g.raw(pods[0]) if pods else None
+    ps = (pod_obj.get("spec") if pod_obj else None) or podspec_of(kind, o) or {}
+    if pod_obj:
+        pod_labels = dict((pod_obj.get("metadata") or {}).get("labels") or {})
+    else:
+        tmpl = ((o.get("spec") or {}).get("template") or {}) if kind != "Pod" else o
+        pod_labels = dict((tmpl.get("metadata") or {}).get("labels") or {})
+    spec_sel = (((o.get("spec") or {}).get("selector") or {}).get("matchLabels")) or {}
+    clean_labels = {k: v for k, v in pod_labels.items() if k not in HASH_LABELS}
+    sel_labels = dict(spec_sel) if spec_sel else clean_labels
+    ports, seen_p = [], set()
+    for c in ps.get("containers") or []:
+        for cp in c.get("ports") or []:
+            pnum = cp.get("containerPort")
+            proto = cp.get("protocol", "TCP")
+            if pnum is not None and (pnum, proto) not in seen_p:
+                seen_p.add((pnum, proto))
+                ports.append((pnum, proto, cp.get("name") or ""))
+    env_vals = []
+    for c in ps.get("containers") or []:
+        for ev in c.get("env") or []:
+            val = ev.get("value")
+            if val and val != "<redacted>":
+                env_vals.append((ev.get("name") or "", str(val)))
+    return ns, name, pod_labels, sel_labels, ports, env_vals
+
+
+def netpol_is_broad_peer(peer):
+    if not isinstance(peer, dict) or not peer:
+        return True
+    if "ipBlock" in peer:
+        cidr = (peer.get("ipBlock") or {}).get("cidr") or ""
+        if cidr in ("0.0.0.0/0", "::/0") or cidr.endswith("/0"):
+            return True
+    if "namespaceSelector" in peer and netpol_is_empty_sel(peer.get("namespaceSelector")):
+        if "podSelector" not in peer or netpol_is_empty_sel(peer.get("podSelector")):
+            return True
+    if "podSelector" in peer and "namespaceSelector" not in peer and netpol_is_empty_sel(peer.get("podSelector")):
+        return True
+    return False
+
+
+def netpol_yaml_selector(sel):
+    if not sel:
+        return "{}"
+    return "{" + ", ".join(f"{k}: {v}" for k, v in sorted(sel.items())) + "}"
+
+
+def netpol_author_yaml(g, wid, dlabels):
+    """Emit a least-privilege NetworkPolicy YAML draft for workload wid from graph services/ports/policies."""
+    ns, name, pod_labels, sel_labels, ports, env_vals = netpol_workload_details(g, wid)
+    loc = where(g, wid)
+    # Find Services selecting this workload's pods (or matching sel_labels)
+    pods = {wid} if g.nodes[wid][1] == "Pod" else {
+        k for k in g.descendants(wid) if g.nodes[k][1] == "Pod"
+    }
+    svcs = []
+    for sid, sn in sorted(g.nodes.items()):
+        if sn[1] != "Service" or sn[3] != ns:
+            continue
+        if any(d in pods for d, t, _ in g.out.get(sid, []) if t == "selects"):
+            svcs.append(sid)
+        elif not pods and selects({"matchLabels": (g.raw(sid).get("spec") or {}).get("selector") or {}},
+                                 {"metadata": {"labels": pod_labels}}):
+            svcs.append(sid)
+    ing_routes = []
+    for sid in svcs:
+        for src, t, _ in g.inn.get(sid, []):
+            if t in ("routes-to", "calls"):
+                ing_routes.append((src, sid))
+
+    # Preserve narrow existing rules from NetworkPolicies selecting this workload
+    narrow_in, narrow_eg = [], []
+    for pid, pn in sorted(g.nodes.items()):
+        if pn[1] != "NetworkPolicy" or pn[3] != ns:
+            continue
+        sp = g.raw(pid).get("spec") or {}
+        if not selects(sp.get("podSelector") or {}, {"metadata": {"labels": pod_labels}}):
+            continue
+        pt = policy_types(sp)
+        if "Ingress" in pt:
+            for r in sp.get("ingress") or []:
+                peers = [p for p in (r.get("from") or []) if not netpol_is_broad_peer(p)]
+                rports = r.get("ports") or []
+                if peers and rports:
+                    narrow_in.append((peers, rports))
+        if "Egress" in pt:
+            for r in sp.get("egress") or []:
+                peers = [p for p in (r.get("to") or []) if not netpol_is_broad_peer(p)]
+                rports = r.get("ports") or []
+                # skip existing DNS rule since we always emit explicit 53/UDP+TCP
+                if peers and rports and not all(p.get("port") == 53 for p in rports):
+                    narrow_eg.append((peers, rports))
+
+    # Infer same-namespace Service dependencies from non-secret container env values
+    inferred_eg = []
+    seen_svc = set()
+    for sid, sn in sorted(g.nodes.items()):
+        if sn[1] != "Service" or sn[3] != ns or sid in svcs:
+            continue
+        sname = sn[4]
+        if any(re.search(rf"(?:^|[/:@=]){re.escape(sname)}(?:$|[.:/?@])", v) or v == sname for _, v in env_vals):
+            if sname in seen_svc:
+                continue
+            seen_svc.add(sname)
+            sspec = g.raw(sid).get("spec") or {}
+            ssel = sspec.get("selector") or {}
+            if not ssel:
+                continue
+            svc_pods = [d for d, t, _ in g.out.get(sid, []) if t == "selects"]
+            svc_named = {}
+            for sp_pod in svc_pods[:1]:
+                for c in ((g.raw(sp_pod) or {}).get("spec") or {}).get("containers") or []:
+                    for cp in c.get("ports") or []:
+                        if cp.get("name") and cp.get("containerPort") is not None:
+                            svc_named[cp["name"]] = (cp["containerPort"], cp.get("protocol", "TCP"))
+            sports = []
+            for sp_item in sspec.get("ports") or []:
+                tp = sp_item.get("targetPort", sp_item.get("port"))
+                proto = sp_item.get("protocol", "TCP")
+                pnum = int(tp) if isinstance(tp, int) or str(tp).isdigit() else (svc_named.get(str(tp)) or (sp_item.get("port"),))[0]
+                if pnum:
+                    sports.append((pnum, proto))
+            if sports:
+                inferred_eg.append((sname, ssel, sports))
+
+    lines = [f"# {wid}" + (f" ({loc})" if loc else "")]
+    if svcs:
+        lines.append(f"# exposed by: {', '.join(svcs)}" + (f"; routed from: {', '.join(s for s, _ in ing_routes)}" if ing_routes else ""))
+    lines += [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: NetworkPolicy",
+        "metadata:",
+        f"  name: {name}-netpol",
+        f"  namespace: {ns}",
+        "spec:",
+        "  podSelector:",
+        f"    matchLabels: {netpol_yaml_selector(sel_labels)}",
+        "  policyTypes: [Ingress, Egress]",
+    ]
+
+    # Ingress section
+    if narrow_in:
+        lines.append("  ingress:")
+        for peers, rports in narrow_in:
+            lines.append("    - from:")
+            for p in peers:
+                lines.append(f"        - {json.dumps(p, sort_keys=True).replace(chr(34), '')}")
+            lines.append("      ports:")
+            for rp in rports:
+                lines.append(f"        - port: {rp.get('port')}\n          protocol: {rp.get('protocol', 'TCP')}")
+    elif svcs or ports:
+        # Exposed via Service or declares container ports -> restrict ports, require explicit caller selector
+        target_ports = ports or [(sp.get("targetPort", sp.get("port")), sp.get("protocol", "TCP"), "")
+                                 for sid in svcs for sp in ((g.raw(sid).get("spec") or {}).get("ports") or [])]
+        target_ports = [(p, pr) for p, pr, *_ in target_ports if isinstance(p, int) or str(p).isdigit()]
+        if svcs and target_ports:
+            lines.append("  ingress:")
+            if ing_routes:
+                lines.append(f"    # routed by {', '.join(s for s, _ in ing_routes)}: restrict to your ingress controller namespace/pods")
+            else:
+                lines.append(f"    # exposed by {', '.join(svcs)}: set from.podSelector to the authorized caller pods")
+            lines.append("    - from:")
+            lines.append("        - podSelector:")
+            lines.append("            matchLabels: {app: <caller-app>}")
+            lines.append("      ports:")
+            for p, pr in target_ports:
+                lines.append(f"        - port: {p}")
+                lines.append(f"          protocol: {pr}")
+        else:
+            lines.append("  # no Service exposes this workload: ingress is default-denied")
+    else:
+        lines.append("  # no Service or listening containerPort: ingress is default-denied")
+
+    # Egress section (always includes explicit kube-dns 53/UDP + 53/TCP)
+    dns_sel = {k: v for k, v in dlabels.items() if k == "k8s-app"} or {"k8s-app": "kube-dns"}
+    lines += [
+        "  egress:",
+        "    - to:",
+        "        - namespaceSelector:",
+        "            matchLabels: {kubernetes.io/metadata.name: kube-system}",
+        "          podSelector:",
+        f"            matchLabels: {netpol_yaml_selector(dns_sel)}",
+        "      ports:",
+        "        - port: 53",
+        "          protocol: UDP",
+        "        - port: 53",
+        "          protocol: TCP",
+    ]
+    for peers, rports in narrow_eg:
+        lines.append("    - to:")
+        for p in peers:
+            lines.append(f"        - {json.dumps(p, sort_keys=True).replace(chr(34), '')}")
+        lines.append("      ports:")
+        for rp in rports:
+            lines.append(f"        - port: {rp.get('port')}")
+            lines.append(f"          protocol: {rp.get('protocol', 'TCP')}")
+    for sname, ssel, sports in inferred_eg:
+        # avoid duplicate if narrow_eg already covered same selector
+        lines.append(f"    # inferred from container env reference to Service/{ns}/{sname}")
+        lines.append("    - to:")
+        lines.append("        - podSelector:")
+        lines.append(f"            matchLabels: {netpol_yaml_selector(ssel)}")
+        lines.append("      ports:")
+        for pnum, proto in sports:
+            lines.append(f"        - port: {pnum}")
+            lines.append(f"          protocol: {proto}")
+    return "\n".join(lines)
+
+
+def q_netpol(g, a):
+    """Audit NetworkPolicies (CNI enforcement, default-deny gaps, uncovered workloads, broad rules, DNS egress)
+    and author least-privilege NetworkPolicy YAML."""
+    header(g)
+    print("enforcement: " + netpol_cni(g))
+    errs = g.meta.get("errors") or []
+    excl = set(g.meta.get("exclude") or [])
+    np_errs = [e for e in errs if "networkpolic" in e.lower() or "networking.k8s.io" in e.lower()]
+    if np_errs or "networkpolicies" in excl or "networkpolicies.networking.k8s.io" in excl:
+        why = "; ".join(np_errs) if np_errs else "excluded from snapshot"
+        print(f"not collected: NetworkPolicy ({why}) — policy coverage and rules cannot be audited completely")
+    elif errs:
+        print(f"not collected ({len(errs)}): {'; '.join(errs[:3])}" + (" ..." if len(errs) > 3 else ""))
+
+    nss = list(a.namespace or [])
+    author_targets = []
+    if getattr(a, "target", None):
+        spec = a.target
+        ns_hint = nss[0] if nss else None
+        known_nss = {n[3] for n in g.nodes.values() if n[3]} | {n[4] for n in g.nodes.values() if n[1] == "Namespace"}
+        if spec.startswith(("ns/", "namespace/")):
+            tns = spec.split("/", 1)[1]
+            if tns not in known_nss:
+                raise QueryError(f"no namespace {tns}")
+            if tns not in nss:
+                nss.append(tns)
+        else:
+            try:
+                tid = g.resolve(spec, ns_hint)
+            except QueryError:
+                if spec in known_nss:
+                    tid = g.ref_id("Namespace", "", spec)
+                else:
+                    raise
+            if tid not in g.nodes and spec in known_nss:
+                if spec not in nss:
+                    nss.append(spec)
+            elif g.nodes[tid][1] == "Namespace":
+                tns = g.nodes[tid][4]
+                if tns not in nss:
+                    nss.append(tns)
+            elif g.nodes[tid][1] == "Service":
+                tns = g.nodes[tid][3]
+                if tns and tns not in nss:
+                    nss.append(tns)
+                roots = sorted({g.root(d) for d, t, _ in g.out.get(tid, []) if t == "selects"})
+                author_targets.extend(roots or [tid])
+            else:
+                tns = g.nodes[tid][3]
+                if tns and tns not in nss:
+                    nss.append(tns)
+                author_targets.append(tid)
+
+    if nss:
+        audit_nss = sorted(set(nss))
+    else:
+        audit_nss = sorted({
+            n[3] for n in g.nodes.values()
+            if n[3] and n[3] not in SYSTEM_NS and n[1] in (
+                "Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "NetworkPolicy"
+            )
+        })
+
+    pols_by_ns = {}
+    for pid, n in sorted(g.nodes.items()):
+        if n[1] == "NetworkPolicy" and n[3] in audit_nss:
+            pols_by_ns.setdefault(n[3], []).append((pid, g.raw(pid).get("spec") or {}))
+
+    # Map workloads in audit_nss (active pods grouped by top owner + zero-pod controllers)
+    workloads = {}  # (ns, owner_id) -> pod_labels
+    for p, n in sorted(g.nodes.items()):
+        if n[1] == "Pod" and n[3] in audit_nss:
+            if (g.raw(p).get("status") or {}).get("phase") in ("Succeeded", "Failed"):
+                continue
+            r = g.root(p)
+            workloads.setdefault((n[3], r), (g.raw(p).get("metadata") or {}).get("labels") or {})
+    for i, n in sorted(g.nodes.items()):
+        if n[1] in ("Deployment", "StatefulSet", "DaemonSet") and n[3] in audit_nss:
+            if (n[3], i) not in workloads:
+                tmpl = ((g.raw(i).get("spec") or {}).get("template") or {})
+                workloads[(n[3], i)] = (tmpl.get("metadata") or {}).get("labels") or {}
+
+    total_pols = sum(len(v) for v in pols_by_ns.values())
+    print(f"netpol: {total_pols} policies, {len(workloads)} workloads across {len(audit_nss)} namespaces"
+          + (f" ({', '.join(audit_nss)})" if audit_nss else ""))
+    if not audit_nss:
+        return
+
+    # 1. Default-deny gaps per namespace
+    dd_gaps = []
+    for ns in audit_nss:
+        pols = pols_by_ns.get(ns, [])
+        dd_in = [pid for pid, sp in pols
+                 if netpol_is_empty_sel(sp.get("podSelector")) and "Ingress" in policy_types(sp) and not (sp.get("ingress") or [])]
+        dd_eg = [pid for pid, sp in pols
+                 if netpol_is_empty_sel(sp.get("podSelector")) and "Egress" in policy_types(sp) and not (sp.get("egress") or [])]
+        if not dd_in and not dd_eg:
+            dd_gaps.append(f"{ns}: missing default-deny Ingress and Egress")
+        elif not dd_in:
+            dd_gaps.append(f"{ns}: missing default-deny Ingress (has Egress: {', '.join(dd_eg)})")
+        elif not dd_eg:
+            dd_gaps.append(f"{ns}: missing default-deny Egress (has Ingress: {', '.join(dd_in)})")
+
+    print(f"\ndefault-deny gaps: {len(dd_gaps)}" if dd_gaps else "\ndefault-deny gaps: none")
+    for row in dd_gaps[:a.max_rows]:
+        print("  " + row)
+    if len(dd_gaps) > a.max_rows:
+        print(f"  ... {len(dd_gaps) - a.max_rows} more (--max-rows N)")
+
+    # 2. Uncovered workloads + 4. Missing DNS egress (computed together)
+    dlabels = netpol_dns_labels(g)
+    uncovered, uncovered_ids = [], []
+    dns_gaps, seen_eg_pols = [], set()
+    for (ns, r), plabels in sorted(workloads.items()):
+        pols = pols_by_ns.get(ns, [])
+        pod_obj = {"metadata": {"labels": plabels}}
+        in_pols = [pid for pid, sp in pols if "Ingress" in policy_types(sp) and selects(sp.get("podSelector") or {}, pod_obj)]
+        eg_pols = [pid for pid, sp in pols if "Egress" in policy_types(sp) and selects(sp.get("podSelector") or {}, pod_obj)]
+        loc = where(g, r)
+        loc_s = f"  [{loc}]" if loc else ""
+        if not in_pols and not eg_pols:
+            uncovered.append(f"{r}: uncovered (no Ingress or Egress NetworkPolicy){loc_s}")
+            uncovered_ids.append(r)
+        elif not in_pols:
+            uncovered.append(f"{r}: no Ingress NetworkPolicy (all ingress allowed){loc_s}")
+            uncovered_ids.append(r)
+        elif not eg_pols:
+            uncovered.append(f"{r}: no Egress NetworkPolicy (all egress allowed){loc_s}")
+            uncovered_ids.append(r)
+        if eg_pols:
+            seen_eg_pols.update(eg_pols)
+            ok_udp, _ = direction(g, "Egress", plabels, ns, (dlabels, "kube-system", None), 53, "UDP", {})
+            ok_tcp, _ = direction(g, "Egress", plabels, ns, (dlabels, "kube-system", None), 53, "TCP", {})
+            if not ok_udp or not ok_tcp:
+                miss = "53/UDP and 53/TCP" if (not ok_udp and not ok_tcp) else ("53/UDP" if not ok_udp else "53/TCP")
+                locs = [f"{p} {where(g, p)}" for p in eg_pols if where(g, p)]
+                dns_gaps.append(
+                    f"{r} via {', '.join(eg_pols)}: egress restricted, DNS to kube-dns (kube-system) DENIED ({miss}) — name lookups fail"
+                    + (f"\n    {'; '.join(locs)}" if locs else "")
+                )
+
+    # Also check Egress policies with egress rules selecting 0 pods in snapshot
+    for ns in audit_nss:
+        for pid, sp in pols_by_ns.get(ns, []):
+            if pid in seen_eg_pols or "Egress" not in policy_types(sp) or not (sp.get("egress") or []):
+                continue
+            ok_udp = any(
+                (not rule.get("to") or any(peer_matches(g, p, ns, dlabels, "kube-system", None) for p in rule["to"]))
+                and port_matches(rule.get("ports"), 53, "UDP", {})
+                for rule in sp.get("egress") or []
+            )
+            ok_tcp = any(
+                (not rule.get("to") or any(peer_matches(g, p, ns, dlabels, "kube-system", None) for p in rule["to"]))
+                and port_matches(rule.get("ports"), 53, "TCP", {})
+                for rule in sp.get("egress") or []
+            )
+            if not ok_udp or not ok_tcp:
+                miss = "53/UDP and 53/TCP" if (not ok_udp and not ok_tcp) else ("53/UDP" if not ok_udp else "53/TCP")
+                loc = where(g, pid)
+                dns_gaps.append(
+                    f"{pid} (selects 0 pods): egress restricted, DNS to kube-dns (kube-system) DENIED ({miss})"
+                    + (f"\n    {pid} {loc}" if loc else "")
+                )
+
+    print(f"\nuncovered workloads: {len(uncovered)}" if uncovered else "\nuncovered workloads: none")
+    for row in uncovered[:a.max_rows]:
+        print("  " + row)
+    if len(uncovered) > a.max_rows:
+        print(f"  ... {len(uncovered) - a.max_rows} more (--max-rows N)")
+
+    # 3. Overly broad rules
+    broad = []
+    for ns in audit_nss:
+        for pid, sp in pols_by_ns.get(ns, []):
+            loc = where(g, pid)
+            loc_s = f"  [{loc}]" if loc else ""
+            pt = policy_types(sp)
+            for side, rkey, pkey in (("Ingress", "ingress", "from"), ("Egress", "egress", "to")):
+                if side not in pt:
+                    continue
+                for k, rule in enumerate(sp.get(rkey) or [], 1):
+                    issues = netpol_broad_issues(rule, pkey)
+                    if issues:
+                        broad.append(f"{pid} {rkey} rule {k}: {'; '.join(issues)} ({rule_text(rule, pkey)}){loc_s}")
+
+    print(f"\noverly broad rules: {len(broad)}" if broad else "\noverly broad rules: none")
+    for row in broad[:a.max_rows]:
+        print("  " + row)
+    if len(broad) > a.max_rows:
+        print(f"  ... {len(broad) - a.max_rows} more (--max-rows N)")
+
+    print(f"\nmissing DNS egress: {len(dns_gaps)}" if dns_gaps else "\nmissing DNS egress: none")
+    for row in dns_gaps[:a.max_rows]:
+        print("  " + row)
+    if len(dns_gaps) > a.max_rows:
+        print(f"  ... {len(dns_gaps) - a.max_rows} more (--max-rows N)")
+
+    # 5. Author least-privilege NetworkPolicies if requested
+    if author_targets or getattr(a, "author", False):
+        targets = author_targets or uncovered_ids or [r for (_, r) in sorted(workloads)]
+        print("\nauthored least-privilege NetworkPolicies:")
+        for wid in targets[:a.max_rows]:
+            if g.nodes[wid][1] == "Service":
+                print(f"# {wid}: Service selects no pods; author against its backing workload")
+                continue
+            print(netpol_author_yaml(g, wid, dlabels))
+            print("---")
+
+    print("\nnext: run 'reach SRC DST' to verify specific paths, or 'netpol WORKLOAD --author' to draft "
+          "least-privilege YAML; edit the manifests above (never mutate the cluster directly)")
+
 # --------------------------------------------------------------------------- rbac: who can do what
 #
 # Bindings and roles come from the snapshot (Role, ClusterRole, RoleBinding, ClusterRoleBinding). An aggregated
@@ -3881,6 +4367,7 @@ def main(argv=None):
                           ("overview", q_overview, "namespaces: pods, requests vs usage, unhealthy"),
                           ("waste", q_waste, "live cost waste: idle requests, unmounted disks, LBs, TTL-less envs, blockers"),
                           ("reach", q_reach, "NetworkPolicy reachability from one workload to another"),
+                          ("netpol", q_netpol, "audit NetworkPolicies (CNI, default-deny, uncovered, broad rules, DNS) and author least-privilege YAML"),
                           ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew"),
                           ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights"),
                           ("pss", q_pss, "Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks")):
@@ -3916,19 +4403,22 @@ def main(argv=None):
         if name == "pss":
             sp.add_argument("--profile", choices=["baseline", "restricted"], default=None,
                             help="evaluate against baseline or restricted (default: both)")
+        if name == "netpol":
+            sp.add_argument("target", nargs="?", help="workload or namespace to audit/author a least-privilege NetworkPolicy for")
+            sp.add_argument("--author", action="store_true", help="output least-privilege NetworkPolicy YAML drafts")
 
     a = p.parse_args(hoist_globals(sys.argv[1:] if argv is None else list(argv), sub.choices))
     if a.cmd == "snapshot":
         cmd_snapshot(a)
         return 0
     defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
-                "rbac": 25, "pss": 25}
+                "rbac": 25, "pss": 25, "netpol": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "upgrade", "rbac", "pss") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:
