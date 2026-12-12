@@ -1257,6 +1257,120 @@ class GraphQLReads(Tmp):
         # the recording has no REST file reads at all: the edge and the README came through GraphQL
         self.assertFalse([k for k in r if k.startswith("raw ")])
 
+    def test_gitlab_batched_reads_and_their_fallbacks(self):
+        prov = dm.GitLab(None, "gitlab.com")
+        repo = {"_id": 1, "path": "acme/team/app", "default_branch": "main"}
+        paths = ["package.json", "truncated.json", "oversized.json", "missing.json", "go.mod"]
+        queries = []
+
+        class T:
+            def graphql(self, query):
+                queries.append(query)
+                return {"data": {"project": {"repository": {"blobs": {"nodes": [
+                    {"path": "package.json", "rawSize": "15", "rawTextBlob": '{"name": "app"}'},
+                    {"path": "truncated.json", "rawSize": "100", "rawTextBlob": '{"partial":'},
+                    {"path": "oversized.json", "rawSize": "999999", "rawTextBlob": None},
+                    {"path": "go.mod", "rawSize": "9", "rawTextBlob": "module x\n"},
+                ]}}}}}
+
+        prov.t = T()
+        got = prov.read_many(repo, paths)
+        self.assertEqual(got, {"package.json": '{"name": "app"}', "go.mod": "module x\n"})
+        self.assertNotIn("truncated.json", got)  # rawTextBlob shorter than rawSize -> REST fallback
+        self.assertNotIn("oversized.json", got)  # rawTextBlob None (oversized/binary/LFS) -> REST fallback
+        self.assertNotIn("missing.json", got)    # absent from nodes -> REST fallback
+        self.assertIn('project(fullPath: "acme/team/app")', queries[0])
+        self.assertIn('blobs(ref: "main", paths: ', queries[0])
+
+        class GqlErrors:
+            def graphql(self, query):
+                return {"data": None, "errors": [{"message": "Query has complexity of 260"}]}
+        prov.t = GqlErrors()
+        self.assertEqual(prov.read_many(repo, paths), {})  # all fall back to REST
+
+        class Fails:
+            def graphql(self, query):
+                raise dm.ApiError("glab api graphql: 500")
+        prov.t = Fails()
+        self.assertEqual(prov.read_many(repo, paths), {})  # all fall back to REST
+
+        class NoLogin:
+            def graphql(self, query):
+                raise dm.AuthError("glab is not logged in")
+        prov.t = NoLogin()
+        with self.assertRaises(dm.AuthError):
+            prov.read_many(repo, paths)
+
+        # batches larger than GRAPHQL_BATCH split across multiple queries
+        many_queries = []
+        class Chunked:
+            def graphql(self, query):
+                many_queries.append(query)
+                return {"data": {"project": {"repository": {"blobs": {"nodes": []}}}}}
+        prov.t = Chunked()
+        prov.read_many(repo, [f"f{i}.txt" for i in range(dm.GRAPHQL_BATCH + 5)])
+        self.assertEqual(len(many_queries), 2)
+
+    def test_gitlab_build_reads_through_graphql_and_falls_back_to_rest(self):
+        r = {
+            "json groups/acme/projects?include_subgroups=false&with_shared=false&per_page=100&page=1": [
+                gl_project(1, "acme/app"), gl_project(2, "acme/lib"), gl_project(3, "acme/extra")],
+            "json groups/acme/projects?include_subgroups=false&with_shared=false&per_page=100&page=2": [],
+            "json groups/acme/subgroups?all_available=true&per_page=100&page=1": [],
+            "json projects/1/languages": {"JavaScript": 100},
+            "json projects/2/languages": {"JavaScript": 100},
+            "json projects/3/languages": {"Go": 100},
+            "json projects/1/repository/tree?recursive=true&ref=main&per_page=100&page=1": [
+                {"path": "README.md", "type": "blob"},
+                {"path": "package.json", "type": "blob"},
+                {"path": "go.mod", "type": "blob"},
+                {"path": "Dockerfile", "type": "blob"}],
+            "json projects/1/repository/tree?recursive=true&ref=main&per_page=100&page=2": [],
+            "json projects/2/repository/tree?recursive=true&ref=main&per_page=100&page=1": [
+                {"path": "package.json", "type": "blob"}],
+            "json projects/2/repository/tree?recursive=true&ref=main&per_page=100&page=2": [],
+            "json projects/3/repository/tree?recursive=true&ref=main&per_page=100&page=1": [
+                {"path": "go.mod", "type": "blob"}],
+            "json projects/3/repository/tree?recursive=true&ref=main&per_page=100&page=2": [],
+            # REST fallback answers ONLY for the truncated go.mod and oversized/null Dockerfile
+            "raw projects/1/repository/files/go.mod/raw?ref=main": "module gitlab.example.com/acme/app\nrequire gitlab.example.com/acme/extra v1.0.0\n",
+            "raw projects/1/repository/files/Dockerfile/raw?ref=main": "FROM alpine:3.20\n",
+        }
+        sent = {}
+        class Capture:
+            def graphql(self, query):
+                sent.setdefault("q", []).append(query)
+                raise dm.ApiError("capture only")
+        cap = dm.GitLab(Capture(), "gitlab.example.com")
+        picked_app = [p for p, _ in dm.plan_files(
+            [("README.md", None), ("package.json", None), ("go.mod", None), ("Dockerfile", None)], dm.MAX_FILES)[0]]
+        cap.read_many({"_id": 1, "path": "acme/app", "default_branch": "main"}, ["README.md"] + picked_app)
+        cap.read_many({"_id": 2, "path": "acme/lib", "default_branch": "main"}, ["package.json"])
+        cap.read_many({"_id": 3, "path": "acme/extra", "default_branch": "main"}, ["go.mod"])
+
+        readme_text = "# app\n\nThe GitLab app that uses the shared library.\n"
+        pkg_app = '{"name": "app", "dependencies": {"@acme/lib": "1"}}'
+        pkg_lib = '{"name": "@acme/lib"}'
+        go_extra = "module gitlab.example.com/acme/extra\n"
+        r["graphql " + sent["q"][0]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
+            {"path": "README.md", "rawSize": str(len(readme_text)), "rawTextBlob": readme_text},
+            {"path": "package.json", "rawSize": str(len(pkg_app)), "rawTextBlob": pkg_app},
+            {"path": "go.mod", "rawSize": "999", "rawTextBlob": "module"},   # truncated -> REST
+            {"path": "Dockerfile", "rawSize": "600000", "rawTextBlob": None}, # oversized -> REST
+        ]}}}}}
+        r["graphql " + sent["q"][1]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
+            {"path": "package.json", "rawSize": str(len(pkg_lib)), "rawTextBlob": pkg_lib},
+        ]}}}}}
+        r["graphql " + sent["q"][2]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
+            {"path": "go.mod", "rawSize": str(len(go_extra)), "rawTextBlob": go_extra},
+        ]}}}}}
+
+        rc, out = self.replay(r, "gitlab.example.com/acme", "gitlab")
+        self.assertEqual(rc, 0, out)
+        m = dm.load_map(self.cache)
+        self.assertEqual(edges(m), {("app", "lib", "npm"), ("app", "extra", "go")})
+        self.assertEqual(m.repos["gitlab.example.com/acme/app"]["readme"], "The GitLab app that uses the shared library.")
+
 
 class Pagination(unittest.TestCase):
     def test_server_cap_below_per_page_keeps_paging(self):
@@ -2187,6 +2301,10 @@ class CliTransportErrors(unittest.TestCase):
         self.assertEqual(dm.CliTransport("github", "ghe.acme.io").argv("x", True),
                          ["gh", "api", "--hostname", "ghe.acme.io", "-H", "Accept: application/vnd.github.raw", "x"])
         self.assertEqual(dm.CliTransport("gitlab", "gitlab.com").argv("x", False), ["glab", "api", "x"])
+        self.assertEqual(dm.CliTransport("gitlab", "gitlab.com").argv("graphql", False, ("-f", "query=q")),
+                         ["glab", "api", "graphql", "-f", "query=q"])
+        self.assertEqual(dm.CliTransport("gitlab", "gl.acme.io").argv("graphql", False, ("-f", "query=q")),
+                         ["glab", "api", "--hostname", "gl.acme.io", "graphql", "-f", "query=q"])
         self.assertEqual(dm.CliTransport("gitea", "localhost:3300").argv("x", False),
                          ["gt", "--no-input", "--host", "localhost:3300", "api", "x"])
 
