@@ -9,6 +9,10 @@
 | COR004 | high | privileged container, hostNetwork/hostPID, hostPath volume |
 | COR005 | low | pinned image pulled with imagePullPolicy Always |
 | COR006 | low | CronJob concurrencyPolicy Allow |
+| COR007 | medium | identical livenessProbe and readinessProbe, or Deployment livenessProbe without readinessProbe (non-build) |
+| COR008 | low | non-build Deployment/StatefulSet missing livenessProbe/startupProbe or lifecycle.preStop / terminationGracePeriodSeconds |
+| COR009 | medium | probe httpGet.port or tcpSocket.port names a port absent from container.ports[] |
+| COR012 | low | non-build multi-replica Deployment/StatefulSet without topologySpreadConstraints or podAntiAffinity |
 | EFF001 | high | container without cpu/memory requests |
 | EFF002 | medium | container without memory limit |
 | EFF003 | low/info | memory limit differs from request / cpu limit >= 8x request |
@@ -23,6 +27,7 @@
 | EFF012 | low | untagged or :latest image |
 | EFF013 | low/info | no ephemeral-storage request / emptyDir without sizeLimit |
 | EFF015 | low | more than `max_containers` containers in a build pod |
+| EFF016 | low | non-build multi-replica Deployment/StatefulSet with Recreate strategy or maxUnavailable 100% |
 | ADM001 | high | container (or pod) above the `max` of a LimitRange reviewed with it: rejected at admission |
 | ADM002 | high | container limit/request above the LimitRange's `maxLimitRequestRatio`: rejected at admission |
 | ADM003 | high | request above the limit the LimitRange defaults when none is set: rejected at admission |

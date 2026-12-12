@@ -159,6 +159,10 @@ ADVICE = {
                           "fail: the release is only as healthy as the objects listed below",
     "RolloutStuck": "the new revision's pods fail while the old revision keeps serving: fix the change that "
                     "went into the new pod template (image, config, probes), or roll the manifest back",
+    "RolloutPartitioned": "updateStrategy.rollingUpdate.partition holds older ordinals at the previous revision: "
+                          "lower partition to 0 when ready to complete the rollout",
+    "LastRunFailed": "the CronJob's last scheduled run did not succeed (and no job is active): inspect recent "
+                     "failed Jobs or pod logs, or adjust backoffLimit/ttlSecondsAfterFinished",
 }
 
 
@@ -628,13 +632,27 @@ def pod_health(o, now):
     if phase == "Pending" and sched and sched.get("status") == "False":
         return "fail", sched.get("reason") or "Unschedulable", (sched.get("message") or "")[:300]
     if phase == "Pending":
+        waiting_init = next(
+            (f"init container {ic.get('name')} {(ic.get('state') or {}).get('waiting', {}).get('reason')}"
+             for ic in (st.get("initContainerStatuses") or [])
+             if ((ic.get("state") or {}).get("waiting") or {}).get("reason") in ("ContainerCreating", "PodInitializing")),
+            None,
+        )
+        suffix = f" ({waiting_init})" if waiting_init else ""
         if age > 120:
-            return "fail", "ContainerCreating", f"pending for {ago(age)}"
-        return "warn", "Starting", f"pending for {ago(age)}"
+            return "fail", "ContainerCreating", f"pending for {ago(age)}{suffix}"
+        return "warn", "Starting", f"pending for {ago(age)}{suffix}"
+    # native sidecar initContainers (restartPolicy: Always) must also be ready once past startup grace
+    sidecar_names = {c.get("name") for c in (spec.get("initContainers") or []) if c.get("restartPolicy") == "Always"}
+    for ic in st.get("initContainerStatuses") or []:
+        if ic.get("name") in sidecar_names and not ic.get("ready") and age > 120:
+            return "fail", "NotReady", f"init sidecar {ic.get('name')} not ready; {summary}"
     if total and ready < total:
+        not_started = [cs.get("name") for cs in statuses if cs.get("started") is False]
+        extra = f"; startupProbe not passed ({', '.join(not_started)})" if not_started else ""
         if age > 120:
-            return "fail", "NotReady", summary
-        return "warn", "Starting", summary
+            return "fail", "NotReady", summary + extra
+        return "warn", "Starting", summary + extra
     for cs in statuses:
         last = (cs.get("lastState") or {}).get("terminated") or {}
         lived = (ts(last.get("finishedAt")) or 0) - (ts(last.get("startedAt")) or 0)
@@ -681,19 +699,31 @@ def replicas_health(kind, o):
         return "warn", "Degraded", summary
     if kind == "Deployment" and (st.get("updatedReplicas", want) or 0) < want:
         return "warn", "RollingOut", f"{summary}, {st.get('updatedReplicas', 0)}/{want} updated"
+    if kind == "StatefulSet" and st.get("updateRevision") and st.get("currentRevision") and st["updateRevision"] != st["currentRevision"]:
+        upd = st.get("updatedReplicas")
+        strat = spec.get("updateStrategy") or {}
+        part = ((strat.get("rollingUpdate")) or {}).get("partition") or 0
+        if part > 0 and upd is not None and upd <= want - part:
+            return "warn", "RolloutPartitioned", f"{summary}, {upd}/{want} updated (partition={part})"
+        if strat.get("type", "RollingUpdate") != "OnDelete" and upd is not None and upd < want:
+            return "warn", "RollingOut", f"{summary}, {upd}/{want} updated"
     return "ok", "Ready", summary
 
 
 def daemonset_health(o):
     st = o.get("status") or {}
     want, ready = st.get("desiredNumberScheduled", 0), st.get("numberReady", 0)
+    unavail = st.get("numberUnavailable") or 0
+    updated = st.get("updatedNumberScheduled")
     summary = f"{ready}/{want} ready"
     if st.get("numberMisscheduled"):
         return "warn", "Misscheduled", f"{summary}, {st['numberMisscheduled']} misscheduled"
     if want and ready == 0:
         return "fail", "Unavailable", summary
-    if ready < want:
-        return "warn", "Degraded", summary
+    if want and (ready < want or unavail > 0):
+        return "warn", "Degraded", f"{summary}, {unavail} unavailable" if unavail else summary
+    if want and updated is not None and updated < want:
+        return "warn", "RollingOut", f"{summary}, {updated}/{want} updated"
     return "ok", "Ready", summary
 
 
@@ -897,9 +927,16 @@ def own_health(kind, o, now):
     if kind == "Job":
         return job_health(o)
     if kind == "CronJob":
-        spec = o.get("spec") or {}
-        last = (o.get("status") or {}).get("lastScheduleTime")
-        return "ok", "Suspended" if spec.get("suspend") else "Scheduled", f"schedule '{spec.get('schedule')}', last run {last or 'never'}"
+        spec, st = o.get("spec") or {}, o.get("status") or {}
+        last = st.get("lastScheduleTime")
+        if spec.get("suspend"):
+            return "ok", "Suspended", f"schedule '{spec.get('schedule')}', last run {last or 'never'}"
+        last_ok = st.get("lastSuccessfulTime")
+        last_t = ts(last)
+        if last_t and not (st.get("active") or []) and (now - last_t) > 120 and (not last_ok or (ts(last_ok) or 0) < last_t):
+            return "warn", "LastRunFailed", (f"schedule '{spec.get('schedule')}', last run {last} did not succeed "
+                                             f"(last success {last_ok or 'none'})")
+        return "ok", "Scheduled", f"schedule '{spec.get('schedule')}', last run {last or 'never'}"
     if kind == "Node":
         return node_health(o)
     if kind == "PersistentVolumeClaim":
@@ -1206,7 +1243,10 @@ class Builder:
                     self.need(i, "ConfigMap", ns, src["configMap"].get("name"), "uses", f"volume {vn}", src["configMap"].get("optional", False))
                 if src.get("secret"):
                     self.need(i, "Secret", ns, src["secret"].get("name"), "uses", f"volume {vn}", src["secret"].get("optional", False))
-        for c in (spec.get("containers") or []) + (spec.get("initContainers") or []):
+            csi_sec = (v.get("csi") or {}).get("nodePublishSecretRef")
+            if isinstance(csi_sec, dict) and csi_sec.get("name"):
+                self.need(i, "Secret", ns, csi_sec["name"], "uses", f"volume {vn} nodePublishSecretRef", optional=True)
+        for c in (spec.get("containers") or []) + (spec.get("initContainers") or []) + (spec.get("ephemeralContainers") or []):
             for ef in c.get("envFrom") or []:
                 if ef.get("configMapRef"):
                     self.need(i, "ConfigMap", ns, ef["configMapRef"].get("name"), "uses", f"envFrom ({c.get('name')})", ef["configMapRef"].get("optional", False))
@@ -1361,24 +1401,81 @@ class Builder:
 
     def link_generic(self, i, ns, spec):
         """Custom resources: follow common reference shapes, only to objects that exist."""
+        cr_kind, cr_group, _ns, cr_name = self.meta[i]
+        if cr_kind == "ExternalSecret" and ns:
+            target_secret = ((spec.get("target") or {}).get("name")) or cr_name
+            if target_secret:
+                dst = self.ref("Secret", ns, target_secret)
+                if dst in self.objs:
+                    self.edge(i, dst, "manages", "target Secret")
+
+        def link_ref(target_kind, target_ns, target_name, etype, detail, group=None):
+            if not target_kind or not target_name:
+                return
+            dst = self.ref(target_kind, target_ns, target_name, group=group)
+            if dst not in self.objs and target_ns:
+                dst_cluster = self.ref(target_kind, "", target_name, group=group)
+                if dst_cluster in self.objs:
+                    dst = dst_cluster
+            if dst in self.objs:
+                self.edge(i, dst, etype, detail)
+
         def walk(node, path):
             if isinstance(node, dict):
                 for k, v in node.items():
                     p = f"{path}.{k}" if path else k
-                    if isinstance(v, str) and ns:
-                        kind = {"secretName": "Secret", "configMapName": "ConfigMap", "serviceName": "Service",
-                                "claimName": "PersistentVolumeClaim", "serviceAccountName": "ServiceAccount"}.get(k)
-                        if kind:
-                            dst = self.ref(kind, ns, v)
-                            if dst in self.objs:
-                                self.edge(i, dst, "uses", f"spec.{p}")
-                    elif isinstance(v, dict) and k in ("secretRef", "configMapRef", "serviceRef", "tokenSecretRef") \
-                            and isinstance(v.get("name"), str) and ns:
-                        kind = {"secretRef": "Secret", "tokenSecretRef": "Secret", "configMapRef": "ConfigMap",
-                                "serviceRef": "Service"}[k]
-                        dst = self.ref(kind, v.get("namespace") or ns, v["name"])
-                        if dst in self.objs:
-                            self.edge(i, dst, "uses", f"spec.{p}")
+                    if isinstance(v, str):
+                        if k == "gatewayClassName":
+                            link_ref("GatewayClass", "", v, "uses", f"spec.{p}")
+                        elif ns:
+                            kind = {"secretName": "Secret", "configMapName": "ConfigMap", "serviceName": "Service",
+                                    "claimName": "PersistentVolumeClaim", "serviceAccountName": "ServiceAccount"}.get(k)
+                            if kind:
+                                link_ref(kind, ns, v, "uses", f"spec.{p}")
+                    elif isinstance(v, dict) and isinstance(v.get("name"), str):
+                        tns = v.get("namespace") or ns
+                        grp = v.get("group") or None
+                        if k in ("secretRef", "tokenSecretRef", "secret"):
+                            link_ref("Secret", tns, v["name"], "uses", f"spec.{p}")
+                        elif k in ("configMapRef", "configMap"):
+                            link_ref("ConfigMap", tns, v["name"], "uses", f"spec.{p}")
+                        elif k == "serviceRef":
+                            link_ref("Service", tns, v["name"], "uses", f"spec.{p}")
+                        elif k == "issuerRef":
+                            ik = v.get("kind") or "Issuer"
+                            link_ref(ik, "" if ik == "ClusterIssuer" else tns, v["name"], "uses", f"spec.{p}", grp)
+                        elif k == "clusterIssuerRef":
+                            link_ref("ClusterIssuer", "", v["name"], "uses", f"spec.{p}", grp)
+                        elif k == "secretStoreRef":
+                            sk = v.get("kind") or "SecretStore"
+                            link_ref(sk, "" if sk == "ClusterSecretStore" else tns, v["name"], "uses", f"spec.{p}", grp)
+                        elif k in ("sourceRef", "chartRef", "parametersRef", "extensionRef") and v.get("kind"):
+                            link_ref(v["kind"], tns, v["name"], "uses", f"spec.{p}", grp)
+                        elif k == "targetRef" and v.get("kind"):
+                            link_ref(v["kind"], tns, v["name"], "uses", f"spec.{p}", grp)
+                        elif k == "scaleTargetRef":
+                            link_ref(v.get("kind") or "Deployment", tns, v["name"], "scales", f"spec.{p}", grp)
+                        elif k == "backendRef":
+                            link_ref(v.get("kind") or "Service", tns, v["name"], "routes-to", f"spec.{p}", grp)
+                        else:
+                            walk(v, p)
+                    elif isinstance(v, list) and k in ("certificateRefs", "parentRefs", "backendRefs", "valuesFrom", "dependsOn"):
+                        for n, item in enumerate(v[:50]):
+                            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                                walk(item, f"{p}[{n}]")
+                                continue
+                            tns = item.get("namespace") or ns
+                            grp = item.get("group") or None
+                            if k == "certificateRefs":
+                                link_ref(item.get("kind") or "Secret", tns, item["name"], "uses", f"spec.{p}[{n}]", grp)
+                            elif k == "parentRefs":
+                                link_ref(item.get("kind") or "Gateway", tns, item["name"], "uses", f"spec.{p}[{n}]", grp)
+                            elif k == "backendRefs":
+                                link_ref(item.get("kind") or "Service", tns, item["name"], "routes-to", f"spec.{p}[{n}]", grp)
+                            elif k == "valuesFrom" and item.get("kind"):
+                                link_ref(item["kind"], tns, item["name"], "uses", f"spec.{p}[{n}]", grp)
+                            elif k == "dependsOn":
+                                link_ref(cr_kind, tns, item["name"], "uses", f"spec.{p}[{n}]", cr_group or None)
                     else:
                         walk(v, p)
             elif isinstance(node, list):
@@ -1433,6 +1530,20 @@ class Builder:
             if t == "owns":
                 kids.setdefault(s, []).append(d)
         for i, (kind, *_r) in self.meta.items():
+            if kind == "StatefulSet" and i in self.objs:
+                o = self.objs[i]
+                st, spec = o.get("status") or {}, o.get("spec") or {}
+                want = spec.get("replicas", 1)
+                upd = st.get("updatedReplicas")
+                if want and st.get("updateRevision") and st.get("currentRevision") and st["updateRevision"] != st["currentRevision"] \
+                        and upd is not None and upd < want:
+                    bad = [p for p in kids.get(i, []) if self.meta.get(p, [""])[0] == "Pod" and self.health.get(p, ("-",))[0] == "fail"]
+                    if bad:
+                        ready = st.get("readyReplicas") or 0
+                        self.health[i] = ("fail" if ready == 0 else "warn", "RolloutStuck",
+                                          f"revision {st['updateRevision']} {upd}/{want} updated, pod {self.meta[bad[0]][3]} "
+                                          f"{self.health[bad[0]][1]} (current {st['currentRevision']})")
+                continue
             if kind != "Deployment" or i not in self.objs:
                 continue
             live = []
@@ -1933,7 +2044,7 @@ def scan_manifests(root):
             files += [os.path.relpath(os.path.join(d, n), root) for n in sorted(names) if n.endswith((".yaml", ".yml"))]
             if len(files) >= MANIFEST_CAP:
                 break
-    idx = {}
+    idx = {"#files": set(files[:MANIFEST_CAP])}
     for rel in files[:MANIFEST_CAP]:
         path = os.path.join(root, rel)
         try:
@@ -2010,14 +2121,19 @@ def _index_doc(idx, rel, kind, name, ns, kline, api=None):
 # ---- Kustomize: objects a kustomization renames, moves or patches, indexed under the name they get
 
 _KUST_FILES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
-_KUST_LISTS = ("resources", "bases", "components", "patches", "patchesStrategicMerge", "patchesJson6902")
+_KUST_LISTS = ("resources", "bases", "components", "patches", "patchesStrategicMerge", "patchesJson6902",
+               "images", "configMapGenerator", "secretGenerator")
+_CLUSTER_SCOPED_KINDS = {"Namespace", "ClusterRole", "ClusterRoleBinding", "StorageClass", "PersistentVolume",
+                         "IngressClass", "GatewayClass", "CustomResourceDefinition", "PriorityClass",
+                         "ValidatingWebhookConfiguration", "MutatingWebhookConfiguration",
+                         "ClusterSecretStore", "ClusterIssuer"}
 
 
 def _read_kustomization(path):
-    """resources (bases, components), patches and the name/namespace transforms of one kustomization file.
-    Line-based, for the subset of YAML kustomization files use: scalars, block and flow lists, list items
-    that are maps (`- path: x`, a `target:` with kind/name)."""
-    k = {"resources": [], "patches": [], "namePrefix": "", "nameSuffix": "", "namespace": ""}
+    """resources (bases, components), patches, generators, images and the name/namespace transforms of one
+    kustomization file. Line-based, tracking indentation and multiline patch scalars."""
+    k = {"resources": [], "patches": [], "images": [], "generators": [], "commonLabels": False,
+         "disableHash": False, "namePrefix": "", "nameSuffix": "", "namespace": ""}
     try:
         with open(path, errors="replace") as f:
             lines = f.read().splitlines()
@@ -2030,33 +2146,66 @@ def _read_kustomization(path):
         elif key == "patchesStrategicMerge":
             k["patches"].append({"path": v})
 
-    key, item = None, None
-    for l in lines:
+    key, item, list_indent, block_indent = None, None, None, None
+    for lineno, l in enumerate(lines, 1):
         if not l.strip() or l.lstrip().startswith("#"):
             continue
+        indent = len(l) - len(l.lstrip())
+        if block_indent is not None:
+            if indent > block_indent:
+                continue
+            block_indent = None
         top = re.match(r"([A-Za-z0-9]+):\s*(.*)$", l)
         if top:
-            key, val, item = top.group(1), top.group(2).strip(), None
+            key, val, item, list_indent = top.group(1), top.group(2).strip(), None, None
             if key in ("namePrefix", "nameSuffix", "namespace"):
                 k[key] = val.split("#")[0].strip().strip("'\"")
+            elif key in ("commonLabels", "labels"):
+                k["commonLabels"] = True
             elif key in _KUST_LISTS and val.startswith("["):
                 for v in val.strip("[]").split(","):
                     if v.strip().strip("'\""):
                         add(key, v.strip().strip("'\""))
             continue
+        if key == "generatorOptions":
+            if re.match(r"\s+disableNameSuffixHash:\s*true\b", l, re.I):
+                k["disableHash"] = True
+            continue
         if key not in _KUST_LISTS:
             continue
-        kv = r"(path|kind|name):\s*['\"]?([^'\"#\s]+)"
+        if key == "images":
+            kv = r"(name|newName|newTag|digest):\s*['\"]?([^'\"#\s]+)"
+        elif key in ("configMapGenerator", "secretGenerator"):
+            kv = r"(name|namespace|disableNameSuffixHash):\s*['\"]?([^'\"#\s]+)"
+        else:
+            kv = r"(path|kind|name):\s*['\"]?([^'\"#\s]+)"
         m = re.match(r"\s*-\s+(.*)$", l)
-        if m:
-            mm = re.match(kv, m.group(1).strip())
+        if m and (list_indent is None or indent <= list_indent):
+            list_indent = indent if list_indent is None else list_indent
+            rest = m.group(1).strip()
+            mm = re.match(kv, rest)
             if key in ("resources", "bases", "components", "patchesStrategicMerge") and not mm:
-                add(key, m.group(1).strip().strip("'\""))
+                add(key, rest.strip("'\""))
+                item = None
             elif key in ("patches", "patchesJson6902", "patchesStrategicMerge"):
                 item = {}
                 k["patches"].append(item)
                 if mm:
                     item[mm.group(1)] = mm.group(2)
+            elif key == "images":
+                item = {}
+                k["images"].append(item)
+                if mm:
+                    item[mm.group(1)] = mm.group(2)
+            elif key in ("configMapGenerator", "secretGenerator"):
+                gkind = "ConfigMap" if key == "configMapGenerator" else "Secret"
+                item = {"kind": gkind, "gen": key, "line": lineno}
+                k["generators"].append(item)
+                if mm:
+                    item[mm.group(1)] = mm.group(2)
+            continue
+        if re.match(r"\s+patch:\s*[|>][+-]?\s*(#.*)?$", l):
+            block_indent = indent
             continue
         m = re.match(r"\s+" + kv, l)
         if m and item is not None:
@@ -2067,14 +2216,15 @@ def _read_kustomization(path):
 def _kustomize_index(root, files, idx):
     """For every kustomization in the repository, the objects it outputs under their final name and namespace
     (namePrefix/nameSuffix/namespace of every level applied, inner first), each pointing at the base file:line
-    that declares it, with a note naming the kustomizations that renamed, moved or patched it. Remote
-    resources, generators (hashed ConfigMap/Secret names) and replacements are not followed."""
-    kust = {os.path.dirname(rel) or ".": _read_kustomization(os.path.join(root, rel))
-            for rel in files if os.path.basename(rel) in _KUST_FILES}
+    that declares it, with a note naming the kustomizations that renamed, moved or patched it. Also records
+    configMapGenerator/secretGenerator entries under `#kust-gen`."""
+    kust_files = {os.path.dirname(rel) or ".": rel for rel in files if os.path.basename(rel) in _KUST_FILES}
+    kust = {d: _read_kustomization(os.path.join(root, rel)) for d, rel in kust_files.items()}
     if not kust:
         return
     docs = {key[1]: v for key, v in idx.items() if key[0] == "#doc"}
     memo = {}
+    gens = []
 
     def produce(d, stack):
         if d not in memo:
@@ -2098,18 +2248,37 @@ def _kustomize_index(root, files, idx):
                 else:
                     targets = [(kd, nm) for kd, nm, _ns, _ln in docs.get(pf, [])] if pf else []
                 for n_, e in enumerate(out):
-                    if any((not tk or tk == e["kind"]) and (not tn or tn == e["name"]) for tk, tn in targets):
+                    prefixed = k["namePrefix"] + e["name"] + k["nameSuffix"]
+                    if any((not tk or tk == e["kind"]) and (not tn or tn in (e["name"], prefixed)) for tk, tn in targets):
                         change.setdefault(n_, []).append(f"patch {pf or 'inline'}")
+            img_note = ""
+            if k["images"]:
+                names = [f"{im.get('newName') or im.get('name')}:{im['newTag']}" if im.get("newTag")
+                         else (im.get("newName") or im.get("name") or "") for im in k["images"]]
+                names = [x for x in names if x]
+                if names:
+                    img_note = f"images {', '.join(names[:2])}"
             for n_, e in enumerate(out):
                 c = list(change.get(n_, []))
-                if k["namePrefix"] or k["nameSuffix"]:
+                if img_note and e["kind"] in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Pod"):
+                    c.append(img_note)
+                if k["commonLabels"] and stack:
+                    c.append("commonLabels")
+                if (k["namePrefix"] or k["nameSuffix"]) and e["kind"] not in ("Namespace", "CustomResourceDefinition"):
                     e["name"] = k["namePrefix"] + e["name"] + k["nameSuffix"]
                     c.insert(0, ", ".join(f"{x} {k[x]}" for x in ("namePrefix", "nameSuffix") if k[x]))
-                if k["namespace"] and k["namespace"] != e["ns"]:
+                if k["namespace"] and e["kind"] not in _CLUSTER_SCOPED_KINDS and k["namespace"] != e["ns"]:
                     e["ns"] = k["namespace"]
                     c.append(f"namespace {k['namespace']}")
                 if c:
                     e["notes"].append(f"{d}: {', '.join(c)}")
+            for gitem in k["generators"]:
+                gname = gitem.get("name")
+                if gname:
+                    final_name = k["namePrefix"] + gname + k["nameSuffix"]
+                    final_ns = k["namespace"] or gitem.get("namespace") or ""
+                    no_hash = k["disableHash"] or str(gitem.get("disableNameSuffixHash", "")).lower() == "true"
+                    gens.append((gitem["kind"], final_name, final_ns, kust_files[d], gitem["line"], d, gitem["gen"], no_hash))
             memo[d] = out
         return [dict(e, notes=list(e["notes"])) for e in memo[d]]
 
@@ -2122,6 +2291,11 @@ def _kustomize_index(root, files, idx):
             if (e["kind"], e["name"], row) not in seen:
                 seen.add((e["kind"], e["name"], row))
                 idx.setdefault((e["kind"], e["name"]), []).append(row)
+    for gkind, gname, gns, krel, gln, d, gkey, no_hash in gens:
+        note = f"kustomize {d}: {gkey} {gname}"
+        if no_hash:
+            idx.setdefault((gkind, gname), []).append((krel, gln, gns, note))
+        idx.setdefault("#kust-gen", []).append((gkind, gname, gns, krel, gln, note))
 
 
 def manifest_of(g, i):
@@ -2131,11 +2305,16 @@ def manifest_of(g, i):
         return ""
     r = g.root(i) if g.nodes[i][1] in ("Pod", "ReplicaSet", "Job") else i
     kind, ns, name = g.nodes[r][1], g.nodes[r][3], g.nodes[r][4]
-    rows = [e for e in g.manifests.get((kind.split(".")[0], name), []) if not e[2] or not ns or e[2] == ns]
+    kbase = kind.split(".")[0]
+    rows = [e for e in g.manifests.get((kbase, name), []) if not e[2] or not ns or e[2] == ns]
     noted = {(e[0], e[1]) for e in rows if len(e) > 3}
     rows = [e for e in rows if len(e) > 3 or (e[0], e[1]) not in noted]   # a kustomize note beats the bare base
     rows.sort(key=lambda e: len(e) <= 3)
     locs = list(dict.fromkeys(f"{e[0]}:{e[1]}" + (f" ({e[3]})" if len(e) > 3 else "") for e in rows))
+    if not locs and kbase in ("ConfigMap", "Secret"):
+        for gk, gn, gns, krel, gln, gnote in g.manifests.get("#kust-gen", []):
+            if gk == kbase and (not gns or not ns or gns == ns) and re.fullmatch(re.escape(gn) + r"-[0-9a-z]{8,10}", name):
+                locs.append(f"{krel}:{gln} ({gnote})")
     if not locs:
         h = helm_template(g, r)
         if h and h[0]:
@@ -2149,6 +2328,7 @@ def helm_template(g, r):
     'TEMPLATE (chart C V, Release/NS/NAME)'). The release's `# Source:` paths start with the chart's name
     (`kg-shop/templates/deployment.yaml`, a subchart `parent/charts/sub/templates/x.yaml`)."""
     kind, name = g.nodes[r][1], g.nodes[r][4]
+    files = (g.manifests or {}).get("#files", set())
     for s_, t, _d in g.inn.get(r, []):
         if t != "deploys" or g.nodes.get(s_, [0, ""])[1] != "Release":
             continue
@@ -2165,13 +2345,19 @@ def helm_template(g, r):
                 tries.append((parts[k_], parts[k_ + 1:]))
         for chart, rest in tries:
             for d, _ln, _ns, values in (g.manifests or {}).get(("#chart", chart), []):
-                path = os.path.normpath(os.path.join(d, *rest))
-                docs = (g.manifests or {}).get(("#doc", path))
-                if docs is None:
-                    continue
-                line = next((ln for kd, _nm, _ns2, ln in docs if kd == kind), 1)
-                return (f"{path}:{line} (template of {desc}" + (f"; values: {values}" if values else "") + ")",
-                        f"{src} ({desc})")
+                base_path = os.path.normpath(os.path.join(d, *rest))
+                cands = [base_path]
+                if base_path.endswith(".yaml"):
+                    cands.append(base_path[:-5] + ".yml")
+                elif base_path.endswith(".yml"):
+                    cands.append(base_path[:-4] + ".yaml")
+                for path in cands:
+                    docs = (g.manifests or {}).get(("#doc", path))
+                    if docs is None and path not in files:
+                        continue
+                    line = next((ln for kd, _nm, _ns2, ln in (docs or []) if kd == kind), 1)
+                    return (f"{path}:{line} (template of {desc}" + (f"; values: {values}" if values else "") + ")",
+                            f"{src} ({desc})")
         return None, f"{src} ({desc})"
     return None
 

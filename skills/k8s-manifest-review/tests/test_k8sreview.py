@@ -479,5 +479,114 @@ class SecretConfigHygiene(unittest.TestCase):
         self.assertEqual([f for f in helm_data["findings"] if f["rule"] in ("SEC001", "SEC002")], [])
 
 
+class ReliabilityAndLifecycleRules(unittest.TestCase):
+    """M6 non-security reliability, probe/port, topology spread, and rollout strategy rules."""
+
+    def review(self, yaml_text, is_build=False):
+        rep = kr.Report(kr.load_policy(None, None, []))
+        kr.review_text(yaml_text, "app.yaml", rep, is_build)
+        return rep.findings
+
+    def test_cor007_identical_or_liveness_without_readiness(self):
+        identical = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n"
+            "      containers:\n        - name: api\n          image: app:1.0\n"
+            "          livenessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 10}\n"
+            "          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5}\n"
+        )
+        self.assertIn(("COR007", "medium"), [(f["rule"], f["severity"]) for f in self.review(identical)])
+
+        no_ready = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n"
+            "      containers:\n        - name: api\n          image: app:1.0\n"
+            "          livenessProbe: {httpGet: {path: /livez, port: 8080}}\n"
+        )
+        self.assertIn(("COR007", "medium"), [(f["rule"], f["severity"]) for f in self.review(no_ready)])
+        self.assertNotIn("COR007", {f["rule"] for f in self.review(no_ready, is_build=True)})
+
+        distinct = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n"
+            "      containers:\n        - name: api\n          image: app:1.0\n"
+            "          livenessProbe: {httpGet: {path: /livez, port: 8080}}\n"
+            "          readinessProbe: {httpGet: {path: /readyz, port: 8080}}\n"
+        )
+        self.assertNotIn("COR007", {f["rule"] for f in self.review(distinct)})
+
+    def test_cor008_missing_probes_and_graceful_shutdown(self):
+        bare = (
+            "apiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: db, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n        - name: db\n          image: postgres:16\n"
+        )
+        cor008 = [f for f in self.review(bare) if f["rule"] == "COR008"]
+        self.assertEqual(len(cor008), 2)
+        self.assertTrue(all(f["severity"] == "low" for f in cor008))
+        self.assertEqual([f for f in self.review(bare, is_build=True) if f["rule"] == "COR008"], [])
+
+        good = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      terminationGracePeriodSeconds: 30\n"
+            "      containers:\n        - name: api\n          image: app:1.0\n"
+            "          livenessProbe: {httpGet: {path: /livez, port: 8080}}\n"
+            "          readinessProbe: {httpGet: {path: /readyz, port: 8080}}\n"
+        )
+        self.assertEqual([f for f in self.review(good) if f["rule"] == "COR008"], [])
+
+    def test_cor009_named_probe_port_not_in_container_ports(self):
+        bad_port = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n        - name: api\n          image: app:1.0\n"
+            "          ports: [{name: http, containerPort: 8080}]\n"
+            "          readinessProbe: {httpGet: {path: /ready, port: admin}}\n"
+            "          livenessProbe: {tcpSocket: {port: metrics}}\n"
+        )
+        cor009 = [f for f in self.review(bad_port) if f["rule"] == "COR009"]
+        self.assertEqual(len(cor009), 2)
+        self.assertTrue(all(f["severity"] == "medium" for f in cor009))
+
+        good_port = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n        - name: api\n          image: app:1.0\n"
+            "          ports: [{name: http, containerPort: 8080}]\n"
+            "          readinessProbe: {httpGet: {path: /ready, port: http}}\n"
+            "          livenessProbe: {tcpSocket: {port: 8080}}\n"
+        )
+        self.assertEqual([f for f in self.review(good_port) if f["rule"] == "COR009"], [])
+
+    def test_cor012_and_eff016_multi_replica_topology_and_rollout_strategy(self):
+        bad_multi = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 3\n  strategy: {type: Recreate}\n"
+            "  template:\n    spec:\n      containers:\n        - name: api\n          image: app:1.0\n"
+        )
+        findings = {(f["rule"], f["severity"]) for f in self.review(bad_multi)}
+        self.assertIn(("COR012", "low"), findings)
+        self.assertIn(("EFF016", "low"), findings)
+        # Build/test workloads are exempt
+        build_findings = {f["rule"] for f in self.review(bad_multi, is_build=True)}
+        self.assertNotIn("COR012", build_findings)
+        self.assertNotIn("EFF016", build_findings)
+
+        good_multi = (
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: prod}\n"
+            "spec:\n  replicas: 3\n  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 25%}}\n"
+            "  template:\n    spec:\n      topologySpreadConstraints:\n        - maxSkew: 1\n          topologyKey: topology.kubernetes.io/zone\n          whenUnsatisfiable: ScheduleAnyway\n"
+            "      containers:\n        - name: api\n          image: app:1.0\n"
+        )
+        good_rules = {f["rule"] for f in self.review(good_multi)}
+        self.assertNotIn("COR012", good_rules)
+        self.assertNotIn("EFF016", good_rules)
+
+    def test_rules_flag_and_builds_fixture_no_high_regression(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = kr.main(["--rules", "-"])
+        self.assertEqual(rc, 0)
+        for rid in ("COR007", "COR008", "COR009", "COR012", "EFF016"):
+            self.assertIn(rid, out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,10 +44,11 @@ under credential keys (`password`, `token`, `apiKey`, ...) replaced by `<redacte
 
 | kind | fail | warn |
 |---|---|---|
-| Pod | waiting reason (CrashLoopBackOff, ImagePullBackOff, CreateContainerConfigError, ...), last termination OOMKilled / exit 137 (`Killed`), Unschedulable, Evicted, Failed, Unknown, not Ready after 2 min (`ProbeFailing` when Unhealthy events exist), ContainerCreating after 2 min (FailedMount ...) | starting (< 2 min), 3+ restarts, stuck Terminating, Unschedulable with a TriggeredScaleUp event |
-| Deployment, StatefulSet, ReplicaSet | ReplicaFailure (quota, admission), ProgressDeadlineExceeded, 0 available | fewer ready than desired, rollout in progress, `RolloutStuck` (newest ReplicaSet's pods fail while an older one serves; fail once the progress deadline passed) |
-| DaemonSet | 0 ready | fewer ready, misscheduled |
+| Pod | waiting reason (CrashLoopBackOff, ImagePullBackOff, CreateContainerError, CreateContainerConfigError, ...), last termination OOMKilled / exit 137 (`Killed`), Unschedulable, Evicted, Failed, Unknown, not Ready after 2 min (`ProbeFailing` when Unhealthy events exist, `startupProbe not passed` when `started: false`), ContainerCreating after 2 min (FailedMount ...) | starting (< 2 min), 3+ restarts, stuck Terminating, Unschedulable with a TriggeredScaleUp event |
+| Deployment, StatefulSet, ReplicaSet | ReplicaFailure (quota, admission), ProgressDeadlineExceeded, 0 available | fewer ready than desired, rollout in progress, `RolloutStuck` (newest Revision's pods fail while older pods serve; fail once the progress deadline passed), `RolloutPartitioned` (StatefulSet `partition` holds older ordinals) |
+| DaemonSet | 0 ready | fewer ready or `numberUnavailable > 0`, `RollingOut` (`updatedNumberScheduled < desired`), misscheduled |
 | Job | Failed condition (BackoffLimitExceeded, DeadlineExceeded) | |
+| CronJob | | `LastRunFailed` (not suspended, no active job, last run never succeeded) |
 | Service | selector matches no pod (`NoPods`), no Ready pod (`NoReadyEndpoints`) | LoadBalancer without an address |
 | Ingress | a backend Service missing or failing (`BackendUnavailable`) | |
 | HPA | AbleToScale / ScalingActive False | at maxReplicas |
@@ -103,9 +104,10 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
     name, version and the template of each rendered object are kept; its values and manifest are not.
   - **Kustomize:** an object an overlay renamed, moved or patched points at the base file with the overlays
     that change it, `base/web.yaml:2 (kustomize overlays/kg: namePrefix ok-, patch overlays/kg/replicas.yaml,
-    namespace kg-faults)`. Followed: resources/bases/components, namePrefix, nameSuffix, namespace, patches,
-    patchesStrategicMerge, patchesJson6902. Not followed: remote resources, generators (hashed names),
-    replacements.
+    namespace kg-faults)`. Followed: resources/bases/components, namePrefix, nameSuffix, namespace, patches
+    (file, multi-doc, and inline `patch:` with `target`), patchesStrategicMerge, patchesJson6902, `images`,
+    `commonLabels`, and `configMapGenerator`/`secretGenerator` (including hashed names). Not followed: remote
+    resources and replacements.
   The repository is `--repo DIR`, else the git checkout of the working directory, else the working directory
   itself (never `$HOME` or `/`). `--no-repo` skips the scan.
 - For a `missing` cause, `why` lists the existing objects of that kind with the closest names (same
@@ -209,7 +211,10 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   NetworkPolicies (`reach`), not tested; ipBlock peers are matched against pod IPs only.
 - Logs are only fetched by `why`, never stored.
 - Custom resources get generic health (conditions, phase, Argo CD health/sync, observedGeneration) and
-  generic references (`secretName`, `serviceName`, `*Ref.name` to objects that exist).
+  generic references (`secretName`, `serviceName`, `gatewayClassName`, `*Ref.name`, `issuerRef`, `secretStoreRef`,
+  `sourceRef`, `targetRef`, `scaleTargetRef`, `parentRefs`, `backendRefs`, `certificateRefs`, `valuesFrom`,
+  `dependsOn`, and `ExternalSecret` -> target `Secret` to objects that exist). Pod references include
+  `containers`, `initContainers`, `ephemeralContainers`, `imagePullSecrets`, and CSI `nodePublishSecretRef`.
 - Large clusters: the snapshot holds every object's sanitized JSON (roughly 5-10 KB per pod). Use `-n`
   when only some namespaces matter.
 
