@@ -13,8 +13,8 @@
 # Accepted, expiring exceptions live in .trivyignore at the repository root (one ID per line with
 # exp:YYYY-MM-DD and the reason); after the date they fail the scan again.
 set -eu
-TRIVY_VERSION=0.76.2
-TRIVY_SHA256=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+TRIVY_VERSION=0.77.0
+TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 cd "$(dirname "$0")/../.."
 root=$(pwd)
 
