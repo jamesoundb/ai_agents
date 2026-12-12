@@ -1423,5 +1423,174 @@ def argparse_ns(**kw):
     return argparse.Namespace(db=None, **kw)
 
 
+
+def np_obj(name, ns, spec):
+    return {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+            "metadata": {"name": name, "namespace": ns, "creationTimestamp": "2026-10-01T00:00:00Z"},
+            "spec": spec, "status": {}}
+
+
+class Netpol(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-netpol-")
+        cls.snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, cls.snap)
+
+        def write(name, items, append=False):
+            p = os.path.join(cls.snap, name)
+            data = {"kind": "List", "items": []}
+            if append and os.path.exists(p):
+                with open(p) as f:
+                    data = json.load(f)
+            data["items"] += items
+            with open(p, "w") as f:
+                json.dump(data, f)
+
+        # Add a policy-capable CNI DaemonSet in kube-system
+        write("daemonsets.apps.json", [{
+            "apiVersion": "apps/v1", "kind": "DaemonSet",
+            "metadata": {"name": "calico-node", "namespace": "kube-system"},
+            "spec": {"selector": {"matchLabels": {"k8s-app": "calico-node"}},
+                     "template": {"metadata": {"labels": {"k8s-app": "calico-node"}},
+                                  "spec": {"containers": [{"name": "calico-node", "image": "calico/node:v3.26"}]}}},
+            "status": {"desiredNumberScheduled": 1, "currentNumberScheduled": 1, "numberReady": 1},
+        }], append=True)
+
+        # Add namespace 'locked' with full default-deny + DNS egress + narrow policy (clean)
+        # and namespace 'exposed' with broad rules, uncovered pod, partial DNS (UDP only)
+        write("namespaces.json", [
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "locked", "labels": {"kubernetes.io/metadata.name": "locked"}}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "exposed", "labels": {"kubernetes.io/metadata.name": "exposed"}}},
+        ], append=True)
+        write("deployments.apps.json", [
+            {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "web", "namespace": "locked"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                      "template": {"metadata": {"labels": {"app": "web"}},
+                                   "spec": {"containers": [{"name": "web", "image": "nginx", "ports": [{"containerPort": 8080, "protocol": "TCP"}]}]}}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "api", "namespace": "exposed"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "api"}},
+                      "template": {"metadata": {"labels": {"app": "api"}},
+                                   "spec": {"containers": [{"name": "api", "image": "app",
+                                                            "env": [{"name": "DB_HOST", "value": "db"}],
+                                                            "ports": [{"name": "http", "containerPort": 8080, "protocol": "TCP"}]}]}}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "worker", "namespace": "exposed"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "worker"}},
+                      "template": {"metadata": {"labels": {"app": "worker"}},
+                                   "spec": {"containers": [{"name": "worker", "image": "worker"}]}}}},
+        ], append=True)
+        write("pods.json", [
+            {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "web-1", "namespace": "locked",
+             "labels": {"app": "web"}, "ownerReferences": [{"kind": "Deployment", "name": "web", "uid": "u-web"}]},
+             "spec": {"containers": [{"name": "web", "image": "nginx", "ports": [{"containerPort": 8080, "protocol": "TCP"}]}]},
+             "status": {"phase": "Running", "podIP": "10.0.1.10"}},
+            {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "api-1", "namespace": "exposed",
+             "labels": {"app": "api"}, "ownerReferences": [{"kind": "Deployment", "name": "api", "uid": "u-api"}]},
+             "spec": {"containers": [{"name": "api", "image": "app",
+                                      "env": [{"name": "DB_HOST", "value": "db"}],
+                                      "ports": [{"name": "http", "containerPort": 8080, "protocol": "TCP"}]}]},
+             "status": {"phase": "Running", "podIP": "10.0.2.10"}},
+            {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "worker-1", "namespace": "exposed",
+             "labels": {"app": "worker"}, "ownerReferences": [{"kind": "Deployment", "name": "worker", "uid": "u-worker"}]},
+             "spec": {"containers": [{"name": "worker", "image": "worker"}]},
+             "status": {"phase": "Running", "podIP": "10.0.2.11"}},
+        ], append=True)
+        write("services.json", [
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api", "namespace": "exposed"},
+             "spec": {"selector": {"app": "api"}, "ports": [{"port": 80, "targetPort": 8080, "protocol": "TCP"}]}},
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "db", "namespace": "exposed"},
+             "spec": {"selector": {"app": "db"}, "ports": [{"port": 5432, "targetPort": 5432, "protocol": "TCP"}]}},
+        ], append=True)
+        write("networkpolicies.networking.k8s.io.json", [
+            np_obj("default-deny-all", "locked", {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}),
+            np_obj("web-dns", "locked", {
+                "podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Egress"],
+                "egress": [{"to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}],
+                            "ports": [{"port": 53, "protocol": "UDP"}, {"port": 53, "protocol": "TCP"}]}]}),
+            np_obj("broad-ingress", "exposed", {
+                "podSelector": {"matchLabels": {"app": "api"}}, "policyTypes": ["Ingress"],
+                "ingress": [
+                    {"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]},
+                    {"from": [{}], "ports": [{"port": 8080, "protocol": "TCP"}]},
+                    {"from": [{"namespaceSelector": {}}], "ports": [{"port": 8080, "protocol": "TCP"}]},
+                ]}),
+            np_obj("api-egress-udp-only", "exposed", {
+                "podSelector": {"matchLabels": {"app": "api"}}, "policyTypes": ["Egress"],
+                "egress": [{"to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}}}],
+                            "ports": [{"port": 53, "protocol": "UDP"}]}]}),
+        ], append=True)
+
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "netpol.yaml"), "w") as f:
+            f.write("apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: broad-ingress\n"
+                    "  namespace: exposed\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: worker\n"
+                    "  namespace: exposed\n")
+        cls.db = os.path.join(cls.tmp, "netpol.db")
+        rc, out = run("snapshot", "--from", cls.snap, "--db", cls.db)
+        assert rc == 0, out
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def q(self, *argv, rc=0):
+        code, out = run("netpol", *argv, "--db", self.db, "--no-refresh")
+        self.assertEqual(code, rc, out)
+        return out
+
+    def test_cni_detected_and_locked_namespace_clean(self):
+        out = self.q("-n", "locked", "--no-repo")
+        self.assertIn("policy-capable CNI found (calico)", out)
+        self.assertIn("default-deny gaps: none", out)
+        self.assertIn("uncovered workloads: none", out)
+        self.assertIn("overly broad rules: none", out)
+        self.assertIn("missing DNS egress: none", out)
+
+    def test_exposed_namespace_gaps_broad_rules_and_partial_dns(self):
+        out = self.q("-n", "exposed", "--repo", self.repo)
+        self.assertIn("exposed: missing default-deny Ingress and Egress", out)
+        self.assertIn("Deployment/exposed/worker: uncovered (no Ingress or Egress NetworkPolicy)", out)
+        self.assertIn("defined at netpol.yaml:8", out)
+        self.assertIn("0.0.0.0/0", out)
+        self.assertIn("empty peer '{}'", out)
+        self.assertIn("empty namespaceSelector '{}'", out)
+        self.assertIn("missing ports restriction", out)
+        self.assertIn("NetworkPolicy/exposed/broad-ingress", out)
+        self.assertIn("defined at netpol.yaml:2", out)
+        self.assertIn("53/TCP", out)
+
+    def test_author_workload_and_offline_from_dir(self):
+        # Verify --from DIR works completely offline with zero writes
+        rc, out = run("netpol", "deploy/api", "-n", "exposed", "--author", "--from", self.snap, "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("kind: NetworkPolicy", out)
+        self.assertIn("namespace: exposed", out)
+        self.assertIn("app: api", out)
+        self.assertIn("port: 8080", out)
+        self.assertIn("k8s-app: kube-dns", out)
+        self.assertIn("port: 53", out)
+        self.assertIn("protocol: UDP", out)
+        self.assertIn("protocol: TCP", out)
+        # broad 0.0.0.0/0 / {} rules must NOT be copied into least-privilege authored output
+        self.assertNotIn("0.0.0.0/0", out.split("authored least-privilege NetworkPolicies:")[-1])
+
+    def test_not_collected_networkpolicies(self):
+        nc_snap = os.path.join(self.tmp, "nc_snap")
+        shutil.copytree(FIXTURE, nc_snap)
+        os.remove(os.path.join(nc_snap, "networkpolicies.networking.k8s.io.json"))
+        meta_p = os.path.join(nc_snap, "meta.json")
+        with open(meta_p) as f:
+            meta = json.load(f)
+        meta["errors"] = ["networkpolicies.networking.k8s.io: forbidden"]
+        with open(meta_p, "w") as f:
+            json.dump(meta, f)
+        rc, out = run("netpol", "--from", nc_snap, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("not collected: NetworkPolicy", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

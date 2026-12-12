@@ -29,6 +29,7 @@ allowed-tools: Bash(*/cluster-graph/scripts/run.sh *), Bash(python3 */cluster-gr
    | CRDs and health | `crds` |
    | namespaces by requests vs usage / monthly waste | `overview` / `waste` |
    | connectivity (NetworkPolicy, DNS) | `reach A B` (`--port N`) |
+   | audit NetworkPolicies or author least-privilege YAML | `netpol [-n NS]` (`netpol WORKLOAD --author`) |
    | upgrade blockers (APIs, drains, downtime, skew) | `upgrade --to 1.N` |
    | RBAC audit / who-can / subject | `rbac [-n NS]`, `rbac --who-can VERB RES`, `rbac --subject sa/NS/NAME` |
    | Pod Security Standards & admission | `pss` (`-n NS`, `--profile baseline\|restricted`) |
