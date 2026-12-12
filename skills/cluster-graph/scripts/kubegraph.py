@@ -3746,7 +3746,7 @@ def q_pss(g, a):
             adm_rows.append(f"{line(g, i)}  policy={spec.get('policyName', '?')}; actions={actions}; {scope}"
                             + (f"  [{w}]" if w else ""))
 
-    print(f"\nadmission webhooks & policies" if adm_rows else "\nadmission webhooks & policies: none in snapshot")
+    print("\nadmission webhooks & policies" if adm_rows else "\nadmission webhooks & policies: none in snapshot")
     for r in adm_rows[:a.max_rows]:
         print("  " + r)
     if len(adm_rows) > a.max_rows:
@@ -3758,7 +3758,7 @@ def q_pss(g, a):
     n_rest = sum(1 for x in findings if x[4])
     print(f"\nworkload pod security violations: {len(findings)} workload(s) "
           f"({n_base} baseline, {n_rest} restricted)" if findings else "\nworkload pod security violations: none")
-    for rank, ns, oid, base, rest, hard in findings[:a.max_rows]:
+    for _rank, _ns, oid, base, rest, hard in findings[:a.max_rows]:
         tags = []
         if base:
             tags.append(f"baseline({len(base)})")
