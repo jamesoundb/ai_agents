@@ -1,6 +1,6 @@
 # Dungeon map and compass: developer guide
 
-As of 2026-12-01.
+As of 2026-12-12.
 
 The dungeon map records every repository in a GitHub org, GitLab group or Gitea org, and what each
 one depends on. compass reads it and lists every repository an application's build, CI, local stack
@@ -52,9 +52,11 @@ yourself:
    over the folder. They query it with `compass --from DIR`.
 
 Measured cost: fluxcd (51 repositories) builds in 20 s. Shopify (1,237 repositories) takes 267 s the
-first time and 28 s to rebuild when nothing changed. gitlab.com limits requests per minute, so a
-GitLab group builds at about 5 to 7 repositories a minute: inkscape's 50 repositories took 11
-minutes.
+first time and 28 s to rebuild when nothing changed. GitLab reads batch up to 40 files per GraphQL
+`blobs(ref:, paths:)` call with `languages` folded in (falling back to REST for truncated, oversized,
+binary or LFS blobs), cutting gitlab.com call counts ~4x (494 calls / 338 s -> 121 calls / 82 s on a
+test namespace); Gitea incremental rebuilds reuse cached topics with zero extra REST calls on unchanged
+repositories.
 
 ## Ask compass for an environment
 
@@ -93,7 +95,11 @@ cloned, ask your agent to check it ("the build still fails", "verify what I clon
    - npm: the lockfile, or `npm install --package-lock-only --ignore-scripts` in a temporary copy;
    - Python: the lockfile, or `pip install --dry-run --only-binary=:all:` in a temporary directory;
    - Maven: `mvn dependency:list`, unless the build loads its own code first;
-   - Gradle: its lockfiles only;
+   - Gradle and Scala (`sbt`): lockfiles and build definitions;
+   - Rust (`Cargo.toml` / `Cargo.lock` / non-mutating temp `cargo metadata`), Ruby (`Gemfile` / `Gemfile.lock`),
+     PHP (`composer.json` / `composer.lock`), .NET (`*.{cs,fs,vb}proj`, `Directory.Packages.props`,
+     `packages.lock.json`, `obj/project.assets.json`), C/C++ (CMake `FetchContent`/`ExternalProject_Add`/
+     `CPMAddPackage`/`find_package`, Conan, vcpkg), SwiftPM, Dart/Flutter (`pubspec`), Elixir (`mix.lock`);
    - git submodules: recursively, at their pinned commits;
    - Dockerfile `FROM` lines;
    - deploy: `helm template` (the chart from the workspace clone of its repository) and
@@ -176,7 +182,7 @@ repository deleted (flux2 without source-controller) gives the miss with `go lis
 | Go test-only modules | `go.mod` doesn't mark them, so they're in the closure (flux2: gitkit). `go mod download` fetches them anyway. | None needed. build-verify names them (module graph only). |
 | Not checked against a real instance | GitHub Enterprise, self-hosted GitLab and Gitea's browser sign-in. | Report anything odd. |
 | build-verify's runtime pass | Heuristic: environment variables named like `*_URL` / `*_HOST`, endpoint literals (`http://svc:9000`, `svc:50051`, including gRPC dial targets) and org repository URLs, matched to repositories by name. A Compose service name counts only where the source spells it as an endpoint. CI job pulls aren't resolved at all. | Confirm each match at its cited line. |
-| build-verify's resolvers | Gradle without lockfiles, sdist-only Python packages (their own dependencies), CMake, Cargo and other ecosystems aren't resolved: each is listed under `not resolved`. Maven and the npm / pip fallbacks were tested with recorded output only; Python resolves for the `python3` on PATH. | Run the listed command yourself in a checkout you trust. |
+| build-verify's resolvers | All supported ecosystems have resolvers (`NOT_RESOLVED` is empty), though Gradle without lockfiles and sdist-only Python packages' own dependencies still cannot be resolved without running untrusted build code. Maven and the npm / pip fallbacks were tested with recorded output only; Python resolves for the `python3` on PATH. | Run the ecosystem's own resolver command in a checkout you trust when lockfiles are absent. |
 
 The map never reads application source code, apart from integration test files, and it doesn't see
 dependencies that live only in a developer's own `~/.npmrc`, environment or wiki page. build-verify's

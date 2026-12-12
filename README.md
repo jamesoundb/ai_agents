@@ -10,6 +10,7 @@ agents/<name>/AGENT.md     canonical agent: neutral frontmatter + system prompt
 agents/<name>/README.md    what it is for, limits, adoption notes
 skills/<name>/SKILL.md     skill (standard format), with scripts/, reference/, templates/ beside it as needed
 tools/render.py            renders AGENT.md -> Claude / Copilot / Antigravity / agent-as-skill
+extensions/pi/             Pi harness extension (ai-task-bridge.ts: session_start code-graph + spawn_reviewer)
 install.sh                 installs into a harness (symlink or copy), maintains AGENTS.md
 AGENTS.md, CLAUDE.md, GEMINI.md   repo instructions (CLAUDE.md/GEMINI.md just import AGENTS.md)
 .claude/skills, .agents/skills, .gemini/skills, .github/skills
@@ -33,8 +34,8 @@ its name instead: `claude`, `codex`,
 `--harness all` (every harness at once) is there if you really use several. Skills are symlinked
 into the clone, so keep `~/ai_agents` where it is.
 
-Check it: `agy agents` lists `ast-treesitter`, `build-pipeline`, `helm`, `kubernetes` and
-`terraform`, and `/skills` inside a session lists the skills.
+Check it: `agy agents` lists `ast-treesitter`, `build-pipeline`, `helm`, `kubernetes`,
+`task-reviewer` and `terraform`, and `/skills` inside a session lists the skills.
 
 The installer's last line is the command that updates this install later, for example
 `update later: cd ~/ai_agents && git pull && ./install.sh --update`. Run it from a regular
@@ -289,10 +290,11 @@ the actual cause. To fix it:
 | agent | purpose |
 |---|---|
 | [ast-treesitter](agents/ast-treesitter/README.md) | Deterministic code map: tree-sitter skeletons and a relationship graph for architecture, callers/callees, blast radius, Terraform and Kubernetes dependencies. Read-only. Developer guide: [GETTING-STARTED.md](agents/ast-treesitter/GETTING-STARTED.md). |
-| [terraform](agents/terraform/README.md) | Terraform engineer for Google Cloud: rule-based review (Google best practices, GCP security, configurable policy), risk-ranked plan review, compliant scaffolding, blast radius of variable/module changes. Never applies. |
-| [kubernetes](agents/kubernetes/README.md) | GKE engineer: troubleshoots live clusters and workloads from a read-only cluster graph (cause chain, events, logs); with a cost-efficiency mandate it measures unused vs unallocated capacity, reviews and right-sizes build/test-environment manifests, generates tier-based guardrails and a janitor, tunes node pools. Read-only against clusters. |
+| [terraform](agents/terraform/README.md) | Terraform engineer for Google Cloud: rule-based review (Google best practices, GCP security, configurable policy), risk-ranked plan review, compliant scaffolding, official GCP declarative `import` blocks, blast radius of variable/module changes. Never applies. |
+| [kubernetes](agents/kubernetes/README.md) | GKE engineer: troubleshoots live clusters and workloads from a read-only cluster graph (cause chain, events, logs); audits upgrades, RBAC, Pod Security Standards, NetworkPolicies, autoscaling/PDBs, Ingress/TLS, and Secret/ConfigMap hygiene; with a cost-efficiency mandate it measures unused vs unallocated capacity, reviews and right-sizes build/test-environment manifests, generates tier-based guardrails and a janitor, tunes node pools. Read-only against clusters. |
 | [helm](agents/helm/README.md) | Helm and GitOps (ArgoCD/Flux) engineer: chart, values layering and delivery-object review, rendered manifests checked against build tiers, promotion by version bump. Never installs releases. |
 | [build-pipeline](agents/build-pipeline/README.md) | TeamCity engineer: settings review (timeouts, cleanup, triggers, secrets, caches, pod templates vs tiers, teardown of test environments), failure triage by class with evidence, CI health and cost review. Read-only against the server. |
+| [task-reviewer](agents/task-reviewer/AGENT.md) | Independent requirements reviewer for a finished change: checks every requirement, example and exact message in a task's problem definition against the diff and its tests, and lists what is missing. Read-only; use before reporting a task done. |
 
 ## Skills
 
@@ -304,18 +306,28 @@ the actual cause. To fix it:
 | [ai-task](skills/ai-task/README.md) | Task workspaces over cloned repositories, or none: worktrees, a problem definition and a worklog per problem. Start with its [README](skills/ai-task/README.md) |
 | [dungeon-map](skills/dungeon-map/SKILL.md) | Map of every repository in a GitHub org, GitLab group (subgroups as their own graphs) or Gitea org, read through `gh`/`glab`/`gt api` without cloning: metadata, README summary and cross-repository edges (submodules, packages, Helm, Terraform, CI includes, workflow `uses:`, base images) with file:line; incremental rebuilds; `build`, `maps` |
 | [compass](skills/compass/SKILL.md) | Queries the dungeon map: `plan` proposes the repositories a problem needs with reasons and related dependencies, `find`, `show`, `handoff` prints the `ai-task clone`/`start` commands (skips present clones, flags basename clashes), `seed` writes map facts into the repository's reference note; `deps` lists every repository an environment needs with a completeness verdict. [Developer guide](docs/dungeon-map-compass.md) |
-| [build-verify](skills/build-verify/SKILL.md) | The second pass after compass, in the cloned workspace: resolves what an application's build really fetches (`go list -deps`, lockfiles, npm and pip dry runs in a temporary directory, Maven, submodules, Dockerfiles, `helm template`, `kustomize build`) without running any build script, and compares it with compass's closure: misses with the map's likely cause and the `ai-task clone` command, removal candidates, and runtime dependencies found through code-graph. [Developer guide](docs/dungeon-map-compass.md#verify-a-cloned-environment) |
+| [build-verify](skills/build-verify/SKILL.md) | The second pass after compass, in the cloned workspace: resolves what an application's build really fetches across ecosystems (Go, npm, Python, Maven/Gradle/sbt, Cargo, Bundler, Composer, .NET, CMake/Conan/vcpkg, SwiftPM, Pub, Mix, submodules, Dockerfiles, `helm template`, `kustomize build`) without running any build script, and compares it with compass's closure: misses with the map's likely cause and the `ai-task clone` command, removal candidates, and runtime dependencies found through code-graph. [Developer guide](docs/dungeon-map-compass.md#verify-a-cloned-environment) |
 | [bug-fix](skills/bug-fix/SKILL.md) | Bug-fix procedure: checklist of every case the report names, a failing test per case, the cause fixed at every site, each case proven |
+| [gemma-worker](skills/gemma-worker/README.md) | Offload lightweight, repetitive tasks (`ai-task` choreography, milestone notes, task digests, commit messages, MR/PR drafts, output summaries) to a local Google Gemma 4 server (Ollama or OpenAI-compatible) at zero cloud token cost. [Setup guide](skills/gemma-worker/README.md) |
+| [skill-optimizer](skills/skill-optimizer/SKILL.md) | Progressive-disclosure auditor (`optcheck.py`, `OPT001`–`OPT010` CI gate) and post-rewrite behavioral eval verifier (`scripts/run.sh verify` probing `pi` -> local `gemma` -> `agy` -> `claude`) for `SKILL.md` and `AGENT.md` files |
 | [install-agents](skills/install-agents/SKILL.md) | Bootstrap: lets the harness install/update/remove this repo's agents and skills via `install.sh` (not installed into target projects) |
 | [terraform-review](skills/terraform-review/SKILL.md) | Deterministic Terraform/GCP review: Google style rules, security rules, configurable policy from `tfreview.json`; optional terraform/tflint/trivy; CI gate |
 | [terraform-plan-review](skills/terraform-plan-review/SKILL.md) | Risk-ranked review of `terraform show -json` plans (data loss, exposure, IAM, drift); CI gate |
 | [terraform-module-scaffold](skills/terraform-module-scaffold/SKILL.md) | Generate compliant modules and environment roots from editable templates |
+| [terraform-gcp-import](skills/terraform-gcp-import/SKILL.md) | Import existing Google Cloud resources with validated declarative `import` blocks backed by a sparse-fetched SQLite index of `hashicorp/terraform-provider-google` `website/docs/{r,d}` and `code-graph` orientation |
 | [gke-cost-discovery](skills/gke-cost-discovery/SKILL.md) | Read-only GKE waste discovery: unused vs unallocated, over-requested workloads with recommended requests, stale test envs, scale-down blockers, autoscaler reasons, TeamCity demand, proposed build tiers; works on synthetic data until credentials exist |
-| [cluster-graph](skills/cluster-graph/SKILL.md) | Read-only snapshot of a live cluster (every resource type, CRDs included) linked into a graph with per-object health; `snapshot`, then `health`, `why`, `show`, `used-by`, `tree`, `find`, `events`, `crds`, `waste`, `reach`, `overview` |
+| [cluster-graph](skills/cluster-graph/SKILL.md) | Read-only snapshot of a live cluster (every resource type, CRDs included) linked into a graph with per-object health; `snapshot`, then `health`, `why`, `show`, `used-by`, `tree`, `find`, `events`, `crds`, `waste`, `reach`, `upgrade`, `rbac`, `pss`, `netpol`, `scaling`, `ingress`, `hygiene`, `overview` |
 | [k8s-cluster-triage](skills/k8s-cluster-triage/SKILL.md) | Cluster-wide health sweep on the cluster graph: shared causes first (nodes, webhooks, APIServices, system namespaces, capacity), ranked findings with evidence |
 | [k8s-workload-triage](skills/k8s-workload-triage/SKILL.md) | One failing workload, Job, Service or custom resource: cause chain, logs, fix as a manifest change, verification |
+| [k8s-upgrade-readiness](skills/k8s-upgrade-readiness/SKILL.md) | Pre-upgrade readiness audit on the cluster graph: removed API versions, drain-blocking PDBs, bare pods, single-replica downtime, kubelet skew |
+| [k8s-rbac-review](skills/k8s-rbac-review/SKILL.md) | RBAC audit on the cluster graph: `cluster-admin` bindings, wildcard/escalation rules, secrets access, dangling bindings mapped to manifests |
+| [k8s-pod-security-review](skills/k8s-pod-security-review/SKILL.md) | Pod Security Standards (`privileged`/`baseline`/`restricted`), namespace `pod-security.kubernetes.io/*` labels, admission webhooks, and `securityContext` audit (`PSS001`–`PSS004`) |
+| [k8s-network-policy-review](skills/k8s-network-policy-review/SKILL.md) | NetworkPolicy audit (CNI enforcement, default-deny gaps, uncovered pods, broad `0.0.0.0/0`/`{}` rules, missing DNS egress) and least-privilege policy authoring |
+| [k8s-autoscaling-pdb-review](skills/k8s-autoscaling-pdb-review/SKILL.md) | HPA, VPA, PDB, and multi-replica resilience audit: missing targets/requests, pegged HPAs, HPA+VPA `Auto` conflicts, drain-blocking/orphan PDBs |
+| [k8s-ingress-tls-review](skills/k8s-ingress-tls-review/SKILL.md) | Read-only Ingress, Gateway API (`Gateway`, `HTTPRoute`, `GRPCRoute`), Service backend, and TLS Secret / cert-manager Certificate audit without reading private keys |
+| [k8s-secret-config-hygiene](skills/k8s-secret-config-hygiene/SKILL.md) | Read-only Secret, ConfigMap, `envFrom`, immutability, repo Secret YAML, and ServiceAccount token automount audit (`SEC001`–`SEC005`) without reading Secret values |
 | [k8s-rightsize](skills/k8s-rightsize/SKILL.md) | Rewrite build/test manifests' requests and limits from the discovery report (CPU p95, memory peak; tier cap without usage), add lifecycle fields; diff with evidence |
-| [k8s-manifest-review](skills/k8s-manifest-review/SKILL.md) | Efficiency/hygiene rules for build and test manifests against the tiers (requests, limits, TTLs, replicas, spot placement, images, PVCs, privileged); CI gate |
+| [k8s-manifest-review](skills/k8s-manifest-review/SKILL.md) | Efficiency, correctness and security/hygiene rules (`EFF*`, `COR*`, `PSS*`, `SEC*`, `ADM*`) for build and test manifests against the tiers (requests, limits, TTLs, replicas, spot placement, images, PVCs, securityContext, secrets); CI gate |
 | [k8s-guardrails](skills/k8s-guardrails/SKILL.md) | LimitRange, ResourceQuota and optional janitor CronJob per build namespace from `build-tiers.json` |
 | [helm-chart-review](skills/helm-chart-review/SKILL.md) | Chart, values layering and ArgoCD/Flux object review; helm lint; rendered manifests through k8s-manifest-review |
 | [teamcity-config-review](skills/teamcity-config-review/SKILL.md) | TeamCity Kotlin DSL/XML settings rules; embedded pod templates reviewed against tiers |
@@ -323,7 +335,10 @@ the actual cause. To fix it:
 
 `code-skeleton`, `blast-radius` and `bug-fix` use the engine in `../code-graph/scripts/run.sh`, so
 install them together with `code-graph` (a full install, or the command below, does); the installer
-does not add it for you. The two triage skills use `../cluster-graph/scripts/run.sh` the same way, and compass uses
+does not add it for you. The cluster-graph triage and audit skills (`k8s-cluster-triage`,
+`k8s-workload-triage`, `k8s-upgrade-readiness`, `k8s-rbac-review`, `k8s-pod-security-review`,
+`k8s-network-policy-review`, `k8s-autoscaling-pdb-review`, `k8s-ingress-tls-review`,
+`k8s-secret-config-hygiene`) use `../cluster-graph/scripts/run.sh` the same way, and compass uses
 `../dungeon-map/scripts/dungeonmap.py` (stdlib only, like dungeon-map itself).
 Both engines need Python 3.10+ and no Node.js. cluster-graph uses only the standard library
 (`KUBEGRAPH_PYTHON` picks the interpreter). code-graph creates a private venv with `tree-sitter` on
@@ -426,9 +441,9 @@ for fixes.
    the system prompt. Add a `README.md` beside it. Neutral tool names map per harness in
    `tools/render.py` (`TOOL_MAP`); Antigravity warns that unknown tool names can hang a subagent,
    so `tools/ci/check_repo.py` rejects any name that is not one of the neutral ones.
-3. Run `./install.sh --harness antigravity` in this repo (any harness regenerates the table) and
-   commit the updated `AGENTS.md` table, then run
-   the checks below.
+3. Run `skills/skill-optimizer/scripts/run.sh skills/ agents/ --fail-on high` to verify progressive-disclosure
+   budgets (CI enforces this in `smoke.sh`), then run `./install.sh --harness antigravity` in this repo
+   (any harness regenerates the table) and commit the updated `AGENTS.md` table, then run the checks below.
 
 ## Contributing
 
@@ -447,9 +462,15 @@ python3 skills/cluster-graph/tests/test_kubegraph.py   # cluster-graph: one test
 python3 skills/dungeon-map/tests/test_dungeonmap.py    # dungeon-map: Gitea replay, GitHub/GitLab API shapes, extractors
 python3 skills/compass/tests/test_compass.py           # compass: plan, handoff states, seed, stale map
 python3 skills/build-verify/tests/test_buildverify.py # build-verify: resolvers, mock apps, stale map, runtime pass
+python3 skills/k8s-manifest-review/tests/test_k8sreview.py # k8s-manifest-review: rules, YAML parsing
+python3 skills/skill-optimizer/tests/test_optcheck.py      # skill-optimizer: progressive-disclosure budgets and cruft detectors
+python3 skills/skill-optimizer/tests/test_verify_eval.py   # skill-optimizer: behavioral eval harness probe and verifier
+python3 -m unittest discover -s skills/gemma-worker/tests -v        # gemma-worker: local Ollama/OpenAI offload worker
+python3 -m unittest discover -s skills/terraform-gcp-import/tests -v # terraform-gcp-import: doc indexer and import block renderer
+node --test extensions/pi/test_ai_task_bridge.mjs          # Pi harness bridge extension
 python3 tools/ci/test_create_release.py # the release job's API call, against a local stand-in
 python3 tools/ci/test_setup_runner.py   # the project runner's set-up, with a stand-in glab
-tools/ci/smoke.sh                       # every skill script runs on fixtures and synthetic data
+tools/ci/smoke.sh                       # every skill script runs on fixtures/synthetic data + optcheck.py CI gate
 tools/ci/setup_check.sh                 # engine set-up from an empty cache, offline use, uv, no-write message
 ```
 

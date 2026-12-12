@@ -23,9 +23,11 @@ in both buckets and is usually the cheapest win.
 
 | skill | role |
 |---|---|
-| [`cluster-graph`](../../skills/cluster-graph/SKILL.md) | read-only snapshot of the live cluster (every resource type, CRDs included) linked into a graph with per-object health: `health`, `why` (cause chain, events, logs), `show`, `used-by`, `tree`, `find`, `events`, `crds`, `overview`. The only skill preloaded into the Claude subagent |
+| [`cluster-graph`](../../skills/cluster-graph/SKILL.md) | read-only snapshot of the live cluster (every resource type, CRDs included) linked into a graph with per-object health: `health`, `why` (cause chain, events, logs), `show`, `used-by`, `tree`, `find`, `events`, `crds`, `waste`, `reach`, `upgrade`, `rbac`, `pss`, `netpol`, `scaling`, `ingress`, `hygiene`, `overview`. The only skill preloaded into the Claude subagent |
 | [`k8s-cluster-triage`](../../skills/k8s-cluster-triage/SKILL.md) | cluster-wide sweep: not-collected API groups, cluster-scoped components, system namespaces, capacity, then workload groups; shared causes first |
 | [`k8s-workload-triage`](../../skills/k8s-workload-triage/SKILL.md) | one failing workload: cause class -> fix in the manifest -> `why --refresh` after it is applied |
+| [`k8s-upgrade-readiness`](../../skills/k8s-upgrade-readiness/SKILL.md) | pre-upgrade readiness audit: removed API versions, drain-blocking PDBs, bare pods, single-replica downtime, kubelet skew |
+| [`k8s-rbac-review`](../../skills/k8s-rbac-review/SKILL.md) | RBAC audit: `cluster-admin` bindings, wildcard/escalation rules, secret readers, dangling bindings mapped to manifests |
 | [`k8s-network-policy-review`](../../skills/k8s-network-policy-review/SKILL.md) | NetworkPolicy audit (CNI enforcement, default-deny gaps, uncovered pods, broad rules, DNS egress) and least-privilege policy authoring |
 | [`k8s-autoscaling-pdb-review`](../../skills/k8s-autoscaling-pdb-review/SKILL.md) | HPA, VPA, PDB, and multi-replica resilience audit: missing targets/requests, pegged HPAs, HPA+VPA Auto conflicts, drain-blocking/orphan PDBs |
 | [`k8s-ingress-tls-review`](../../skills/k8s-ingress-tls-review/SKILL.md) | read-only Ingress, Gateway API, Service backend, and TLS Secret / cert-manager Certificate audit without reading private keys |

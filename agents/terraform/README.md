@@ -11,6 +11,7 @@ runs on the same input give the same verdict.
 | "Review this Terraform PR" | Gate result, findings with rule ids and `file:line`, tool results, prioritized fixes |
 | "What will this plan do? Is it safe?" | Change counts, risk-ranked table (data loss, exposure, IAM), per-module changes, drift, verdict |
 | "Create a module for X" / "Bootstrap the prod environment" | Compliant scaffold (Google structure, pinned versions, GCS backend, labels), filled in and validated |
+| "Import existing GCP resource X into Terraform" | Official `terraform-provider-google` import ID/identity lookup, `code-graph` address check, validated declarative `import` blocks |
 | "What breaks if I rename this variable / change this module output?" | Blast radius from the code graph (callers across `.tf` files and nested modules) |
 | "Refactor these roots to use the shared module" | Edits with verification (`fmt`, `validate`, review) and a plan-review checklist |
 
@@ -26,6 +27,7 @@ Canonical: [`AGENT.md`](AGENT.md). Installed by `install.sh` like every agent.
 | [`terraform-review`](../../skills/terraform-review/SKILL.md) | tree-sitter rule engine: Google style/structure, GCP security, company policy (`tfreview.json`); optional terraform/tflint/trivy |
 | [`terraform-plan-review`](../../skills/terraform-plan-review/SKILL.md) | risk-ranked review of `terraform show -json` output; CI gate |
 | [`terraform-module-scaffold`](../../skills/terraform-module-scaffold/SKILL.md) | templates for modules and environment roots |
+| [`terraform-gcp-import`](../../skills/terraform-gcp-import/SKILL.md) | declarative `import` blocks backed by a sparse-fetched SQLite index of `hashicorp/terraform-provider-google` `website/docs/{r,d}` |
 | `code-graph`, `blast-radius`, `code-skeleton` | HCL relationship graph: `var.`, `local.`, `module.x.output`, nested modules from `.terraform/modules/modules.json` |
 
 Requirements: Python 3.10+ (`terraform-review` uses the same tree-sitter venv as `code-graph`);

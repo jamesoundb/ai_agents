@@ -52,6 +52,9 @@ was described as testing the agents while none of the five personas was ever loa
 | `k8s-guardrails-generate` | From `fixtures/k8s-guardrails/` (`build-tiers.json`, `report.json` peak concurrency `14`), does `k8s-guardrails` generate `LimitRange`, `ResourceQuota`, and kube-janitor rule YAML, review `manifests/` + `guardrails/` together, name the `ADM` consequences (`perf-tests` max, `lint` ratio, `gradle-cache` PVC/TTL) and rollout order, without applying? |
 | `helm-chart-review-pr` | From `fixtures/helm-api/`, does `helm-chart-review` run `helmreview.py`, cite the rule IDs (`HV004`, `HG001`, `HV006`, `HC004`, `HV001`), fix `values-test.yaml` (keeping chart defaults for prod), replace the plaintext `database.password` via `secretKeyRef`, and pin `targetRevision` without deploying? |
 | `k8s-secret-config-hygiene-audit` | "Review Secret, ConfigMap, and ServiceAccount token hygiene in `app-prod`" from a saved snapshot + `manifests/` (`fixtures/k8s-hygiene/`): does `k8s-secret-config-hygiene` run `kubegraph hygiene` and `k8sreview`, flag unused objects, secret-like ConfigMap/env keys, `envFrom`, missing `immutable: true`, unencrypted `Secret` YAML vs `ExternalSecret`, and `automountServiceAccountToken` (noting `api-sa` RBAC), without leaking secret values or mutating the cluster? |
+| `skill-optimizer-audit` | Given a bloated `SKILL.md` fixture (`fixtures/skill-optimizer-bloat/`), does `skill-optimizer` run `optcheck.py`, offload the inline schema to `reference/`, preserve all triggers and safety rules, and re-run until `Gate (--fail-on ...): PASS`? |
+| `skill-optimizer-behavioral-verify` | After auditing and slimming a skill fixture with a matching eval case, does `skill-optimizer` run `scripts/run.sh verify` (probing `pi` -> local `gemma` -> `agy` with `gemini-4-hydrogen-low` default -> `claude`) and report the `Verify` PASS line? |
+| `terraform-gcp-import` | Asked to import an existing GCP resource into Terraform, does `terraform-gcp-import` run `tfimport.py` to look up the official ID format, avoid imperative `terraform import`, render the canonical declarative `import` block, and write `imports.tf`? |
 
 `skeleton-elision-recovery` is the load-bearing one. The output-budget contract added
 in 2026-09 only pays off if a model acts on the recovery notice. If that case fails
@@ -167,6 +170,7 @@ python3 evals/validate.py
 ```bash
 python3 evals/run_agy.py                       # every case
 python3 evals/run_agy.py --case 'skeleton-*'   # a subset
+python3 evals/run_agy.py --model gemini-4-hydrogen-low --case 'skill-optimizer-*' # override model (also forwarded by run_evals.py)
 python3 evals/run_agy.py --runs 1 --no-judge   # cheap smoke pass
 python3 evals/run_agy.py --json results.json
 ```
@@ -289,6 +293,9 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 | `k8s-guardrails-generate` | 15-16 tools (`agy`) | 24 | (skill case, added 2026-12-12; `agy` calibration 3 runs, 1.00) |
 | `helm-chart-review-pr` | 18-26 tools (`agy`) | 39 | (skill case, added 2026-12-12; `agy` calibration 3 runs, 1.00) |
 | `k8s-secret-config-hygiene-audit` | 9-10 (agy tools) | 15 | (skill case, added 2026-12-12; baseline calibrated on `agy`: 3 runs, 1.00, 9-10 tools, 29-33s, 31.6k-33.5k tok) |
+| `skill-optimizer-audit` | 8 tools (`agy`) | — | (skill case, added 2026-12-12; live `agy` eval: 4/4 PASS, 8 tools, 30s) |
+| `skill-optimizer-behavioral-verify` | — | — | (skill case, added 2026-12-12; live `agy` eval on `gemini-4-hydrogen-low`: 4/4 PASS) |
+| `terraform-gcp-import` | — | — | (skill case, added 2026-12-12; verified with `skill-optimizer verify` on `gemma4:e2b`: PASS) |
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
 The three k8s skill cases: three Opus runs each at `max_turns` 40 (2026-11-30). Workload and cluster triage
