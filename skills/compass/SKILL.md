@@ -10,39 +10,26 @@ allowed-tools: Bash(*/compass/scripts/run.sh *), Bash(.ai/bin/ai-task *), Read
 
 # compass: find required repositories and hand off to ai-task
 
-Queries the local `dungeon-map` cache (`~/.cache/dungeon-map/`, no API calls) and knows the current `ai-task` workspace (`$AI_WORKSPACE` or nearest `.ai/ai_work_logs/`). Call `scripts/run.sh` by its installed path from CWD, one command per call (no `cd`, vars, pipes, or chains).
+Queries `~/.cache/dungeon-map/` (offline, no API calls) against the current `ai-task` workspace (`$AI_WORKSPACE` or nearest `.ai/ai_work_logs/`). Call `scripts/run.sh` by its installed path from CWD, one command per call (no `cd`, vars, pipes, or chains). Put `--from DIR` before the subcommand to replay a saved snapshot.
 
-## Workflow
+## Commands
 
-1. **Query in one call** (put `--from DIR` before the subcommand to replay a saved snapshot without a writable cache):
+| Need | Command |
+|---|---|
+| repos for a problem + next commands | `plan "problem words"` (`--slug S`, `--max N`) |
+| search by keyword / topic / language | `find WORDS` (`--topic T`, `--language L`) |
+| metadata, toolchain pins, deps, dependents | `show REPO...` |
+| full build/dev/CI/deploy closure | `deps APP [--kinds build,dev,ci,deploy] [--handoff --slug S] [--check]` |
+| clone/start commands for chosen repos | `handoff REPO... --slug S` |
+| cached maps and age | `status` |
 
-   | Need | Command |
-   |---|---|
-   | repos for a problem + next commands | `plan "problem words"` (`--slug S`, `--max N`) |
-   | search by keyword/topic/language | `find WORDS` (`--topic T`, `--language L`) |
-   | repo metadata, toolchain pins, deps, dependents | `show REPO...` |
-   | full build/dev/CI/deploy environment closure | `deps APP [--kinds build,dev,ci,deploy] [--handoff --slug S] [--check]` |
-   | clone/start commands for chosen repos | `handoff REPO... --slug S` |
-   | cached maps and age | `status` |
+## Rules
 
-2. **Judge `plan` proposals.** `plan` proposes up to 3 matching repos and lists direct deps/dependents as `related` (with `file:line`). Include a `related` repo **only** when the change crosses into it (interface, shared type, version bump); otherwise leave it out. If nothing matches, try `find` or ask — never clone by guessing.
-3. **Environment closures (`deps`, not `plan`).** Pick `--kinds`:
-   - `build`: packages, submodules, Terraform modules, base images (local build).
-   - `dev`: Compose, devcontainers, Skaffold, Tilt, Earthly, Nix, script clones, Testcontainers (local stack: `--kinds build,dev`).
-   - `ci`: includes, components, actions, job images/services/checkouts (CI-like run: `--kinds build,dev,ci`).
-   - `deploy`: K8s images, Helm charts/values, helmfile, Kustomize bases, ArgoCD/Flux, Terraform images/`helm_release` (GitOps/test env: `--kinds deploy`, add `build` for image/chart sources).
-   - Omit `--kinds` for all. Polyglot repos follow only the entering ecosystem + language-neutral edges (`--all-ecosystems` for all).
-   - Edge confidence tags: `, via REGISTRY` / `, provenance:` (strongest); `, image path match` / `, name only` (state this caveat when reporting); `, heuristic` (regex/name match — report as likely and verify at `file:line`).
-   - **Always report `verdict: incomplete`:** name every gap (incomplete scans, unresolved internal refs, runtime `${VAR}` names to check at `file:line`, missing org groups with their `dungeon-map build` command, archived deps, `--depth` cut-offs, stale maps). Never call an environment complete while `verdict: incomplete`.
-   - `--check` exits 1 listing missing closure repos in an existing workspace.
-4. **Hand off.** Run the printed `next` commands one per call from the workspace root:
-   - `.ai/bin/ai-task clone <spec>` (never plain `git clone`)
-   - `scripts/run.sh seed REPO...` (writes map facts to `.ai/instructions/reference/<repo>.md`)
-   - `.ai/bin/ai-task start <slug> <repos...>` (ensure `.ai/instructions/<slug>.md` exists first)
-5. **Verify a cloned environment** with the `build-verify` skill (`check APP --kinds ...`, the same kinds): it resolves what the build really fetches and names what the closure missed.
-
-## Reading output
-
-- `have` (cloned), `missing` (to clone), `CLASH` (same basename holds another repo — tell the developer, do not clone over it).
-- Report `[archived]`, `[fork]`, `[not scanned]`, `[read incompletely]`, `gap:`, and `internal references with no repository in the map` from `show`.
-- `no dungeon map` or `stale:`: build/refresh via `dungeon-map` before trusting results.
+1. **`plan`:** proposes up to 3 repos + `related` deps/dependents (`file:line`). Include a `related` repo **only** when the change crosses into it (interface, shared type, version bump). If nothing matches, try `find` or ask — never guess-clone.
+2. **Environment closures (`deps`, not `plan`):** choose `--kinds`: `build` (packages, submodules, TF modules, base images), `dev` (Compose, devcontainer, Skaffold/Tilt/Earthly/Nix, Testcontainers), `ci` (CI includes/actions/job images), `deploy` (K8s images, Helm/helmfile, Kustomize, ArgoCD/Flux, TF `helm_release`; add `build` for image/chart sources). Omit `--kinds` for all; `--all-ecosystems` for polyglot repos; `--check` exits 1 listing missing repos.
+3. **Confidence & gaps:**
+   - `, via REGISTRY` / `, provenance:` = strongest; `, image path match` / `, name only` = state caveat; `, heuristic` = report as likely and verify at `file:line`.
+   - **Always report `verdict: incomplete`** with every gap (incomplete scans, unresolved internal refs, runtime `${VAR}` at `file:line`, missing org groups + `dungeon-map build` cmd, archived deps, `--depth` cut-offs, stale maps). Never call an environment complete while `verdict: incomplete`.
+   - Report `CLASH` (do not clone over it), `[archived]`, `[fork]`, `[not scanned]`, `[read incompletely]`, `gap:`, and `no dungeon map`/`stale:` (refresh via `dungeon-map`).
+4. **Hand off** (one printed `next` command per call from workspace root): `.ai/bin/ai-task clone <spec>` (**never** plain `git clone`), `scripts/run.sh seed REPO...` (writes `.ai/instructions/reference/<repo>.md`), `.ai/bin/ai-task start <slug> <repos...>` (after `.ai/instructions/<slug>.md` exists).
+5. **Verify:** run `build-verify` (`check APP --kinds ...`) on a cloned environment to catch what the closure missed.
