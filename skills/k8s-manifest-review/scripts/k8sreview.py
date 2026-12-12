@@ -111,6 +111,12 @@ class Report:
         self.findings.append({"rule": rule, "severity": sev, "file": file, "line": line, "object": obj, "message": message, "fix": fix})
 
 
+def _probe_target(probe):
+    if not isinstance(probe, dict):
+        return {}
+    return {k: probe[k] for k in ("httpGet", "tcpSocket", "exec", "grpc") if k in probe}
+
+
 def pod_spec_of(doc):
     kind = doc.get("kind")
     spec = doc.get("spec") or {}
@@ -316,6 +322,69 @@ def review_doc(doc, file, line, rep, is_build):
         for c in ps.get("containers") or []:
             if not c.get("readinessProbe") and not build:
                 rep.add("COR003", "low", file, line, obj, f"container {c.get('name')} has no readinessProbe", "add a probe so rollouts and Services only route to ready pods")
+    # reliability: probes, named probe ports, topology spread, rollout strategy (non-security)
+    for c in (ps.get("containers") or []) + (ps.get("initContainers") or []):
+        cname = c.get("name", "?")
+        declared_ports = {p.get("name") for p in (c.get("ports") or []) if isinstance(p, dict) and p.get("name")}
+        for pname in ("livenessProbe", "readinessProbe", "startupProbe"):
+            probe = c.get(pname)
+            if not isinstance(probe, dict):
+                continue
+            for handler in ("httpGet", "tcpSocket"):
+                h = probe.get(handler)
+                if isinstance(h, dict):
+                    port = h.get("port")
+                    if isinstance(port, str) and port and not port.isdigit() and port not in declared_ports:
+                        rep.add("COR009", "medium", file, line, obj,
+                                f"container {cname} {pname}.{handler}.port '{port}' is not declared in ports[]",
+                                f"declare port name '{port}' in container.ports[] or use a numeric port")
+    for c in ps.get("containers") or []:
+        cname = c.get("name", "?")
+        lp, rp, sp = c.get("livenessProbe"), c.get("readinessProbe"), c.get("startupProbe")
+        lpt, rpt = _probe_target(lp), _probe_target(rp)
+        if lpt and rpt and lpt == rpt:
+            rep.add("COR007", "medium", file, line, obj,
+                    f"container {cname} livenessProbe and readinessProbe are identical",
+                    "separate readiness (dependencies/traffic) from liveness (process deadlock) or transient failures will restart healthy pods")
+        elif kind == "Deployment" and not build and lp and not rp:
+            rep.add("COR007", "medium", file, line, obj,
+                    f"container {cname} has livenessProbe without readinessProbe",
+                    "add a readinessProbe so traffic stops before liveness restarts the container")
+        if kind in ("Deployment", "StatefulSet") and not build and not lp and not sp:
+            rep.add("COR008", "low", file, line, obj,
+                    f"container {cname} has no livenessProbe or startupProbe",
+                    "add a livenessProbe (and startupProbe if startup is slow) so hung processes are restarted")
+    if kind in ("Deployment", "StatefulSet") and not build:
+        tgp = ps.get("terminationGracePeriodSeconds")
+        has_prestop = any((c.get("lifecycle") or {}).get("preStop") for c in (ps.get("containers") or []))
+        if tgp is not None and isinstance(tgp, (int, float)) and tgp < 10:
+            rep.add("COR008", "low", file, line, obj,
+                    f"terminationGracePeriodSeconds {tgp}s is too short for graceful drain",
+                    "set terminationGracePeriodSeconds >= 30 (and/or a lifecycle.preStop hook)")
+        elif not has_prestop and "terminationGracePeriodSeconds" not in ps:
+            rep.add("COR008", "low", file, line, obj,
+                    "no lifecycle.preStop hook or explicit terminationGracePeriodSeconds",
+                    "set terminationGracePeriodSeconds (e.g. 30) and/or lifecycle.preStop to drain connections cleanly")
+        replicas = spec.get("replicas") or 1
+        if isinstance(replicas, int) and replicas > 1:
+            aff = ps.get("affinity") or {}
+            anti = aff.get("podAntiAffinity") or {}
+            has_anti = bool(anti.get("requiredDuringSchedulingIgnoredDuringExecution")
+                            or anti.get("preferredDuringSchedulingIgnoredDuringExecution"))
+            if not ps.get("topologySpreadConstraints") and not has_anti:
+                rep.add("COR012", "low", file, line, obj,
+                        f"{kind} has {replicas} replicas without topologySpreadConstraints or podAntiAffinity",
+                        "add topologySpreadConstraints (or podAntiAffinity) so replicas do not land on one node/zone")
+            strat = (spec.get("strategy") if kind == "Deployment" else spec.get("updateStrategy")) or {}
+            max_unavail = (strat.get("rollingUpdate") or {}).get("maxUnavailable")
+            if strat.get("type") == "Recreate":
+                rep.add("EFF016", "low", file, line, obj,
+                        f"{kind} with {replicas} replicas uses strategy.type Recreate (downtime on rollout)",
+                        "use RollingUpdate so old pods keep serving while new pods become Ready")
+            elif max_unavail == "100%" or (isinstance(max_unavail, int) and max_unavail >= replicas):
+                rep.add("EFF016", "low", file, line, obj,
+                        f"{kind} with {replicas} replicas sets maxUnavailable={max_unavail} (all replicas down at once)",
+                        "set maxUnavailable to e.g. 25% or 1")
 
 
 def review_text(text, file, rep, is_build):

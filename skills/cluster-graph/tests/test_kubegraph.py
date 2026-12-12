@@ -1424,7 +1424,6 @@ def argparse_ns(**kw):
     return argparse.Namespace(db=None, **kw)
 
 
-
 def np_obj(name, ns, spec):
     return {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": name, "namespace": ns, "creationTimestamp": "2026-10-01T00:00:00Z"},
@@ -2129,7 +2128,6 @@ class IngressTls(unittest.TestCase):
         self.assertIn("shop-frontend", out)
 
 
-
 class Hygiene(unittest.TestCase):
     """`hygiene`: Secret and ConfigMap hygiene without reading or storing Secret values."""
 
@@ -2304,6 +2302,233 @@ class Hygiene(unittest.TestCase):
         rc2, out2 = run("hygiene", "--from", FIXTURE, "--no-repo")
         self.assertEqual(rc2, 0, out2)
         self.assertIn("Limits:", out2)
+
+
+class CrdAndPodspecLinking(unittest.TestCase):
+    """CRD/GitOps linking (ExternalSecret, Certificate, Gateway/HTTPRoute, Flux, ScaledObject)
+    and Pod ephemeralContainers + imagePullSecrets."""
+
+    def build_graph(self, items):
+        b = kg.Builder([], 1_700_000_000.0)
+        b.add_items(items)
+        b.link()
+        return b
+
+    def test_external_secret_and_certificate_and_gateway_and_flux_links(self):
+        items = [
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "app"}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "infra"}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db-creds", "namespace": "app"}, "data": {"pw": "eA=="}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "tls-secret", "namespace": "app"}, "data": {"tls.crt": "YQ==", "tls.key": "Yg=="}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "gw-tls", "namespace": "infra"}, "data": {"tls.crt": "YQ==", "tls.key": "Yg=="}},
+            {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "chart-vals", "namespace": "app"}, "data": {"k": "v"}},
+            {"apiVersion": "external-secrets.io/v1beta1", "kind": "ClusterSecretStore", "metadata": {"name": "gcp-sm"}, "spec": {}},
+            {"apiVersion": "external-secrets.io/v1beta1", "kind": "ExternalSecret", "metadata": {"name": "db-es", "namespace": "app"},
+             "spec": {"secretStoreRef": {"name": "gcp-sm", "kind": "ClusterSecretStore"}, "target": {"name": "db-creds"}}},
+            {"apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer", "metadata": {"name": "letsencrypt"}, "spec": {}},
+            {"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": {"name": "web-cert", "namespace": "app"},
+             "spec": {"secretName": "tls-secret", "issuerRef": {"name": "letsencrypt", "kind": "ClusterIssuer"}}},
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "GatewayClass", "metadata": {"name": "gke-l7"}, "spec": {}},
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway", "metadata": {"name": "main-gw", "namespace": "infra"},
+             "spec": {"gatewayClassName": "gke-l7", "listeners": [{"name": "https", "tls": {"certificateRefs": [{"name": "gw-tls"}]}}]}},
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api-svc", "namespace": "app"}, "spec": {"selector": {"app": "api"}}},
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": {"name": "api-route", "namespace": "app"},
+             "spec": {"parentRefs": [{"name": "main-gw", "namespace": "infra"}],
+                      "rules": [{"backendRefs": [{"name": "api-svc", "port": 80}]}]}},
+            {"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository", "metadata": {"name": "platform-repo", "namespace": "app"}, "spec": {}},
+            {"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": {"name": "base-infra", "namespace": "app"},
+             "spec": {"sourceRef": {"kind": "GitRepository", "name": "platform-repo"}}},
+            {"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": {"name": "app-kust", "namespace": "app"},
+             "spec": {"sourceRef": {"kind": "GitRepository", "name": "platform-repo"}, "dependsOn": [{"name": "base-infra"}]}},
+            {"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "HelmRepository", "metadata": {"name": "bitnami", "namespace": "app"}, "spec": {}},
+            {"apiVersion": "helm.toolkit.fluxcd.io/v2", "kind": "HelmRelease", "metadata": {"name": "redis", "namespace": "app"},
+             "spec": {"chart": {"spec": {"chart": "redis", "sourceRef": {"kind": "HelmRepository", "name": "bitnami"}}},
+                      "valuesFrom": [{"kind": "ConfigMap", "name": "chart-vals"}]}},
+            {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "worker", "namespace": "app"}, "spec": {"replicas": 1}},
+            {"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "metadata": {"name": "worker-scaler", "namespace": "app"},
+             "spec": {"scaleTargetRef": {"name": "worker"}}},
+        ]
+        b = self.build_graph(items)
+        edges = {(s, d, t) for s, d, t, _ in b.edges}
+        self.assertIn(("ExternalSecret/app/db-es", "ClusterSecretStore/gcp-sm", "uses"), edges)
+        self.assertIn(("ExternalSecret/app/db-es", "Secret/app/db-creds", "manages"), edges)
+        self.assertIn(("Certificate/app/web-cert", "ClusterIssuer/letsencrypt", "uses"), edges)
+        self.assertIn(("Certificate/app/web-cert", "Secret/app/tls-secret", "uses"), edges)
+        self.assertIn(("Gateway/infra/main-gw", "GatewayClass/gke-l7", "uses"), edges)
+        self.assertIn(("Gateway/infra/main-gw", "Secret/infra/gw-tls", "uses"), edges)
+        self.assertIn(("HTTPRoute/app/api-route", "Gateway/infra/main-gw", "uses"), edges)
+        self.assertIn(("HTTPRoute/app/api-route", "Service/app/api-svc", "routes-to"), edges)
+        self.assertIn(("Kustomization/app/app-kust", "GitRepository/app/platform-repo", "uses"), edges)
+        self.assertIn(("Kustomization/app/app-kust", "Kustomization/app/base-infra", "uses"), edges)
+        self.assertIn(("HelmRelease/app/redis", "HelmRepository/app/bitnami", "uses"), edges)
+        self.assertIn(("HelmRelease/app/redis", "ConfigMap/app/chart-vals", "uses"), edges)
+        self.assertIn(("ScaledObject/app/worker-scaler", "Deployment/app/worker", "scales"), edges)
+
+    def test_ephemeral_containers_and_image_pull_secrets_linked(self):
+        items = [
+            {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "dbg-cfg", "namespace": "app"}, "data": {"a": "1"}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "reg-cred", "namespace": "app"}, "data": {"k": "dg=="}},
+            {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "dbg-sec", "namespace": "app"}, "data": {"t": "dg=="}},
+            {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "app-pod", "namespace": "app"},
+             "spec": {"imagePullSecrets": [{"name": "reg-cred"}],
+                      "containers": [{"name": "app", "image": "nginx:1.25"}],
+                      "ephemeralContainers": [{"name": "debug", "image": "busybox:1.36",
+                                               "envFrom": [{"configMapRef": {"name": "dbg-cfg"}}],
+                                               "env": [{"name": "TOK", "valueFrom": {"secretKeyRef": {"name": "dbg-sec", "key": "t"}}}]}]}}
+        ]
+        b = self.build_graph(items)
+        edges = {(s, d, t) for s, d, t, _ in b.edges}
+        self.assertIn(("Pod/app/app-pod", "Secret/app/reg-cred", "uses"), edges)
+        self.assertIn(("Pod/app/app-pod", "ConfigMap/app/dbg-cfg", "uses"), edges)
+        self.assertIn(("Pod/app/app-pod", "Secret/app/dbg-sec", "uses"), edges)
+
+
+class KustomizeAndHelmResolution(unittest.TestCase):
+    """Kustomize inline target patches, multi-doc patches, generators/images, and Helm subchart/.yml/indented templates."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kubegraph-kh-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_kustomize_inline_patch_multidoc_and_generators(self):
+        k = os.path.join(self.tmp, "kust")
+        for d in ("base", "overlays/prod"):
+            os.makedirs(os.path.join(k, d))
+        files = {
+            "base/app.yaml": (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 1\n"
+                "---\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  ports: [{port: 80}]\n"
+            ),
+            "base/kustomization.yaml": "resources:\n  - app.yaml\n",
+            "overlays/prod/multi-patch.yaml": (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 3\n"
+                "---\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\nspec:\n  type: ClusterIP\n"
+            ),
+            "overlays/prod/kustomization.yaml": (
+                "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: prod\n"
+                "resources:\n  - ../../base\n"
+                "images:\n  - name: acme/api\n    newTag: v2.1.0\n"
+                "configMapGenerator:\n  - name: app-cfg\n    literals:\n      - MODE=prod\n"
+                "patches:\n"
+                "  - target:\n      kind: Deployment\n      name: api\n    patch: |-\n"
+                "      - op: replace\n        path: /spec/replicas\n        value: 4\n"
+                "  - path: multi-patch.yaml\n"
+            ),
+        }
+        for rel, text in files.items():
+            with open(os.path.join(k, rel), "w") as f:
+                f.write(text)
+        idx = kg.scan_manifests(k)
+        dep_rows = idx[("Deployment", "api")]
+        svc_rows = idx[("Service", "api")]
+        self.assertTrue(any("patch inline" in r[3] and "patch overlays/prod/multi-patch.yaml" in r[3] and "images" in r[3]
+                            for r in dep_rows if len(r) > 3), dep_rows)
+        self.assertTrue(any("patch overlays/prod/multi-patch.yaml" in r[3] for r in svc_rows if len(r) > 3), svc_rows)
+        self.assertFalse(any("/spec/replicas" in str(r) for r in dep_rows), dep_rows)
+        # Generated hashed ConfigMap resolution via manifest_of
+        b = kg.Builder([], 1_700_000_000.0)
+        b.add_items([{"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "app-cfg-7f9b2c4d8k", "namespace": "prod"}, "data": {"MODE": "prod"}}])
+        b.link()
+        db_path = os.path.join(self.tmp, "g.db")
+        b.write(db_path, {"context": "test", "taken_at": 1_700_000_000.0, "server": "v1.29", "errors": []})
+        g = kg.Graph(db_path)
+        g.manifests = idx
+        loc = kg.manifest_of(g, "ConfigMap/prod/app-cfg-7f9b2c4d8k")
+        g.db.close()
+        self.assertIsNotNone(loc)
+        self.assertIn("overlays/prod/kustomization.yaml:", loc)
+        self.assertIn("configMapGenerator app-cfg", loc)
+
+    def test_helm_subchart_yml_and_conditional_template_resolution(self):
+        repo = os.path.join(self.tmp, "repo")
+        tdir = os.path.join(repo, "charts", "parent", "charts", "sub", "templates", "api")
+        os.makedirs(tdir)
+        with open(os.path.join(repo, "charts", "parent", "Chart.yaml"), "w") as f:
+            f.write("apiVersion: v2\nname: parent\nversion: 1.0.0\n")
+        with open(os.path.join(repo, "charts", "parent", "values.yaml"), "w") as f:
+            f.write("enabled: true\n")
+        with open(os.path.join(tdir, "deploy.yml"), "w") as f:
+            f.write("{{- if .Values.enabled }}\n  apiVersion: apps/v1\n  kind: Deployment\n  metadata:\n    name: {{ .Release.Name }}-sub\n{{- end }}\n")
+        rendered_manifest = "---\n# Source: parent/charts/sub/templates/api/deploy.yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: myrel-sub\n"
+        rel_secret = helm_release_secret({"name": "sh.helm.release.v1.myrel.v1", "namespace": "shop",
+                                          "labels": {"owner": "helm", "name": "myrel", "version": "1", "status": "deployed"}},
+                                         "parent", "1.0.0", rendered_manifest)
+        dep = {"apiVersion": "apps/v1", "kind": "Deployment",
+               "metadata": {"name": "myrel-sub", "namespace": "shop",
+                            "annotations": {"meta.helm.sh/release-name": "myrel", "meta.helm.sh/release-namespace": "shop"}},
+               "spec": {"replicas": 1}}
+        b = kg.Builder([], 1_700_000_000.0)
+        b.add_items([rel_secret, dep])
+        b.link()
+        snap = os.path.join(self.tmp, "snap")
+        kg.save_dir(snap, [{"name": "deployments", "short": ["deploy"], "namespaced": True, "group": "apps", "kind": "Deployment"}],
+                    {"secrets.json": [rel_secret], "deployments.apps.json": [dep]},
+                    {"context": "test", "taken_at": 1_700_000_000.0, "server": "v1.29", "errors": []})
+        rc, out = run("why", "deploy/myrel-sub", "--from", snap, "--repo", repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("defined at charts/parent/charts/sub/templates/api/deploy.yml:", out)
+
+
+class HealthRuleAdditions(unittest.TestCase):
+    """CronJob (with suspend guard), Pod Init/CreateContainerError/startupProbe, DaemonSet unavailable/rollout, StatefulSet partition/stuck."""
+
+    def test_cronjob_suspend_guard_and_last_run_failed(self):
+        now = 1_700_000_000.0
+        suspended = {"apiVersion": "batch/v1", "kind": "CronJob",
+                     "metadata": {"name": "paused", "namespace": "default"},
+                     "spec": {"schedule": "0 * * * *", "suspend": True},
+                     "status": {"lastScheduleTime": "2023-11-14T20:00:00Z"}}
+        self.assertEqual(kg.own_health("CronJob", suspended, now)[:2], ("ok", "Suspended"))
+        failed_last = {"apiVersion": "batch/v1", "kind": "CronJob",
+                       "metadata": {"name": "nightly", "namespace": "default"},
+                       "spec": {"schedule": "0 * * * *", "suspend": False},
+                       "status": {"lastScheduleTime": "2023-11-14T22:00:00Z", "lastSuccessfulTime": "2023-11-14T21:00:00Z"}}
+        self.assertEqual(kg.own_health("CronJob", failed_last, now)[:2], ("warn", "LastRunFailed"))
+
+    def test_pod_init_create_error_and_startup_probe(self):
+        now = 1_700_000_000.0
+        init_err = {"metadata": {"name": "p1", "creationTimestamp": "2023-11-14T22:00:00Z"},
+                    "spec": {"containers": [{"name": "app"}]},
+                    "status": {"phase": "Pending",
+                               "initContainerStatuses": [{"name": "migrate", "state": {"waiting": {"reason": "CreateContainerError", "message": "bad entrypoint"}}}]}}
+        h, r, s = kg.pod_health(init_err, now)
+        self.assertEqual((h, r), ("fail", "CreateContainerError"))
+        self.assertIn("init container migrate", s)
+        startup = {"metadata": {"name": "p2", "creationTimestamp": "2023-11-14T22:00:00Z"},
+                   "spec": {"containers": [{"name": "app"}]},
+                   "status": {"phase": "Running",
+                              "containerStatuses": [{"name": "app", "ready": False, "started": False, "restartCount": 0,
+                                                     "state": {"running": {"startedAt": "2023-11-14T22:00:05Z"}}}]}}
+        h, r, s = kg.pod_health(startup, now)
+        self.assertEqual((h, r), ("fail", "NotReady"))
+        self.assertIn("startupProbe", s)
+
+    def test_daemonset_unavailable_and_updated_scheduled(self):
+        ds_unavail = {"status": {"desiredNumberScheduled": 3, "numberReady": 3, "numberUnavailable": 1, "updatedNumberScheduled": 3}}
+        self.assertEqual(kg.daemonset_health(ds_unavail)[:2], ("warn", "Degraded"))
+        ds_roll = {"status": {"desiredNumberScheduled": 3, "numberReady": 3, "numberUnavailable": 0, "updatedNumberScheduled": 1}}
+        self.assertEqual(kg.daemonset_health(ds_roll)[:2], ("warn", "RollingOut"))
+
+    def test_statefulset_partition_and_rollout_stuck(self):
+        sts_part = {"spec": {"replicas": 3, "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"partition": 2}}},
+                    "status": {"replicas": 3, "readyReplicas": 3, "updatedReplicas": 1,
+                               "currentRevision": "db-1", "updateRevision": "db-2"}}
+        self.assertEqual(kg.replicas_health("StatefulSet", sts_part)[:2], ("warn", "RolloutPartitioned"))
+        b = kg.Builder([], 1_700_000_000.0)
+        b.add_items([
+            {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "db", "namespace": "app", "uid": "sts1"},
+             "spec": {"replicas": 3},
+             "status": {"replicas": 3, "readyReplicas": 2, "updatedReplicas": 1, "currentRevision": "db-1", "updateRevision": "db-2"}},
+            {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "db-2", "namespace": "app",
+                                                             "ownerReferences": [{"kind": "StatefulSet", "name": "db", "uid": "sts1"}],
+                                                             "creationTimestamp": "2023-11-14T22:00:00Z"},
+             "spec": {"containers": [{"name": "db"}]},
+             "status": {"phase": "Pending", "containerStatuses": [{"name": "db", "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}},
+        ])
+        b.link()
+        self.assertEqual(b.health["StatefulSet/app/db"][:2], ("warn", "RolloutStuck"))
 
 
 if __name__ == "__main__":
