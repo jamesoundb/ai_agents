@@ -185,13 +185,11 @@ class CliTransport:
             a = ["gh", "api"] + ([] if h == "github.com" else ["--hostname", h])
             if raw:
                 a += ["-H", "Accept: application/vnd.github.raw"]
-            if args:  # graphql: the query goes as a field after the endpoint
-                return a + [endpoint, *args]
         elif p == "gitlab":
             a = ["glab", "api"] + ([] if h == "gitlab.com" else ["--hostname", h])
         else:
             a = ["gt", "--no-input", "--host", h, "api"]
-        return a + [endpoint]
+        return a + [endpoint, *args]
 
     def fetch(self, endpoint, raw=False, args=()):
         exe = self.argv(endpoint, raw, args)
@@ -249,7 +247,7 @@ class CliTransport:
         return self.fetch(endpoint, raw=True)
 
     def graphql(self, query):
-        """GitHub GraphQL (its own 5,000-point hourly budget, apart from REST's 5,000 calls)."""
+        """GitHub / GitLab GraphQL (batched file reads)."""
         out = self.fetch("graphql", args=("-f", f"query={query}"))
         try:
             return json.loads(out) if out.strip() else None
@@ -455,6 +453,42 @@ class GitLab:
 
     def read(self, repo, path):
         return self.t.raw(f"projects/{repo['_id']}/repository/files/{q(path)}/raw?ref={q(repo['default_branch'])}")
+
+    def read_many(self, repo, paths):
+        """{path: text} for the files GraphQL returned, GRAPHQL_BATCH a query.
+        Truncated, oversized, binary/LFS (rawTextBlob is None), missing-from-nodes or errored
+        files are left out: scan_repo reads those one by one (REST)."""
+        out = {}
+        full_path = repo["path"]
+        ref = repo["default_branch"]
+        for i in range(0, len(paths), GRAPHQL_BATCH):
+            chunk = paths[i:i + GRAPHQL_BATCH]
+            query = (f"query {{ project(fullPath: {json.dumps(full_path)}) "
+                     f"{{ repository {{ blobs(ref: {json.dumps(ref)}, paths: {json.dumps(chunk)}) "
+                     f"{{ nodes {{ path rawSize rawTextBlob }} }} }} }} }}")
+            try:
+                d = self.t.graphql(query)
+            except AuthError:
+                raise
+            except ApiError:  # GraphQL unavailable, complexity/timeout error, or not in a saved recording: one by one
+                continue
+            blobs = ((((d or {}).get("data") or {}).get("project") or {}).get("repository") or {}).get("blobs")
+            if not isinstance(blobs, dict) or not isinstance(blobs.get("nodes"), list):
+                continue
+            for b in blobs["nodes"]:
+                if not isinstance(b, dict):
+                    continue
+                p, text = b.get("path"), b.get("rawTextBlob")
+                if not isinstance(p, str) or not isinstance(text, str):
+                    continue
+                raw_size = b.get("rawSize")
+                try:
+                    if raw_size is not None and len(text.encode("utf-8")) < int(raw_size):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                out[p] = text
+        return out
 
 
 class Gitea:
@@ -3959,7 +3993,7 @@ def scan_repo(prov, repo, max_files=MAX_FILES, max_tree_entries=MAX_TREE_ENTRIES
     note, requires, readme, read = "", [], "", []
     rd = next((p for p, _ in files if "/" not in p and re.match(r"(?i)^readme(\.(md|markdown|rst|txt))?$", p)), None)
     picked, found, large = plan_files(files, max_files)
-    # GitHub: the README and every picked file through a few GraphQL queries; the rest one by one
+    # GitHub / GitLab: the README and every picked file through a few GraphQL queries; the rest one by one
     batch = prov.read_many(repo, ([rd] if rd else []) + [p for p, _ in picked]) if hasattr(prov, "read_many") else {}
 
     def read_one(path):

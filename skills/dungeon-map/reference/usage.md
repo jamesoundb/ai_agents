@@ -88,18 +88,27 @@ All commands take `--cache DIR` before the command name (default `~/.cache/dunge
   written (a sandbox), `compass run.sh --from DIR deps|show|find ...` replays it into a temporary
   map for that one call (`--from-target HOST/ORG --from-provider P` for a save without
   snapshot.json). A cache that can't be written is a clean error naming that alternative.
-- GitHub reads files through GraphQL, 40 to a query (`GRAPHQL_BATCH`), on GraphQL's own budget:
-  a repository costs about 1 REST call (its tree) plus one query per 40 files. Files GraphQL
-  truncates, and every file of a query that fails, are read one by one over REST. Measured
-  2026-11-30: fluxcd (51 repositories) 1,239 calls before, 114 after, the same map; Shopify
-  (1,237 repositories) first build 267 s with 1,248 REST calls and 41 GraphQL points, 11 MB,
-  and an incremental rebuild in 28 s and 16 calls.
+- GitHub and GitLab read files through GraphQL, 40 to a query (`GRAPHQL_BATCH`):
+  - GitHub uses GraphQL's own 5,000-point hourly budget: a repository costs about 1 REST call (its
+    tree) plus one query per 40 files. Measured 2026-11-30: fluxcd (51 repositories) 1,239 calls
+    before, 114 after, the same map; Shopify (1,237 repositories) first build 267 s with 1,248 REST
+    calls and 41 GraphQL points, 11 MB, and an incremental rebuild in 28 s and 16 calls.
+  - GitLab batches `project(fullPath:) { repository { blobs(ref:, paths:) { nodes { path rawSize
+    rawTextBlob } } } }`, 40 paths a query (complexity ~100 against GitLab's 250 authenticated /
+    200 unauthenticated cap, well under the 100-node connection page limit). Measured 2026-12-12 on
+    `gitlab.com/jamesoundb` (3 repositories, 536 references): 494 calls (384 raw REST reads) in
+    337.8 s before vs 121 calls (11 GraphQL, 0 raw REST reads) in 82.1 s after, with an identical
+    map.
+  - Files GraphQL truncates, omits or returns `null` for (oversized/binary/LFS), and every file of
+    a query that fails, are read one by one over REST. Gitea has no GraphQL API or multi-file
+    contents endpoint, so it reads one file per REST call.
 
 - Rate limits: an answer of HTTP 429, or a 403 that says "rate limit" (GitHub's secondary limits),
   pauses every thread for 15, 30, 60, 60, 60 s in turn (`rate limited by HOST; waiting Ns` on
-  stderr) and then the call is retried; after the last wait the call fails. gitlab.com's free plan allows
-  about 100 calls a minute per user and a repository costs about 12, so a large group there builds at
-  roughly 8 repositories a minute; incremental rebuilds cost far less.
+  stderr) and then the call is retried; after the last wait the call fails. gitlab.com's free plan
+  allows about 100 calls a minute per user, so large groups still hit per-minute pauses on tree
+  listing and languages, while GraphQL batching eliminates most per-file calls; incremental rebuilds
+  cost far less.
 
 Exit codes: 0 built, 2 API error or org not found, 3 not logged in (the message names the login
 command).
