@@ -1,11 +1,10 @@
 ---
 name: build-verify
 description: >
-  Use after compass has cloned an application's environment, or when a build or test run fails
-  for want of a repository: resolves what the build really fetches (go list, cargo metadata,
-  lockfiles across npm/python/gradle/bundler/composer/dotnet/conan/swiftpm/pub/mix/sbt, pip and npm
-  dry runs, cmake/vcpkg, submodules, helm template, kustomize) and reports the repositories
-  compass's closure misses, those it lists needlessly, and runtime dependencies found through code-graph.
+  Use after compass clones an environment or when a build/test fails for a missing repository:
+  resolves what the build really fetches (lockfiles, go/cargo/pip/npm/cmake/submodules,
+  helm/kustomize) and reports repos compass missed, unneeded closure entries, and code-graph
+  runtime dependencies.
 allowed-tools: Bash(*/build-verify/scripts/run.sh *), Bash(.ai/bin/ai-task *), Read
 ---
 
