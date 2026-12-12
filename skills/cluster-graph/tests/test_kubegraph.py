@@ -3,6 +3,7 @@
 the failures planted by faults.yaml + testenvs.yaml). One test per troubleshooting case; the snapshot is
 built into a temp dir, never into ~/.cache. Stdlib only:  python3 tests/test_kubegraph.py
 """
+import base64
 import contextlib
 import copy
 import io
@@ -1868,6 +1869,264 @@ class Scaling(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("blocking-pdb", out)
         self.assertNotIn("unprotected", out)
+
+
+
+def _der_tlv(tag, body):
+    n = len(body)
+    if n < 0x80:
+        len_bytes = bytes([n])
+    else:
+        lb = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        len_bytes = bytes([0x80 | len(lb)]) + lb
+    return bytes([tag]) + len_bytes + body
+
+
+def _fake_x509_pem(not_before, not_after, generalized=False):
+    t = 0x18 if generalized else 0x17
+    validity = _der_tlv(0x30, _der_tlv(t, not_before.encode("ascii")) + _der_tlv(t, not_after.encode("ascii")))
+    alg = _der_tlv(0x30, _der_tlv(0x06, b"\x2a\x86\x48\xce\x3d\x04\x03\x02"))
+    name = _der_tlv(0x30, b"")
+    tbs = _der_tlv(
+        0x30,
+        _der_tlv(0xA0, _der_tlv(0x02, b"\x02"))
+        + _der_tlv(0x02, b"\x01")
+        + alg
+        + name
+        + validity
+        + name
+        + _der_tlv(0x30, _der_tlv(0x30, b"") + _der_tlv(0x03, b"\x00")),
+    )
+    cert = _der_tlv(0x30, tbs + alg + _der_tlv(0x03, b"\x00"))
+    return "-----BEGIN CERTIFICATE-----\n" + base64.b64encode(cert).decode("ascii") + "\n-----END CERTIFICATE-----\n"
+
+
+class IngressTls(unittest.TestCase):
+    """`ingress`: Ingress, Gateway API, Service backends/ports, TLS Secrets & cert-manager Certificates."""
+
+    PRIV_SENTINEL = "SUPER_SECRET_TLS_KEY_DO_NOT_STORE"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-ingress-")
+        cls.snap = os.path.join(cls.tmp, "snap")
+        os.makedirs(cls.snap)
+        # Fixed snapshot clock: 2026-10-10T00:00:00Z -> 1791590400
+        cls.taken_at = 1791590400.0
+        with open(os.path.join(cls.snap, "meta.json"), "w") as f:
+            json.dump({"context": "ing-test", "taken_at": cls.taken_at, "server": "v1.29.4", "errors": []}, f)
+        with open(os.path.join(cls.snap, "api-resources.json"), "w") as f:
+            json.dump([
+                {"name": "services", "short": ["svc"], "group": "", "namespaced": True, "kind": "Service"},
+                {"name": "secrets", "short": [], "group": "", "namespaced": True, "kind": "Secret"},
+                {"name": "pods", "short": ["po"], "group": "", "namespaced": True, "kind": "Pod"},
+                {"name": "ingresses", "short": ["ing"], "group": "networking.k8s.io", "namespaced": True, "kind": "Ingress"},
+                {"name": "ingressclasses", "short": [], "group": "networking.k8s.io", "namespaced": False, "kind": "IngressClass"},
+                {"name": "gateways", "short": ["gtw"], "group": "gateway.networking.k8s.io", "namespaced": True, "kind": "Gateway"},
+                {"name": "httproutes", "short": [], "group": "gateway.networking.k8s.io", "namespaced": True, "kind": "HTTPRoute"},
+                {"name": "gatewayclasses", "short": [], "group": "gateway.networking.k8s.io", "namespaced": False, "kind": "GatewayClass"},
+                {"name": "certificates", "short": ["cert"], "group": "cert-manager.io", "namespaced": True, "kind": "Certificate"},
+                {"name": "clusterissuers", "short": [], "group": "cert-manager.io", "namespaced": False, "kind": "ClusterIssuer"},
+            ], f)
+
+        def write(name, items):
+            with open(os.path.join(cls.snap, name), "w") as f:
+                json.dump({"apiVersion": "v1", "kind": "List", "items": items}, f)
+
+        write("pods.json", [
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "web-0", "namespace": "app", "labels": {"app": "web"}},
+             "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "api-0", "namespace": "backend", "labels": {"app": "api"}},
+             "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}},
+        ])
+        write("services.json", [
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web", "namespace": "app"},
+             "spec": {"selector": {"app": "web"}, "ports": [{"name": "http", "port": 80, "targetPort": 8080}]}},
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "empty-svc", "namespace": "app"},
+             "spec": {"selector": {"app": "nobody"}, "ports": [{"name": "http", "port": 80, "targetPort": 8080}]}},
+            {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api", "namespace": "backend"},
+             "spec": {"selector": {"app": "api"}, "ports": [{"name": "http", "port": 8080, "targetPort": 8080}]}},
+        ])
+        expiring_pem = _fake_x509_pem("260901000000Z", "261020000000Z") + _fake_x509_pem("200101000000Z", "350101000000Z")
+        valid_pem = _fake_x509_pem("260101000000Z", "280101000000Z")
+        key_b64 = base64.b64encode(cls.PRIV_SENTINEL.encode("ascii")).decode("ascii")
+        write("secrets.json", [
+            {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+             "metadata": {"name": "expiring-tls", "namespace": "app"},
+             "data": {"tls.crt": base64.b64encode(expiring_pem.encode("ascii")).decode("ascii"), "tls.key": key_b64}},
+            {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+             "metadata": {"name": "bad-tls", "namespace": "app"},
+             "data": {"tls.crt": base64.b64encode(b"corrupt").decode("ascii"), "tls.key": key_b64}},
+            {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+             "metadata": {"name": "incomplete-tls", "namespace": "app"},
+             "data": {"tls.crt": base64.b64encode(valid_pem.encode("ascii")).decode("ascii")}},
+            {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+             "metadata": {"name": "gw-tls", "namespace": "certs"},
+             "data": {"tls.crt": base64.b64encode(valid_pem.encode("ascii")).decode("ascii"), "tls.key": key_b64}},
+        ])
+        write("ingressclasses.networking.k8s.io.json", [
+            {"apiVersion": "networking.k8s.io/v1", "kind": "IngressClass",
+             "metadata": {"name": "nginx"}, "spec": {"controller": "k8s.io/ingress-nginx"}},
+        ])
+        write("ingresses.networking.k8s.io.json", [
+            # Port mismatch + expiring TLS + conflicting rule with ing-dup + missing IngressClass
+            {"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+             "metadata": {"name": "ing-main", "namespace": "app"},
+             "spec": {
+                 "ingressClassName": "missing-class",
+                 "defaultBackend": {"service": {"name": "fallback-missing", "port": {"number": 80}}},
+                 "tls": [{"hosts": ["web.example.com"], "secretName": "expiring-tls"}],
+                 "rules": [
+                     {"host": "web.example.com", "http": {"paths": [
+                         {"path": "/", "pathType": "Prefix",
+                          "backend": {"service": {"name": "web", "port": {"number": 8443}}}},
+                     ]}},
+                     {"host": "plain.example.com", "http": {"paths": [
+                         {"path": "/v1", "pathType": "Prefix",
+                          "backend": {"service": {"name": "empty-svc", "port": {"name": "missing-port"}}}},
+                     ]}},
+                 ],
+             }},
+            # Duplicate host/path + unencrypted HTTP-only + missing TLS Secret + incomplete TLS Secret
+            {"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+             "metadata": {"name": "ing-dup", "namespace": "app"},
+             "spec": {
+                 "ingressClassName": "nginx",
+                 "tls": [{"hosts": ["bad.example.com"], "secretName": "bad-tls"},
+                         {"hosts": ["inc.example.com"], "secretName": "incomplete-tls"},
+                         {"hosts": ["gone.example.com"], "secretName": "missing-tls"}],
+                 "rules": [
+                     {"host": "web.example.com", "http": {"paths": [
+                         {"path": "/", "pathType": "Prefix",
+                          "backend": {"service": {"name": "web", "port": {"number": 80}}}},
+                     ]}},
+                 ],
+             }},
+        ])
+        write("gatewayclasses.gateway.networking.k8s.io.json", [
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "GatewayClass",
+             "metadata": {"name": "gke-l7"},
+             "status": {"conditions": [{"type": "Accepted", "status": "True"}]}},
+        ])
+        write("gateways.gateway.networking.k8s.io.json", [
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
+             "metadata": {"name": "main-gw", "namespace": "app"},
+             "spec": {
+                 "gatewayClassName": "missing-gwclass",
+                 "listeners": [
+                     {"name": "http", "port": 80, "protocol": "HTTP"},
+                     {"name": "https", "port": 443, "protocol": "HTTPS",
+                      "tls": {"mode": "Terminate", "certificateRefs": [
+                          {"name": "gw-tls", "namespace": "certs"}
+                      ]}},
+                 ],
+             }},
+        ])
+        write("httproutes.gateway.networking.k8s.io.json", [
+            {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+             "metadata": {"name": "api-route", "namespace": "app"},
+             "spec": {
+                 "parentRefs": [{"name": "main-gw", "namespace": "app"}],
+                 "hostnames": ["api.example.com"],
+                 "rules": [
+                     {"matches": [{"path": {"type": "PathPrefix", "value": "/api"}}],
+                      "backendRefs": [{"name": "api", "namespace": "backend", "port": 9090}]},
+                 ],
+             }},
+        ])
+        write("clusterissuers.cert-manager.io.json", [
+            {"apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
+             "metadata": {"name": "letsencrypt-prod"},
+             "status": {"conditions": [{"type": "Ready", "status": "False", "reason": "ErrVerifyACMEAccount",
+                                        "message": "ACME registration failed"}]}},
+        ])
+        write("certificates.cert-manager.io.json", [
+            {"apiVersion": "cert-manager.io/v1", "kind": "Certificate",
+             "metadata": {"name": "api-cert", "namespace": "app"},
+             "spec": {"secretName": "api-cert-secret", "issuerRef": {"name": "letsencrypt-prod", "kind": "ClusterIssuer"}},
+             "status": {
+                 "notAfter": "2026-10-15T00:00:00Z",
+                 "renewalTime": "2026-10-05T00:00:00Z",
+                 "conditions": [{"type": "Ready", "status": "False", "reason": "Issuing", "message": "Waiting for issuer"}],
+             }},
+        ])
+
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "ingress.yaml"), "w") as f:
+            f.write("apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: ing-main\n  namespace: app\n")
+        cls.saved_dir = os.path.join(cls.tmp, "saved")
+        cls.db = os.path.join(cls.tmp, "ing.db")
+        rc, out = run("snapshot", "--from", cls.snap, "--db", cls.db, "--save", cls.saved_dir)
+        assert rc == 0, out
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_private_key_never_stored_in_sqlite_or_save_dir(self):
+        key_b64 = base64.b64encode(self.PRIV_SENTINEL.encode("ascii")).decode("ascii")
+        con = sqlite3.connect(self.db)
+        dump = "\n".join(r[0] or "" for r in con.execute("SELECT raw FROM nodes"))
+        con.close()
+        for needle in (self.PRIV_SENTINEL, key_b64):
+            self.assertNotIn(needle, dump)
+        for fn in os.listdir(self.saved_dir):
+            with open(os.path.join(self.saved_dir, fn)) as f:
+                txt = f.read()
+            for needle in (self.PRIV_SENTINEL, key_b64):
+                self.assertNotIn(needle, txt, fn)
+
+    def test_gateway_and_certmanager_linking(self):
+        rc, out = run("used-by", "svc/backend/api", "--db", self.db, "--no-refresh", "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("HTTPRoute/app/api-route", out)
+        rc, out = run("used-by", "Secret/certs/gw-tls", "--db", self.db, "--no-refresh", "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Gateway/app/main-gw", out)
+        rc, out = run("why", "Certificate/app/api-cert", "--db", self.db, "--no-refresh", "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ClusterIssuer/letsencrypt-prod", out)
+
+    def test_ingress_audit_all_checks(self):
+        rc, out = run("ingress", "--db", self.db, "--no-refresh", "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        # Missing defaultBackend, dangling Service, port mismatches (Ingress + HTTPRoute)
+        self.assertIn("Service/app/fallback-missing", out)
+        self.assertIn("Service/app/empty-svc", out)
+        self.assertIn("8443", out)
+        self.assertIn("missing-port", out)
+        self.assertIn("9090", out)
+        # Unencrypted HTTP-only routes
+        self.assertIn("plain.example.com", out)
+        self.assertIn("Gateway/app/main-gw", out)
+        # TLS Secrets (expiring, malformed, incomplete, missing) + Certificate/ClusterIssuer
+        self.assertIn("Secret/app/expiring-tls", out)
+        self.assertIn("Secret/app/bad-tls", out)
+        self.assertIn("Secret/app/incomplete-tls", out)
+        self.assertIn("Secret/app/missing-tls", out)
+        self.assertIn("Certificate/app/api-cert", out)
+        self.assertIn("ClusterIssuer/letsencrypt-prod", out)
+        # Conflicting host/path rules
+        self.assertIn("web.example.com", out)
+        self.assertIn("ing-dup", out)
+        # Missing IngressClass & GatewayClass
+        self.assertIn("missing-class", out)
+        self.assertIn("missing-gwclass", out)
+        # Manifest mapping
+        self.assertIn("defined at ingress.yaml:2", out)
+        # Private key never printed
+        self.assertNotIn(self.PRIV_SENTINEL, out)
+
+    def test_ingress_from_dir_offline_and_absent_crds(self):
+        rc, out = run("ingress", "--from", FIXTURE, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Gateway API CRDs", out)
+        self.assertIn("cert-manager CRDs", out)
+        self.assertIn("Ingress/kg-faults/shop", out)
+        self.assertIn("shop-frontend", out)
 
 
 if __name__ == "__main__":

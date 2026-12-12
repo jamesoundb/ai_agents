@@ -363,6 +363,113 @@ def helm_release_payload(obj):
             "sources": sources[:HELM_SOURCES_CAP]}
 
 
+def _der_read_tlv(buf, pos):
+    """Read one ASN.1 DER tag-length-value item at pos -> (tag, value_bytes, next_pos)."""
+    if pos >= len(buf):
+        raise ValueError("truncated DER")
+    tag = buf[pos]
+    pos += 1
+    if (tag & 0x1F) == 0x1F:
+        while pos < len(buf) and (buf[pos] & 0x80):
+            pos += 1
+        if pos >= len(buf):
+            raise ValueError("truncated DER tag")
+        pos += 1
+    if pos >= len(buf):
+        raise ValueError("truncated DER length")
+    lb = buf[pos]
+    pos += 1
+    if lb < 0x80:
+        length = lb
+    else:
+        n = lb & 0x7F
+        if n == 0 or pos + n > len(buf):
+            raise ValueError("invalid DER length")
+        length = int.from_bytes(buf[pos:pos + n], "big")
+        pos += n
+    if pos + length > len(buf):
+        raise ValueError("truncated DER value")
+    return tag, buf[pos:pos + length], pos + length
+
+
+def _parse_asn1_time(tag, raw_bytes):
+    s = raw_bytes.decode("ascii")
+    if tag == 0x17:  # UTCTime: YYMMDDHHMM[SS]Z
+        m = re.match(r"^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?Z$", s)
+        if not m:
+            raise ValueError(f"invalid UTCTime {s!r}")
+        yy = int(m.group(1))
+        year = 1900 + yy if yy >= 50 else 2000 + yy
+        mo, dy, hr, mn, sc = int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), int(m.group(6) or 0)
+    elif tag == 0x18:  # GeneralizedTime: YYYYMMDDHHMMSS[.fff]Z
+        m = re.match(r"^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\.\d+)?Z$", s)
+        if not m:
+            raise ValueError(f"invalid GeneralizedTime {s!r}")
+        year, mo, dy, hr, mn, sc = (int(m.group(k)) for k in range(1, 7))
+    else:
+        raise ValueError(f"unexpected ASN.1 time tag 0x{tag:02x}")
+    return dt.datetime(year, mo, dy, hr, mn, sc, tzinfo=dt.timezone.utc)
+
+
+def _tls_cert_meta(crt_value):
+    """Pure-Python stdlib ASN.1 DER Validity parser for kubernetes.io/tls tls.crt only.
+    Handles multi-cert PEM chains (reads first leaf cert) and malformed certs safely without
+    touching tls.key or spawning subprocesses."""
+    if not isinstance(crt_value, str) or not crt_value.strip():
+        return {"parseError": "missing or empty tls.crt"}
+    try:
+        if "-----BEGIN CERTIFICATE-----" in crt_value:
+            raw_bytes = crt_value.encode("ascii", errors="strict")
+        else:
+            raw_bytes = base64.b64decode(re.sub(r"\s+", "", crt_value), validate=True)
+        begin_marker = b"-----BEGIN CERTIFICATE-----"
+        end_marker = b"-----END CERTIFICATE-----"
+        if begin_marker in raw_bytes:
+            start = raw_bytes.index(begin_marker) + len(begin_marker)
+            end = raw_bytes.find(end_marker, start)
+            if end < 0:
+                raise ValueError("unterminated PEM certificate")
+            der = base64.b64decode(re.sub(rb"\s+", b"", raw_bytes[start:end]), validate=True)
+        elif raw_bytes.startswith(b"\x30"):
+            der = raw_bytes
+        else:
+            raise ValueError("no PEM/DER certificate found")
+        tag, cert_body, _ = _der_read_tlv(der, 0)
+        if tag != 0x30:
+            raise ValueError("Certificate is not a SEQUENCE")
+        tag, tbs_body, _ = _der_read_tlv(cert_body, 0)
+        if tag != 0x30:
+            raise ValueError("TBSCertificate is not a SEQUENCE")
+        pos = 0
+        tag, _, nxt = _der_read_tlv(tbs_body, pos)
+        if tag == 0xA0:  # optional explicit [0] version
+            pos = nxt
+            tag, _, nxt = _der_read_tlv(tbs_body, pos)
+        if tag != 0x02:  # serialNumber INTEGER
+            raise ValueError("expected serialNumber")
+        pos = nxt
+        tag, _, pos = _der_read_tlv(tbs_body, pos)  # signature AlgorithmIdentifier
+        if tag != 0x30:
+            raise ValueError("expected signature AlgorithmIdentifier")
+        tag, _, pos = _der_read_tlv(tbs_body, pos)  # issuer Name
+        if tag != 0x30:
+            raise ValueError("expected issuer Name")
+        tag, val_body, _ = _der_read_tlv(tbs_body, pos)  # Validity SEQUENCE
+        if tag != 0x30:
+            raise ValueError("expected Validity SEQUENCE")
+        nb_tag, _, vpos = _der_read_tlv(val_body, 0)
+        if nb_tag not in (0x17, 0x18):
+            raise ValueError("expected notBefore")
+        na_tag, na_bytes, _ = _der_read_tlv(val_body, vpos)
+        not_after = _parse_asn1_time(na_tag, na_bytes)
+        return {
+            "notAfter": not_after.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "expired": not_after.timestamp() <= time.time(),
+        }
+    except (ValueError, binascii.Error, UnicodeEncodeError, UnicodeDecodeError) as e:
+        return {"parseError": str(e)[:120]}
+
+
 def sanitize(obj):
     """Strip what must not be stored (secret values) and what only costs space."""
     md = obj.get("metadata") or {}
@@ -377,6 +484,10 @@ def sanitize(obj):
             h = helm_release_payload(obj)
             if h:
                 obj["helmRelease"] = h
+        if kind == "Secret" and obj.get("type") == "kubernetes.io/tls":
+            raw_data = obj.get("data")
+            if isinstance(raw_data, dict) and "tls.crt" in raw_data:
+                obj["tlsMeta"] = _tls_cert_meta(raw_data["tls.crt"])
         keys = sorted(set((obj.get("data") or {}).keys()) | set((obj.get("stringData") or {}).keys())
                       | set((obj.get("binaryData") or {}).keys()))
         for k in ("data", "stringData", "binaryData"):
@@ -1055,12 +1166,13 @@ class Builder:
                         self.edge(i, p, "selects")
             elif kind == "StatefulSet" and spec.get("serviceName"):
                 self.need(i, "Service", ns, spec["serviceName"], "uses", "serviceName", optional=True)
-            elif kind not in BUILTIN_KINDS and kind != "Release":
+            elif kind not in BUILTIN_KINDS and kind != "Release" and kind not in GATEWAY_CERT_KINDS:
                 self.link_generic(i, ns, spec)
         for i in list(self.objs):
             kind, _g, ns, _n = self.meta[i]
             if kind in ("ValidatingWebhookConfiguration", "MutatingWebhookConfiguration"):
                 self.link_webhooks(i, self.objs[i])
+        self.link_gateway_certmanager()
         self.link_delivery()
         self.link_vpa()
         self.link_ingress_health()
@@ -1155,8 +1267,64 @@ class Builder:
         for t in spec.get("tls") or []:
             if t.get("secretName"):
                 self.need(i, "Secret", ns, t["secretName"], "uses", "tls")
-        if spec.get("ingressClassName"):
-            self.need(i, "IngressClass", "", spec["ingressClassName"], "uses", "ingressClassName", optional=True)
+        cls = spec.get("ingressClassName") or ((self.objs[i].get("metadata") or {}).get("annotations") or {}).get(
+            "kubernetes.io/ingress.class")
+        if cls:
+            self.need(i, "IngressClass", "", cls, "uses", "ingressClassName", optional=True)
+
+    def link_gateway_certmanager(self):
+        """Link Gateway API (GatewayClass, Gateway, HTTPRoute, GRPCRoute) and cert-manager
+        (Certificate, Issuer, ClusterIssuer) objects when those CRDs are present."""
+        for i in list(self.objs):
+            o = self.objs[i]
+            kind, _group, ns, _name = self.meta[i]
+            spec = o.get("spec") or {}
+            if kind == "Gateway":
+                gc = spec.get("gatewayClassName")
+                if gc:
+                    self.need(i, "GatewayClass", "", gc, "uses", "gatewayClassName", optional=True)
+                for lst in spec.get("listeners") or []:
+                    tls = lst.get("tls") or {}
+                    for cr in tls.get("certificateRefs") or []:
+                        cname = cr.get("name")
+                        if not cname:
+                            continue
+                        ckind = cr.get("kind") or "Secret"
+                        cgrp = cr.get("group") or ""
+                        cns = cr.get("namespace") or ns
+                        if ckind == "Secret" and cgrp == "":
+                            self.need(i, "Secret", cns, cname, "uses", "tls")
+                        else:
+                            self.need(i, ckind, cns, cname, "uses", "tls", optional=True)
+            elif kind in ("HTTPRoute", "GRPCRoute"):
+                for pr in spec.get("parentRefs") or []:
+                    pname = pr.get("name")
+                    if not pname:
+                        continue
+                    pkind = pr.get("kind") or "Gateway"
+                    pns = pr.get("namespace") or ns
+                    self.need(i, pkind, pns, pname, "uses", "parentRef", optional=True)
+                for rule in spec.get("rules") or []:
+                    for br in rule.get("backendRefs") or []:
+                        bname = br.get("name")
+                        if not bname:
+                            continue
+                        bkind = br.get("kind") or "Service"
+                        bgrp = br.get("group") or ""
+                        bns = br.get("namespace") or ns
+                        if bkind == "Service" and bgrp == "":
+                            self.need(i, "Service", bns, bname, "routes-to")
+                        else:
+                            self.need(i, bkind, bns, bname, "routes-to", optional=True)
+            elif kind == "Certificate":
+                ir = spec.get("issuerRef") or {}
+                iname = ir.get("name")
+                if iname:
+                    ikind = ir.get("kind") or "Issuer"
+                    ins = ns if ikind == "Issuer" else ""
+                    self.need(i, ikind, ins, iname, "uses", "issuerRef")
+                if spec.get("secretName"):
+                    self.need(i, "Secret", ns, spec["secretName"], "uses", "secretName", optional=True)
 
     def link_ingress_health(self):
         out = {}
@@ -1357,6 +1525,9 @@ class Builder:
             CREATE INDEX n_name ON nodes(name); CREATE INDEX n_ns ON nodes(ns); CREATE INDEX ev_obj ON events(obj);
         """)
         db.commit()
+
+
+GATEWAY_CERT_KINDS = {"GatewayClass", "Gateway", "HTTPRoute", "GRPCRoute", "Certificate", "Issuer", "ClusterIssuer"}
 
 
 BUILTIN_KINDS = {"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "Ingress",
@@ -4604,6 +4775,428 @@ def q_scaling(g, a):
             print(f"  ... {len(rows) - a.max_rows} more (--max-rows N)")
     print("\nnext: fix the HPA, VPA, PDB, or workload manifests named above (`defined at`); "
           "never mutate the live cluster from here")
+def _tls_host_covered(host, tls_hosts):
+    if host in tls_hosts:
+        return True
+    for th in tls_hosts:
+        if th.startswith("*.") and host.endswith(th[1:]) and "." not in host[:-len(th[1:])]:
+            return True
+    return False
+
+
+def q_ingress(g, a):
+    """Audit Ingresses, Gateway API (Gateway, HTTPRoute, GRPCRoute, GatewayClass), backend Services and
+    ports, TLS Secrets (metadata only, never tls.key), and cert-manager Certificates/Issuers."""
+    header(g)
+    nss = set(a.namespace or [])
+    in_ns = (lambda ns: True) if not nss else (lambda ns: ns in nss)
+    expiry_days = getattr(a, "expiry_days", 30.0)
+
+    known_kinds = {k[0].split(".")[0] for k in g.kinds} | {n[1].split(".")[0] for n in g.nodes.values()}
+    has_gw_crds = bool(known_kinds & {"Gateway", "HTTPRoute", "GRPCRoute", "GatewayClass"})
+    has_cm_crds = bool(known_kinds & {"Certificate", "Issuer", "ClusterIssuer"})
+    has_secrets = any(n[1].split(".")[0] == "Secret" and g.raw(i) for i, n in g.nodes.items())
+    errs = g.meta.get("errors") or []
+    secret_err = any("secret" in str(e).lower() for e in errs)
+
+    if not has_gw_crds:
+        print("note: Gateway API CRDs (Gateway, HTTPRoute, GatewayClass) not in snapshot; skipping Gateway API checks")
+    if not has_cm_crds:
+        print("note: cert-manager CRDs (Certificate, Issuer, ClusterIssuer) not in snapshot; skipping Certificate CR checks")
+    if secret_err or (not has_secrets and any("secrets" in str(e).lower() for e in errs)):
+        print("note: Secrets were not collected in this snapshot; TLS Secret contents could not be verified")
+    for e in errs:
+        if any(k in str(e).lower() for k in ("ingress", "gateway", "httproute", "certificate", "issuer")):
+            print(f"note: not collected: {e}")
+
+    all_ing = sorted(i for i, n in g.nodes.items() if n[1].split(".")[0] == "Ingress" and g.raw(i))
+    all_gw = sorted(i for i, n in g.nodes.items() if n[1].split(".")[0] == "Gateway" and g.raw(i))
+    all_rt = sorted(i for i, n in g.nodes.items() if n[1].split(".")[0] in ("HTTPRoute", "GRPCRoute") and g.raw(i))
+    all_cert = sorted(i for i, n in g.nodes.items() if n[1].split(".")[0] == "Certificate" and g.raw(i))
+
+    ingresses = [i for i in all_ing if in_ns(g.nodes[i][3])]
+    gateways = [i for i in all_gw if in_ns(g.nodes[i][3])]
+    routes = [i for i in all_rt if in_ns(g.nodes[i][3])]
+    certs = [i for i in all_cert if in_ns(g.nodes[i][3])]
+
+    ing_classes = {n[4]: (i, g.raw(i)) for i, n in g.nodes.items() if n[1].split(".")[0] == "IngressClass" and g.raw(i)}
+    default_ing_cls = [nm for nm, (_i, o) in ing_classes.items()
+                       if ((o.get("metadata") or {}).get("annotations") or {}).get(
+                           "ingressclass.kubernetes.io/is-default-class") == "true"]
+    gw_classes = {n[4]: (i, g.raw(i)) for i, n in g.nodes.items() if n[1].split(".")[0] == "GatewayClass" and g.raw(i)}
+
+    cert_by_secret = {}
+    for ci in all_cert:
+        co = g.raw(ci)
+        sn = (co.get("spec") or {}).get("secretName")
+        if sn:
+            cert_by_secret[(g.nodes[ci][3], sn)] = ci
+
+    scope_s = f" in {', '.join(sorted(nss))}" if nss else ""
+    print(f"ingress{scope_s}: {len(ingresses)} Ingress, {len(gateways)} Gateway, {len(routes)} Route, {len(certs)} Certificate")
+
+    findings, seen = [], set()
+
+    def add(rank, label, obj_id, msg, fix, extra_ids=()):
+        key = (label, obj_id, msg)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append((rank, label, obj_id, msg, fix, tuple(extra_ids)))
+
+    def check_service_backend(owner_id, ctx, svc_ns, svc_name, p_num=None, p_name=None):
+        svc_id = g.ref_id("Service", svc_ns, svc_name)
+        if not svc_id or not g.raw(svc_id):
+            add(1, "missing backend", owner_id,
+                f"{ctx} references Service/{svc_ns}/{svc_name}, which does not exist",
+                f"create Service/{svc_ns}/{svc_name} or update the backend service reference in {owner_id}")
+            return
+        sh, sr, ss = g.h(svc_id)
+        if sh == "fail":
+            add(1, "dangling backend", owner_id,
+                f"{ctx} -> {svc_id} is {sr} ({ss})",
+                f"fix {svc_id} selector/pods or point {ctx} at a Service with ready endpoints",
+                extra_ids=[svc_id])
+        svc_spec = (g.raw(svc_id).get("spec") or {})
+        svc_ports = svc_spec.get("ports") or []
+        if svc_spec.get("type") == "ExternalName" and not svc_ports:
+            return
+        if p_num is not None:
+            avail = [sp.get("port") for sp in svc_ports if sp.get("port") is not None]
+            if p_num not in avail:
+                add(1, "port mismatch", owner_id,
+                    f"{ctx} targets {svc_id} port {p_num}, not in Service ports [{', '.join(str(x) for x in avail) or 'none'}]",
+                    f"set backend port to one of [{', '.join(str(x) for x in avail)}] or expose port {p_num} on {svc_id}",
+                    extra_ids=[svc_id])
+        elif p_name:
+            avail_names = [sp.get("name") for sp in svc_ports if sp.get("name")]
+            if p_name not in avail_names:
+                add(1, "port mismatch", owner_id,
+                    f"{ctx} targets {svc_id} port name {p_name!r}, not in Service port names [{', '.join(avail_names) or 'none'}]",
+                    f"set backend port name to match {svc_id} ({', '.join(avail_names) or 'none'}) or name port {p_name!r} on {svc_id}",
+                    extra_ids=[svc_id])
+
+    def check_tls_secret(owner_id, sec_ns, sec_name, ctx="tls"):
+        if not has_secrets and secret_err:
+            return
+        sec_id = g.ref_id("Secret", sec_ns, sec_name)
+        if not sec_id or not g.raw(sec_id):
+            cm_cert = cert_by_secret.get((sec_ns, sec_name))
+            extra = f" (managed by {cm_cert})" if cm_cert else ""
+            add(1, "missing TLS Secret", owner_id,
+                f"{ctx} references Secret/{sec_ns}/{sec_name}, which does not exist{extra}",
+                f"provision TLS Secret/{sec_ns}/{sec_name} (e.g. via cert-manager Certificate) or fix secretName",
+                extra_ids=[cm_cert] if cm_cert else ())
+            return
+        sec_raw = g.raw(sec_id)
+        dkeys = set(sec_raw.get("dataKeys") or [])
+        missing_keys = [k for k in ("tls.crt", "tls.key") if k not in dkeys]
+        if missing_keys:
+            add(1, "invalid TLS Secret", owner_id,
+                f"{ctx} -> {sec_id} (type {sec_raw.get('type') or '?'}) is missing key(s) {', '.join(missing_keys)} "
+                f"(has: {', '.join(sorted(dkeys)) or 'none'})",
+                f"re-issue or recreate {sec_id} as kubernetes.io/tls with both tls.crt and tls.key",
+                extra_ids=[sec_id])
+        tm = sec_raw.get("tlsMeta")
+        if isinstance(tm, dict):
+            if tm.get("parseError"):
+                add(1, "invalid TLS cert", owner_id,
+                    f"{ctx} -> {sec_id} has unparseable tls.crt ({tm['parseError']})",
+                    f"replace {sec_id} tls.crt with a valid PEM X.509 certificate chain",
+                    extra_ids=[sec_id])
+            elif tm.get("notAfter"):
+                exp_ts = ts(tm["notAfter"])
+                if exp_ts is not None:
+                    days_left = (exp_ts - g.now) / 86400.0
+                    if exp_ts <= g.now:
+                        add(1, "expired TLS cert", owner_id,
+                            f"{ctx} -> {sec_id} certificate expired at {tm['notAfter']} ({abs(days_left):.0f}d ago)",
+                            f"renew or rotate {sec_id} (or check cert-manager Certificate renewal)",
+                            extra_ids=[sec_id])
+                    elif days_left <= expiry_days:
+                        add(2, "expiring TLS cert", owner_id,
+                            f"{ctx} -> {sec_id} certificate expires at {tm['notAfter']} ({days_left:.0f}d left, threshold {expiry_days:g}d)",
+                            f"renew {sec_id} before {tm['notAfter']} or verify automated cert-manager renewal",
+                            extra_ids=[sec_id])
+
+    # 1. Ingress checks
+    for i in ingresses:
+        o = g.raw(i)
+        ns = g.nodes[i][3]
+        md, spec = o.get("metadata") or {}, o.get("spec") or {}
+        ann = md.get("annotations") or {}
+
+        # Backends (defaultBackend, legacy backend, rules[].http.paths[])
+        backs = []
+        if spec.get("defaultBackend"):
+            backs.append(("defaultBackend", spec["defaultBackend"]))
+        if spec.get("backend"):
+            backs.append(("backend", spec["backend"]))
+        for r in spec.get("rules") or []:
+            host = r.get("host") or "*"
+            for p in ((r.get("http") or {}).get("paths")) or []:
+                backs.append((f"rule {host}{p.get('path') or '/'}", p.get("backend") or {}))
+        for ctx, b in backs:
+            svc_spec = b.get("service") or {}
+            svc_name = svc_spec.get("name") or b.get("serviceName")
+            if not svc_name:
+                if b and not b.get("resource"):
+                    add(1, "missing backend", i, f"{ctx} has no service name",
+                        f"set backend.service.name and port on {ctx}")
+                continue
+            port_obj = svc_spec.get("port") or {}
+            p_num = port_obj.get("number") if isinstance(port_obj, dict) else None
+            p_name = port_obj.get("name") if isinstance(port_obj, dict) else None
+            if p_num is None and not p_name and "servicePort" in b:
+                if isinstance(b["servicePort"], int):
+                    p_num = b["servicePort"]
+                elif isinstance(b["servicePort"], str):
+                    p_name = b["servicePort"]
+            check_service_backend(i, ctx, ns, svc_name, p_num, p_name)
+
+        # Unencrypted HTTP-only & TLS Secrets
+        tls_list = spec.get("tls") or []
+        tls_hosts = {h.lower() for t in tls_list for h in (t.get("hosts") or []) if isinstance(h, str) and h}
+        rule_hosts = [r.get("host") for r in (spec.get("rules") or []) if r.get("host")]
+        if not tls_list:
+            add(2, "unencrypted HTTP-only", i,
+                f"no spec.tls configured (hosts: {', '.join(rule_hosts) or '*'} served over plain HTTP)",
+                "add spec.tls with hosts and secretName, and configure HTTPS redirect on the ingress controller")
+        elif rule_hosts:
+            uncovered = [h for h in rule_hosts if not _tls_host_covered(h.lower(), tls_hosts)]
+            if uncovered:
+                add(2, "unencrypted HTTP-only", i,
+                    f"rule host(s) {', '.join(uncovered)} have no matching entry in spec.tls[].hosts",
+                    f"add {', '.join(uncovered)} to spec.tls[].hosts with a valid TLS Secret")
+        for t in tls_list:
+            if t.get("secretName"):
+                check_tls_secret(i, ns, t["secretName"], ctx=f"tls ({', '.join(t.get('hosts') or ['*'])})")
+            else:
+                add(2, "missing TLS Secret", i,
+                    f"spec.tls entry for {', '.join(t.get('hosts') or ['*'])} omits secretName",
+                    "set spec.tls[].secretName to a valid kubernetes.io/tls Secret")
+
+        # IngressClass
+        cls = spec.get("ingressClassName") or ann.get("kubernetes.io/ingress.class")
+        if cls:
+            if cls not in ing_classes:
+                add(2, "missing IngressClass", i,
+                    f"references IngressClass {cls!r}, which does not exist in the snapshot",
+                    f"create IngressClass/{cls} or set spec.ingressClassName to an existing IngressClass")
+        elif not default_ing_cls:
+            add(2, "missing IngressClass", i,
+                "omits spec.ingressClassName and no default IngressClass (is-default-class=true) exists",
+                "set spec.ingressClassName explicitly on the Ingress manifest")
+
+    # 2. Gateway API checks
+    # Index HTTPRoute/GRPCRoute redirect listeners for Gateway HTTP-only check
+    redirect_targets = set()  # (gw_ns, gw_name, sectionName_or_None)
+    for ri in all_rt:
+        ro = g.raw(ri)
+        rns = g.nodes[ri][3]
+        rspec = ro.get("spec") or {}
+        has_https_redirect = any(
+            (flt.get("type") == "RequestRedirect"
+             and ((flt.get("requestRedirect") or {}).get("scheme") or "").lower() == "https")
+            for rule in (rspec.get("rules") or [])
+            for flt in (rule.get("filters") or [])
+        )
+        if has_https_redirect:
+            for pr in rspec.get("parentRefs") or []:
+                if (pr.get("kind") or "Gateway") == "Gateway" and pr.get("name"):
+                    redirect_targets.add((pr.get("namespace") or rns, pr["name"], pr.get("sectionName")))
+
+    for i in gateways:
+        o = g.raw(i)
+        ns, name = g.nodes[i][3], g.nodes[i][4]
+        spec = o.get("spec") or {}
+        gc = spec.get("gatewayClassName")
+        if not gc:
+            add(1, "missing GatewayClass", i, "omits spec.gatewayClassName",
+                "set spec.gatewayClassName to an accepted GatewayClass")
+        elif gc not in gw_classes:
+            add(2, "missing GatewayClass", i, f"references GatewayClass/{gc}, which does not exist",
+                f"create GatewayClass/{gc} or update spec.gatewayClassName")
+        else:
+            gch, gcr, gcs = g.h(gw_classes[gc][0])
+            if gch == "fail":
+                add(1, "GatewayClass not accepted", i, f"GatewayClass/{gc} is {gcr} ({gcs})",
+                    f"fix GatewayClass/{gc} controller/parameters")
+
+        listeners = spec.get("listeners") or []
+        http_l = [l for l in listeners if (l.get("protocol") or "").upper() == "HTTP" or l.get("port") == 80]
+        https_l = [l for l in listeners if (l.get("protocol") or "").upper() in ("HTTPS", "TLS")]
+        if http_l and not https_l:
+            add(2, "unencrypted HTTP-only", i,
+                f"Gateway has only HTTP listener(s) ({', '.join(l.get('name', '?') for l in http_l)}) and no HTTPS/TLS listener",
+                "add an HTTPS listener with tls.certificateRefs and redirect HTTP to HTTPS")
+        elif http_l and https_l:
+            unredirected = [
+                l.get("name", "?") for l in http_l
+                if (ns, name, l.get("name")) not in redirect_targets and (ns, name, None) not in redirect_targets
+            ]
+            if unredirected:
+                add(3, "unencrypted HTTP-only", i,
+                    f"HTTP listener(s) ({', '.join(unredirected)}) have no HTTPRoute RequestRedirect to https",
+                    "attach an HTTPRoute with RequestRedirect (scheme: https) on the HTTP listener or drop the HTTP listener")
+
+        for l in listeners:
+            proto = (l.get("protocol") or "").upper()
+            tls = l.get("tls") or {}
+            if proto in ("HTTPS", "TLS"):
+                refs = tls.get("certificateRefs") or []
+                if tls.get("mode", "Terminate") == "Terminate" and not refs:
+                    add(1, "missing TLS Secret", i,
+                        f"listener {l.get('name', '?')} ({proto}) has no tls.certificateRefs",
+                        "add tls.certificateRefs referencing a kubernetes.io/tls Secret")
+                for cr in refs:
+                    if (cr.get("kind") or "Secret") == "Secret" and (cr.get("group") or "") == "" and cr.get("name"):
+                        cns = cr.get("namespace") or ns
+                        note = " (cross-namespace; verify ReferenceGrant)" if cns != ns else ""
+                        check_tls_secret(i, cns, cr["name"], ctx=f"listener {l.get('name', '?')}{note}")
+
+    for i in routes:
+        o = g.raw(i)
+        ns = g.nodes[i][3]
+        spec = o.get("spec") or {}
+        for pr in spec.get("parentRefs") or []:
+            pname = pr.get("name")
+            if not pname:
+                continue
+            pkind = pr.get("kind") or "Gateway"
+            pns = pr.get("namespace") or ns
+            pid = g.ref_id(pkind, pns, pname)
+            if not pid or not g.raw(pid):
+                add(2, "missing parentRef", i, f"parentRef {pkind}/{pns}/{pname} does not exist",
+                    f"create {pkind}/{pns}/{pname} or update spec.parentRefs")
+        for r_idx, rule in enumerate(spec.get("rules") or []):
+            for br in rule.get("backendRefs") or []:
+                bkind = br.get("kind") or "Service"
+                bgrp = br.get("group") or ""
+                bname = br.get("name")
+                if bkind != "Service" or bgrp != "" or not bname:
+                    continue
+                bns = br.get("namespace") or ns
+                check_service_backend(i, f"rules[{r_idx}]", bns, bname, p_num=br.get("port"))
+
+    # 3. cert-manager Certificate checks
+    for i in certs:
+        o = g.raw(i)
+        ns = g.nodes[i][3]
+        spec, st = o.get("spec") or {}, o.get("status") or {}
+        conds = cond_map(st)
+        ready = conds.get("Ready")
+        if ready and ready.get("status") == "False":
+            add(1, "Certificate not ready", i,
+                f"Ready=False ({ready.get('reason') or ''}): {(ready.get('message') or '')[:180]}",
+                f"fix issuer/challenge/DNS for {i} so Ready becomes True")
+        issuing = conds.get("Issuing")
+        if issuing and issuing.get("status") == "True":
+            add(2, "Certificate issuing", i,
+                f"Issuing=True ({issuing.get('reason') or ''}): {(issuing.get('message') or '')[:180]}",
+                f"inspect cert-manager events/CertificateRequest for {i}")
+        if st.get("notAfter"):
+            exp_ts = ts(st["notAfter"])
+            if exp_ts is not None:
+                days_left = (exp_ts - g.now) / 86400.0
+                if exp_ts <= g.now:
+                    add(1, "expired Certificate", i,
+                        f"notAfter {st['notAfter']} expired ({abs(days_left):.0f}d ago)",
+                        f"renew {i} and check its Issuer/ClusterIssuer")
+                elif days_left <= expiry_days:
+                    add(2, "expiring Certificate", i,
+                        f"notAfter {st['notAfter']} ({days_left:.0f}d left, renewalTime {st.get('renewalTime') or 'unset'})",
+                        f"verify cert-manager renewal for {i} before {st['notAfter']}")
+        ir = spec.get("issuerRef") or {}
+        iname = ir.get("name")
+        if iname:
+            ikind = ir.get("kind") or "Issuer"
+            ins = ns if ikind == "Issuer" else ""
+            iid = g.ref_id(ikind, ins, iname)
+            if not iid or not g.raw(iid):
+                add(1, "missing Issuer", i,
+                    f"issuerRef points to {ikind}/{ins + '/' if ins else ''}{iname}, which does not exist",
+                    f"create {ikind} {iname} or update spec.issuerRef on {i}")
+            else:
+                ih, irsn, isum = g.h(iid)
+                if ih == "fail":
+                    add(1, "Issuer unready", i, f"{iid} is {irsn} ({isum})",
+                        f"fix {iid} credentials/configuration so Ready=True", extra_ids=[iid])
+        if spec.get("secretName") and (has_secrets or not secret_err):
+            sec_id = g.ref_id("Secret", ns, spec["secretName"])
+            if not sec_id or not g.raw(sec_id):
+                add(2, "missing Certificate Secret", i,
+                    f"spec.secretName Secret/{ns}/{spec['secretName']} does not exist",
+                    f"wait for {i} issuance or fix issuer errors preventing Secret creation")
+
+    # 4. Conflicting host/path rules (Ingress and HTTPRoute)
+    ing_rules = {}
+    for i in all_ing:
+        spec = g.raw(i).get("spec") or {}
+        for r in spec.get("rules") or []:
+            host = (r.get("host") or "*").lower()
+            for p in ((r.get("http") or {}).get("paths")) or []:
+                path = p.get("path") or "/"
+                ptype = p.get("pathType") or "ImplementationSpecific"
+                ing_rules.setdefault((host, path, ptype), []).append(i)
+    for (host, path, ptype), owners in sorted(ing_rules.items()):
+        if len(owners) > 1 and any(in_ns(g.nodes[x][3]) for x in owners):
+            uniq = sorted(set(owners))
+            if len(uniq) > 1:
+                add(2, "conflicting host/path", uniq[0],
+                    f"host={host} path={path} pathType={ptype} is claimed by multiple Ingresses: {', '.join(uniq)}",
+                    f"deduplicate host/path rule ({host}{path}) across {', '.join(uniq)}",
+                    extra_ids=uniq[1:])
+            else:
+                add(2, "conflicting host/path", uniq[0],
+                    f"host={host} path={path} pathType={ptype} is declared multiple times within {uniq[0]}",
+                    f"remove duplicate path entry for {host}{path} in {uniq[0]}")
+
+    rt_rules = {}
+    for i in all_rt:
+        ns = g.nodes[i][3]
+        spec = g.raw(i).get("spec") or {}
+        parents = [(pr.get("namespace") or ns, pr.get("name")) for pr in (spec.get("parentRefs") or []) if pr.get("name")]
+        hosts = [h.lower() for h in (spec.get("hostnames") or ["*"])]
+        for rule in spec.get("rules") or []:
+            matches = rule.get("matches") or [{"path": {"type": "PathPrefix", "value": "/"}}]
+            for m in matches:
+                if m.get("method") or m.get("headers") or m.get("queryParams"):
+                    continue
+                pm = m.get("path") or {}
+                pt = pm.get("type") or "PathPrefix"
+                pv = pm.get("value") or "/"
+                for pkey in (parents or [("", "*")]):
+                    for h in hosts:
+                        rt_rules.setdefault((pkey, h, pt, pv), []).append(i)
+    for (pkey, host, pt, pv), owners in sorted(rt_rules.items()):
+        uniq = sorted(set(owners))
+        if len(uniq) > 1 and any(in_ns(g.nodes[x][3]) for x in uniq):
+            gw_s = f"Gateway/{pkey[0]}/{pkey[1]}" if pkey[1] != "*" else "shared Gateway"
+            add(2, "conflicting host/path", uniq[0],
+                f"{gw_s} host={host} path={pt}:{pv} is claimed by multiple routes: {', '.join(uniq)}",
+                f"split or deduplicate hostname/path ({host} {pv}) across {', '.join(uniq)}",
+                extra_ids=uniq[1:])
+
+    findings.sort(key=lambda x: (x[0], x[2], x[1], x[3]))
+    if not findings:
+        print("\nfindings: none")
+    else:
+        print(f"\nfindings, most severe first: {len(findings)}")
+        for idx, (_rank, label, obj_id, msg, fix, extra_ids) in enumerate(findings[:a.max_rows], 1):
+            print(f"  {idx}. {label}  {obj_id}: {msg}")
+            if g.manifests is not None:
+                print(f"     {where(g, obj_id)}")
+                for eid in extra_ids:
+                    if eid and eid in g.nodes:
+                        ew = where(g, eid)
+                        if ew.startswith("defined at"):
+                            print(f"     {eid} {ew}")
+            print(f"     fix: {fix}")
+        if len(findings) > a.max_rows:
+            print(f"  ... {len(findings) - a.max_rows} more (--max-rows N or --all)")
+    print("next: inspect a specific object with `why Ingress/NS/NAME` or edit the manifests named above; "
+          "never mutate the live cluster or dump tls.key")
 
 
 # --------------------------------------------------------------------------- CLI
@@ -4706,7 +5299,9 @@ def main(argv=None):
                           ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights"),
                           ("pss", q_pss, "Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks"),
 
-                          ("scaling", q_scaling, "autoscaling and PDB audit: HPAs, VPAs, PDBs, multi-replica resilience")):
+                          ("scaling", q_scaling, "autoscaling and PDB audit: HPAs, VPAs, PDBs, multi-replica resilience"),
+
+                          ("ingress", q_ingress, "audit Ingress, Gateway API, backend Services/ports, TLS Secrets and Certificates")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -4744,19 +5339,22 @@ def main(argv=None):
         if name == "netpol":
             sp.add_argument("target", nargs="?", help="workload or namespace to audit/author a least-privilege NetworkPolicy for")
             sp.add_argument("--author", action="store_true", help="output least-privilege NetworkPolicy YAML drafts")
+        if name == "ingress":
+            sp.add_argument("--expiry-days", type=float, default=30.0,
+                            help="flag TLS certs/Certificates expiring within N days (default: 30)")
 
     a = p.parse_args(hoist_globals(sys.argv[1:] if argv is None else list(argv), sub.choices))
     if a.cmd == "snapshot":
         cmd_snapshot(a)
         return 0
     defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
-                "rbac": 25, "pss": 25, "netpol": 25, "scaling": 25}
+                "rbac": 25, "pss": 25, "netpol": 25, "scaling": 25, "ingress": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss", "scaling") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss", "scaling", "ingress") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:
