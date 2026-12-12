@@ -1592,5 +1592,283 @@ class Netpol(unittest.TestCase):
         self.assertIn("not collected: NetworkPolicy", out)
 
 
+
+class Scaling(unittest.TestCase):
+    """`scaling`: HPA, VPA, PDB, and multi-replica resilience audit (2026-12-12)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-scaling-")
+        snap = os.path.join(cls.tmp, "snap")
+        os.makedirs(snap)
+        with open(os.path.join(snap, "meta.json"), "w") as f:
+            json.dump({"context": "scaling-test", "server": "v1.29.2", "taken_at": time.time(), "errors": []}, f)
+        with open(os.path.join(snap, "api-resources.json"), "w") as f:
+            json.dump([
+                {"kind": "Namespace", "group": "", "name": "namespaces", "namespaced": False, "short": ["ns"]},
+                {"kind": "Deployment", "group": "apps", "name": "deployments", "namespaced": True, "short": ["deploy"]},
+                {"kind": "StatefulSet", "group": "apps", "name": "statefulsets", "namespaced": True, "short": ["sts"]},
+                {"kind": "Pod", "group": "", "name": "pods", "namespaced": True, "short": ["po"]},
+                {"kind": "HorizontalPodAutoscaler", "group": "autoscaling", "name": "horizontalpodautoscalers", "namespaced": True, "short": ["hpa"]},
+                {"kind": "VerticalPodAutoscaler", "group": "autoscaling.k8s.io", "name": "verticalpodautoscalers", "namespaced": True, "short": ["vpa"]},
+                {"kind": "PodDisruptionBudget", "group": "policy", "name": "poddisruptionbudgets", "namespaced": True, "short": ["pdb"]},
+            ], f)
+
+        def write(fname, items):
+            with open(os.path.join(snap, fname), "w") as f:
+                json.dump({"apiVersion": "v1", "kind": "List", "items": items}, f)
+
+        def deploy(ns, name, replicas, labels, reqs=None, spread=False, anti=False):
+            ps = {"containers": [{"name": "app", "image": "app:1", "resources": {"requests": reqs} if reqs is not None else {}}]}
+            if spread:
+                ps["topologySpreadConstraints"] = [{"maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone",
+                                                    "whenUnsatisfiable": "DoNotSchedule", "labelSelector": {"matchLabels": labels}}]
+            if anti:
+                ps["affinity"] = {"podAntiAffinity": {"preferredDuringSchedulingIgnoredDuringExecution": [
+                    {"weight": 100, "podAffinityTerm": {"labelSelector": {"matchLabels": labels}, "topologyKey": "kubernetes.io/hostname"}}
+                ]}}
+            return {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": name, "namespace": ns},
+                    "spec": {"replicas": replicas, "selector": {"matchLabels": labels},
+                             "template": {"metadata": {"labels": labels}, "spec": ps}},
+                    "status": {"replicas": replicas, "readyReplicas": replicas, "availableReplicas": replicas}}
+
+        def pod(ns, name, labels, reqs=None):
+            return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "namespace": ns, "labels": labels},
+                    "spec": {"nodeName": "node-a", "containers": [{"name": "app", "image": "app:1",
+                             "resources": {"requests": reqs} if reqs is not None else {}}]},
+                    "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}}
+
+        write("namespaces.json", [
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prod"}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "pr-42"}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "kube-system"}},
+        ])
+        write("deployments.apps.json", [
+            deploy("prod", "v1-noreq", 2, {"app": "v1-noreq"}, spread=True),
+            deploy("prod", "v2-nomem", 2, {"app": "v2-nomem"}, reqs={"cpu": "100m"}, spread=True),
+            deploy("prod", "api-ok", 2, {"app": "api-ok"}, reqs={"cpu": "200m", "memory": "256Mi"}, spread=True),
+            deploy("prod", "at-max", 5, {"app": "at-max"}, reqs={"cpu": "100m"}, spread=True),
+            deploy("prod", "at-min", 1, {"app": "at-min"}, reqs={"cpu": "100m"}),
+            deploy("prod", "vpa-auto", 2, {"app": "vpa-auto"}, reqs={"cpu": "100m", "memory": "128Mi"}, spread=True),
+            deploy("prod", "vpa-rec", 2, {"app": "vpa-rec"}, reqs={"cpu": "100m", "memory": "128Mi"}, spread=True),
+            deploy("prod", "vpa-off", 2, {"app": "vpa-off"}, reqs={"cpu": "100m", "memory": "128Mi"}, spread=True),
+            deploy("prod", "unprotected", 3, {"app": "unprotected"}, reqs={"cpu": "100m"}),
+            deploy("prod", "singleton", 1, {"app": "singleton"}, reqs={"cpu": "100m"}),
+            deploy("prod", "guarded-anti", 2, {"app": "guarded-anti"}, reqs={"cpu": "100m"}, anti=True),
+            deploy("pr-42", "preview-svc", 2, {"app": "preview-svc"}, reqs={"cpu": "100m"}),
+            deploy("kube-system", "coredns", 2, {"k8s-app": "kube-dns"}, reqs={"cpu": "100m"}),
+        ])
+        write("statefulsets.apps.json", [
+            {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "db-ok", "namespace": "prod"},
+             "spec": {"replicas": 2, "selector": {"matchLabels": {"app": "db-ok"}},
+                      "template": {"metadata": {"labels": {"app": "db-ok"}},
+                                   "spec": {"affinity": {"podAntiAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": [
+                                       {"labelSelector": {"matchLabels": {"app": "db-ok"}}, "topologyKey": "kubernetes.io/hostname"}]}},
+                                       "containers": [{"name": "db", "image": "db:1", "resources": {"requests": {"cpu": "100m"}}}]}}},
+             "status": {"replicas": 2, "readyReplicas": 2}},
+        ])
+        write("pods.json", [
+            pod("prod", "v1-noreq-0", {"app": "v1-noreq"}),
+            pod("prod", "v2-nomem-0", {"app": "v2-nomem"}, {"cpu": "100m"}),
+            pod("prod", "api-ok-0", {"app": "api-ok"}, {"cpu": "200m"}),
+            pod("prod", "api-ok-1", {"app": "api-ok"}, {"cpu": "200m"}),
+            pod("prod", "guarded-anti-0", {"app": "guarded-anti"}, {"cpu": "100m"}),
+            pod("prod", "guarded-anti-1", {"app": "guarded-anti"}, {"cpu": "100m"}),
+            pod("prod", "db-ok-0", {"app": "db-ok"}, {"cpu": "100m"}),
+            pod("prod", "db-ok-1", {"app": "db-ok"}, {"cpu": "100m"}),
+            pod("prod", "unprotected-0", {"app": "unprotected"}, {"cpu": "100m"}),
+            pod("prod", "unprotected-1", {"app": "unprotected"}, {"cpu": "100m"}),
+            pod("prod", "unprotected-2", {"app": "unprotected"}, {"cpu": "100m"}),
+            pod("prod", "vpa-auto-0", {"app": "vpa-auto"}, {"cpu": "100m", "memory": "128Mi"}),
+            pod("prod", "vpa-auto-1", {"app": "vpa-auto"}, {"cpu": "100m", "memory": "128Mi"}),
+        ])
+        write("horizontalpodautoscalers.autoscaling.json", [
+            {"apiVersion": "autoscaling/v1", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "v1-noreq-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "v1-noreq"},
+                      "maxReplicas": 1, "targetCPUUtilizationPercentage": 70},
+             "status": {"currentReplicas": 1, "desiredReplicas": 1}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "v2-nomem-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "v2-nomem"},
+                      "minReplicas": 1, "maxReplicas": 4,
+                      "metrics": [{"type": "Resource", "resource": {"name": "memory", "target": {"type": "Utilization", "averageUtilization": 75}}}]},
+             "status": {"currentReplicas": 2, "desiredReplicas": 2,
+                        "conditions": [{"type": "AbleToScale", "status": "True"}, {"type": "ScalingActive", "status": "True"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "api-ok-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api-ok"},
+                      "minReplicas": 2, "maxReplicas": 10,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 80}}}]},
+             "status": {"currentReplicas": 2, "desiredReplicas": 2,
+                        "currentMetrics": [{"type": "Resource", "resource": {"name": "cpu", "current": {"averageUtilization": 30}}}],
+                        "conditions": [{"type": "AbleToScale", "status": "True"}, {"type": "ScalingActive", "status": "True"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "at-max-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "at-max"},
+                      "minReplicas": 2, "maxReplicas": 5,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 70}}}]},
+             "status": {"currentReplicas": 5, "desiredReplicas": 5,
+                        "conditions": [{"type": "ScalingActive", "status": "True"},
+                                       {"type": "ScalingLimited", "status": "True", "reason": "TooManyReplicas"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "at-min-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "at-min"},
+                      "maxReplicas": 5,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 70}}}]},
+             "status": {"currentReplicas": 1, "desiredReplicas": 3,
+                        "currentMetrics": [{"type": "Resource", "resource": {"name": "cpu", "current": {"averageUtilization": 95}}}],
+                        "conditions": [{"type": "ScalingActive", "status": "True"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "vpa-auto-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-auto"},
+                      "minReplicas": 2, "maxReplicas": 6,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 75}}}]},
+             "status": {"currentReplicas": 2, "desiredReplicas": 2,
+                        "conditions": [{"type": "ScalingActive", "status": "True"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "vpa-rec-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-rec"},
+                      "minReplicas": 2, "maxReplicas": 6,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 75}}}]},
+             "status": {"currentReplicas": 2, "desiredReplicas": 2,
+                        "conditions": [{"type": "ScalingActive", "status": "True"}]}},
+            {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+             "metadata": {"name": "vpa-off-hpa", "namespace": "prod"},
+             "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-off"},
+                      "minReplicas": 2, "maxReplicas": 6,
+                      "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 75}}}]},
+             "status": {"currentReplicas": 2, "desiredReplicas": 2,
+                        "conditions": [{"type": "ScalingActive", "status": "True"}]}},
+        ])
+        write("verticalpodautoscalers.autoscaling.k8s.io.json", [
+            {"apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+             "metadata": {"name": "vpa-auto", "namespace": "prod"},
+             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-auto"},
+                      "updatePolicy": {"updateMode": "Auto"}}},
+            {"apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+             "metadata": {"name": "vpa-rec", "namespace": "prod"},
+             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-rec"},
+                      "updatePolicy": {"updateMode": "Recreate"}}},
+            {"apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+             "metadata": {"name": "vpa-off", "namespace": "prod"},
+             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "vpa-off"},
+                      "updatePolicy": {"updateMode": "Off"}}},
+            {"apiVersion": "autoscaling.k8s.io/v1", "kind": "VerticalPodAutoscaler",
+             "metadata": {"name": "vpa-orphan", "namespace": "prod"},
+             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "does-not-exist"},
+                      "updatePolicy": {"updateMode": "Off"}}},
+        ])
+        write("poddisruptionbudgets.policy.json", [
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "api-ok-pdb", "namespace": "prod"},
+             "spec": {"maxUnavailable": 1, "selector": {"matchLabels": {"app": "api-ok"}}},
+             "status": {"currentHealthy": 2, "desiredHealthy": 1, "disruptionsAllowed": 1, "expectedPods": 2}},
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "blocking-pdb", "namespace": "prod"},
+             "spec": {"minAvailable": 2, "selector": {"matchLabels": {"app": "vpa-auto"}}},
+             "status": {"currentHealthy": 2, "desiredHealthy": 2, "disruptionsAllowed": 0, "expectedPods": 2}},
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "orphan-pdb", "namespace": "prod"},
+             "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": "gone"}}},
+             "status": {"currentHealthy": 0, "desiredHealthy": 0, "disruptionsAllowed": 0, "expectedPods": 0}},
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "guarded-anti-pdb", "namespace": "prod"},
+             "spec": {"maxUnavailable": 1, "selector": {"matchLabels": {"app": "guarded-anti"}}},
+             "status": {"currentHealthy": 2, "desiredHealthy": 1, "disruptionsAllowed": 1, "expectedPods": 2}},
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "db-ok-pdb", "namespace": "prod"},
+             "spec": {"maxUnavailable": 1, "selector": {"matchLabels": {"app": "db-ok"}}},
+             "status": {"currentHealthy": 2, "desiredHealthy": 1, "disruptionsAllowed": 1, "expectedPods": 2}},
+            {"apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+             "metadata": {"name": "all-others-pdb", "namespace": "prod"},
+             "spec": {"maxUnavailable": 1, "selector": {"matchExpressions": [{"key": "app", "operator": "In",
+                      "values": ["v1-noreq", "v2-nomem", "at-max", "vpa-rec", "vpa-off"]}]}}},
+        ])
+        cls.snap = snap
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "scaling.yaml"), "w") as f:
+            f.write(
+                "apiVersion: autoscaling/v1\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: v1-noreq-hpa\n  namespace: prod\n"
+                "---\napiVersion: autoscaling.k8s.io/v1\nkind: VerticalPodAutoscaler\nmetadata:\n  name: vpa-auto\n  namespace: prod\n"
+                "---\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: blocking-pdb\n  namespace: prod\n"
+                "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: unprotected\n  namespace: prod\n"
+            )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_fixture_scaling(self):
+        rc, out = run("scaling", "--from", FIXTURE, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("note: no VerticalPodAutoscaler", out)
+        self.assertIn("HorizontalPodAutoscaler/kg-faults/orphan-hpa", out)
+        self.assertIn("targets missing Deployment/kg-faults/renamed-away", out)
+        self.assertIn("HorizontalPodAutoscaler/kg-faults/no-requests", out)
+        self.assertIn("ScalingActive=False", out)
+        self.assertIn("PodDisruptionBudget/kg-preview-123/pinned", out)
+        self.assertIn("disruptionsAllowed=0", out)
+        self.assertIn("Deployment/kg-helm/kg-shop", out)
+        self.assertNotIn("Deployment/kg-preview-123/preview-app", out)
+        self.assertNotIn("coredns", out)
+
+    def test_vpa_linking_and_conflicts(self):
+        rc, used = run("used-by", "deploy/vpa-auto", "-n", "prod", "--from", self.snap, "--no-repo")
+        self.assertEqual(rc, 0, used)
+        self.assertIn("recommends", used)
+        self.assertIn("VerticalPodAutoscaler/prod/vpa-auto", used)
+
+        rc, out = run("scaling", "--from", self.snap, "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("VerticalPodAutoscaler/prod/vpa-auto (updateMode: Auto) conflicts with HorizontalPodAutoscaler/prod/vpa-auto-hpa", out)
+        self.assertIn("VerticalPodAutoscaler/prod/vpa-rec (updateMode: Recreate) conflicts with HorizontalPodAutoscaler/prod/vpa-rec-hpa", out)
+        self.assertNotIn("vpa-off (updateMode: Off) conflicts", out)
+        self.assertIn("VerticalPodAutoscaler/prod/vpa-orphan", out)
+        self.assertIn("targets missing Deployment/prod/does-not-exist", out)
+        self.assertIn("defined at scaling.yaml:8", out)
+
+    def test_hpa_requests_and_pegged(self):
+        rc, out = run("scaling", "--from", self.snap, "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("HorizontalPodAutoscaler/prod/v1-noreq-hpa", out)
+        self.assertIn("app:cpu", out)
+        self.assertIn("minReplicas == maxReplicas (1", out)
+        self.assertIn("defined at scaling.yaml:2", out)
+        self.assertIn("HorizontalPodAutoscaler/prod/v2-nomem-hpa", out)
+        self.assertIn("app:memory", out)
+        self.assertIn("HorizontalPodAutoscaler/prod/at-max-hpa", out)
+        self.assertIn("pegged at maxReplicas (5/5", out)
+        self.assertIn("HorizontalPodAutoscaler/prod/at-min-hpa", out)
+        self.assertIn("pegged at minReplicas (1/1", out)
+        self.assertNotIn("HorizontalPodAutoscaler/prod/api-ok-hpa", out)
+
+    def test_pdb_and_multi_replica_resilience(self):
+        rc, out = run("scaling", "--from", self.snap, "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PodDisruptionBudget/prod/blocking-pdb", out)
+        self.assertIn("disruptionsAllowed=0", out)
+        self.assertNotIn("blocking-pdb  matches 0 pods", out)
+        self.assertIn("defined at scaling.yaml:14", out)
+        self.assertIn("PodDisruptionBudget/prod/orphan-pdb", out)
+        self.assertIn("matches 0 pods", out)
+        self.assertNotIn("PodDisruptionBudget/prod/api-ok-pdb", out)
+        self.assertIn("Deployment/prod/unprotected (3 replicas): no PDB, no topologySpreadConstraints/podAntiAffinity", out)
+        self.assertIn("defined at scaling.yaml:20", out)
+        self.assertNotIn("Deployment/prod/api-ok", out)
+        self.assertNotIn("Deployment/prod/guarded-anti", out)
+        self.assertNotIn("StatefulSet/prod/db-ok", out)
+        self.assertNotIn("Deployment/prod/singleton", out)
+        self.assertNotIn("Deployment/pr-42/preview-svc", out)
+        self.assertNotIn("coredns", out)
+
+    def test_namespace_filter(self):
+        rc, out = run("scaling", "-n", "pr-42", "--from", self.snap, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("blocking-pdb", out)
+        self.assertNotIn("unprotected", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
