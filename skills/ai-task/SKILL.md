@@ -3,7 +3,7 @@ name: ai-task
 description: >
   Use when asked to set up a workspace of cloned repositories, or to start, track, resume or close a
   task in one: git worktrees on a feature branch, a problem definition and a worklog per problem.
-allowed-tools: Bash(*/ai-task/scripts/ai-task *), Bash(.ai/bin/ai-task *), Bash(*/.ai/bin/ai-task *), Bash(git *), Read
+allowed-tools: Bash(*/ai-task/scripts/ai-task *), Bash(.ai/bin/ai-task *), Bash(*/.ai/bin/ai-task *), Bash(*/gemma-worker/scripts/run.sh *), Bash(git *), Read
 ---
 
 # ai-task: one-command task workspaces
@@ -33,3 +33,5 @@ Start sessions at the workspace root (sandboxes only reach CWD, and worktrees ne
 Other commands: `status` (open tasks & unstarted instructions), `list [repo]` (history), `sync` (fast-forward clones; `sync`/`start` work offline, `clone` needs network).
 
 **Pi harness:** Pi ignores `allowed-tools` frontmatter; restrict tools via `--tools` / `--exclude-tools` (e.g. `--tools read,bash` for read-only review). For fresh-context requirements review in Pi, call `spawn_reviewer` (when the Pi extension is loaded) or run `.ai/bin/pi-review <slug>`.
+
+**Local Gemma offload (optional, 0 cloud tokens):** when a local Gemma 4 server is running (`../gemma-worker/scripts/run.sh status` exits 0), offload lightweight task choreography to `../gemma-worker/scripts/run.sh` (`task-start`, `task-note`, `task-summary`, `commit-msg`, `mr-draft`). If unavailable, run `.ai/bin/ai-task` directly.
