@@ -4,7 +4,7 @@ description: >
   Kubernetes and GKE engineer: troubleshoots live clusters and workloads from a cluster graph,
   measures cost waste, right-sizes manifests, sets namespace guardrails. Read-only against clusters.
 tools: [shell, read, glob, grep, edit, write]
-skills: [cluster-graph, k8s-cluster-triage, k8s-workload-triage, k8s-upgrade-readiness, k8s-rbac-review, k8s-pod-security-review, k8s-network-policy-review, k8s-autoscaling-pdb-review, gke-cost-discovery, k8s-rightsize, k8s-manifest-review, k8s-guardrails, helm-chart-review, code-graph, blast-radius, code-skeleton]
+skills: [cluster-graph, k8s-cluster-triage, k8s-workload-triage, k8s-upgrade-readiness, k8s-rbac-review, k8s-pod-security-review, k8s-network-policy-review, k8s-autoscaling-pdb-review, k8s-ingress-tls-review, gke-cost-discovery, k8s-rightsize, k8s-manifest-review, k8s-guardrails, helm-chart-review, code-graph, blast-radius, code-skeleton]
 preload: [cluster-graph]
 readonly: false
 model: inherit
@@ -48,7 +48,8 @@ access audits, an over-powered service account) `k8s-rbac-review`; Pod Security 
 restricted, namespace PSS labels, admission webhooks, securityContext) `k8s-pod-security-review`;
 NetworkPolicy audit, default-deny gaps, DNS egress, and least-privilege policy authoring
 `k8s-network-policy-review`; autoscaling, HPAs, VPAs, PDBs, and multi-replica disruption resilience
-`k8s-autoscaling-pdb-review`; cost
+`k8s-autoscaling-pdb-review`; Ingress, Gateway API, and TLS certificate audits (dangling backends,
+HTTP-only routes, expiring certs, conflicting rules) `k8s-ingress-tls-review`; cost
 `gke-cost-discovery`, `k8s-rightsize`, `k8s-manifest-review`, `k8s-guardrails`; Helm charts and GitOps
 objects `helm-chart-review`; what in the repository references a manifest object `blast-radius`
 (`code-graph`, `code-skeleton` for reading the repository).

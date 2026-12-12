@@ -1,0 +1,132 @@
+{
+ "api_resources": [
+  {"name": "gateways", "short": ["gtw"], "group": "gateway.networking.k8s.io", "namespaced": true, "kind": "Gateway"},
+  {"name": "httproutes", "short": [], "group": "gateway.networking.k8s.io", "namespaced": true, "kind": "HTTPRoute"},
+  {"name": "gatewayclasses", "short": [], "group": "gateway.networking.k8s.io", "namespaced": false, "kind": "GatewayClass"},
+  {"name": "certificates", "short": ["cert"], "group": "cert-manager.io", "namespaced": true, "kind": "Certificate"},
+  {"name": "clusterissuers", "short": [], "group": "cert-manager.io", "namespaced": false, "kind": "ClusterIssuer"}
+ ],
+ "append": {
+  "ingressclasses.networking.k8s.io.json": [
+   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "IngressClass",
+    "metadata": {"name": "nginx", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {"controller": "k8s.io/ingress-nginx"}
+   }
+  ],
+  "ingresses.networking.k8s.io.json": [
+   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "Ingress",
+    "metadata": {"name": "shop-ingress", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {
+     "ingressClassName": "edge-nginx",
+     "defaultBackend": {"service": {"name": "shop-fallback", "port": {"number": 80}}},
+     "tls": [{"hosts": ["shop.example.test"], "secretName": "shop-tls"}],
+     "rules": [
+      {"host": "shop.example.test", "http": {"paths": [
+       {"path": "/", "pathType": "Prefix", "backend": {"service": {"name": "kg-shop", "port": {"number": 8443}}}}
+      ]}},
+      {"host": "legacy.example.test", "http": {"paths": [
+       {"path": "/", "pathType": "Prefix", "backend": {"service": {"name": "kg-shop", "port": {"number": 80}}}}
+      ]}}
+     ]
+    }
+   },
+   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "Ingress",
+    "metadata": {"name": "shop-canary", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {
+     "ingressClassName": "nginx",
+     "tls": [{"hosts": ["canary.example.test"], "secretName": "canary-tls"}],
+     "rules": [
+      {"host": "shop.example.test", "http": {"paths": [
+       {"path": "/", "pathType": "Prefix", "backend": {"service": {"name": "kg-shop", "port": {"number": 80}}}}
+      ]}}
+     ]
+    }
+   }
+  ],
+  "secrets.json": [
+   {
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "type": "kubernetes.io/tls",
+    "metadata": {"name": "shop-tls", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "dataKeys": ["tls.crt", "tls.key"],
+    "tlsMeta": {"notAfter": "2026-10-19T00:00:00Z", "expired": false}
+   },
+   {
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "type": "kubernetes.io/tls",
+    "metadata": {"name": "canary-tls", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "dataKeys": ["tls.crt"]
+   }
+  ],
+  "gateways.gateway.networking.k8s.io.json": [
+   {
+    "apiVersion": "gateway.networking.k8s.io/v1",
+    "kind": "Gateway",
+    "metadata": {"name": "public-gw", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {
+     "gatewayClassName": "missing-gwclass",
+     "listeners": [
+      {"name": "http", "port": 80, "protocol": "HTTP"},
+      {"name": "https", "port": 443, "protocol": "HTTPS", "tls": {
+       "mode": "Terminate",
+       "certificateRefs": [{"name": "gw-missing-tls", "namespace": "kg-helm"}]
+      }}
+     ]
+    }
+   }
+  ],
+  "httproutes.gateway.networking.k8s.io.json": [
+   {
+    "apiVersion": "gateway.networking.k8s.io/v1",
+    "kind": "HTTPRoute",
+    "metadata": {"name": "cart-route", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {
+     "parentRefs": [{"name": "public-gw", "namespace": "kg-helm"}],
+     "hostnames": ["cart.example.test"],
+     "rules": [
+      {"matches": [{"path": {"type": "PathPrefix", "value": "/cart"}}],
+       "backendRefs": [{"name": "kg-cart", "namespace": "kg-helm", "port": 9090}]}
+     ]
+    }
+   }
+  ],
+  "gatewayclasses.gateway.networking.k8s.io.json": [],
+  "clusterissuers.cert-manager.io.json": [
+   {
+    "apiVersion": "cert-manager.io/v1",
+    "kind": "ClusterIssuer",
+    "metadata": {"name": "letsencrypt-prod", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "status": {"conditions": [
+     {"type": "Ready", "status": "False", "reason": "ErrVerifyACMEAccount", "message": "ACME account registration failed"}
+    ]}
+   }
+  ],
+  "certificates.cert-manager.io.json": [
+   {
+    "apiVersion": "cert-manager.io/v1",
+    "kind": "Certificate",
+    "metadata": {"name": "shop-cert", "namespace": "kg-helm", "creationTimestamp": "2026-10-01T00:00:00Z"},
+    "spec": {
+     "secretName": "shop-tls",
+     "dnsNames": ["shop.example.test"],
+     "issuerRef": {"name": "letsencrypt-prod", "kind": "ClusterIssuer"}
+    },
+    "status": {
+     "notAfter": "2026-10-19T00:00:00Z",
+     "renewalTime": "2026-10-04T00:00:00Z",
+     "conditions": [
+      {"type": "Ready", "status": "False", "reason": "Issuing", "message": "Waiting for HTTP-01 challenge"}
+     ]
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop-cert
+  namespace: kg-helm
+spec:
+  secretName: shop-tls
+  dnsNames:
+    - shop.example.test
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer

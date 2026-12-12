@@ -34,9 +34,11 @@ scripts/run.sh why OBJ --from DIR                     # any query on a saved sna
   for sharing a cluster's state with someone who has no access, and for test fixtures.
 
 What is stored: objects without `metadata.managedFields` and the last-applied annotation; Secrets and
-ConfigMaps as key names (`dataKeys`) only; env values whose name looks like a credential
-(`pass|secret|token|key|cred|auth`) and string values under credential keys (`password`, `token`,
-`apiKey`, ...) replaced by `<redacted>`; webhook/APIService `caBundle` and CRD schemas dropped.
+ConfigMaps as key names (`dataKeys`) only (for `kubernetes.io/tls` Secrets, `tls.crt` expiry metadata
+`tlsMeta` is parsed in memory via pure-Python ASN.1 DER without ever reading or storing `tls.key`);
+env values whose name looks like a credential (`pass|secret|token|key|cred|auth`) and string values
+under credential keys (`password`, `token`, `apiKey`, ...) replaced by `<redacted>`; webhook/APIService
+`caBundle` and CRD schemas dropped.
 
 ## Health rules
 
@@ -184,6 +186,12 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   safe `updateMode: "Off"`), PDBs with `disruptionsAllowed == 0` / `maxUnavailable: 0` / `minAvailable >= replicas`
   blocking node drains, PDBs matching 0 pods, and multi-replica non-system non-test (`--env-ns`, default `ENV_NS`)
   workloads lacking a PDB or `topologySpreadConstraints`/`podAntiAffinity`, mapped to repository manifests (`defined at`).
+- `ingress [-n NS] [--expiry-days N]`: audits `Ingress`, Gateway API (`Gateway`, `HTTPRoute`, `GRPCRoute`,
+  `GatewayClass` when CRDs are present), backend `Service` health and port matching (including `defaultBackend`),
+  unencrypted HTTP-only routes, TLS `Secret` keys/expiry (`tlsMeta` from `tls.crt` only, never `tls.key`),
+  cert-manager `Certificate`/`Issuer`/`ClusterIssuer` status and expiry, conflicting host/path rules, and
+  missing `IngressClass`/`GatewayClass`, mapped to `defined at file:line`. When Gateway API or cert-manager
+  CRDs are absent, emits a clean `note:` line and audits the remaining resources.
 
 ## Limits
 
