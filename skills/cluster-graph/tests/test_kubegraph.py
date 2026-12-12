@@ -1181,6 +1181,243 @@ class Rbac(unittest.TestCase):
         self.assertIn("findings: none", out)
 
 
+class Pss(unittest.TestCase):
+    """`pss`: Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-pss-")
+        cls.snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, cls.snap)
+
+        def write(name, items, append=False):
+            p = os.path.join(cls.snap, name)
+            data = {"apiVersion": "v1", "kind": "List", "items": []}
+            if append and os.path.exists(p):
+                with open(p) as f:
+                    data = json.load(f)
+            data["items"] += items
+            with open(p, "w") as f:
+                json.dump(data, f)
+
+        write("namespaces.json", [
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "apps-open"}},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {
+                "name": "apps-priv",
+                "labels": {"pod-security.kubernetes.io/enforce": "privileged",
+                           "pod-security.kubernetes.io/warn": "baseline"},
+            }},
+            {"apiVersion": "v1", "kind": "Namespace", "metadata": {
+                "name": "apps-restricted",
+                "labels": {"pod-security.kubernetes.io/enforce": "restricted",
+                           "pod-security.kubernetes.io/enforce-version": "latest",
+                           "pod-security.kubernetes.io/warn": "restricted"},
+            }},
+        ], append=True)
+
+        write("deployments.apps.json", [
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "priv-deploy", "namespace": "apps-open", "uid": "u-priv-dep"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "priv"}},
+                      "template": {"metadata": {"labels": {"app": "priv"}},
+                                   "spec": {
+                                       "hostNetwork": True, "hostPID": True, "hostIPC": True,
+                                       "securityContext": {"seccompProfile": {"type": "Unconfined"}},
+                                       "volumes": [{"name": "host-root", "hostPath": {"path": "/var/log"}}],
+                                       "containers": [{
+                                           "name": "web", "image": "nginx:1.27",
+                                           "securityContext": {
+                                               "privileged": True, "procMount": "Unmasked",
+                                               "capabilities": {"add": ["SYS_ADMIN", "NET_BIND_SERVICE"]},
+                                           },
+                                       }],
+                                   }}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "init-hostport", "namespace": "apps-restricted", "uid": "u-init-dep"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "init"}},
+                      "template": {"metadata": {"labels": {"app": "init"}},
+                                   "spec": {
+                                       "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+                                       "initContainers": [{
+                                           "name": "init-net", "image": "busybox:1.36",
+                                           "ports": [{"containerPort": 8080, "hostPort": 8080}],
+                                           "securityContext": {"runAsUser": 0, "allowPrivilegeEscalation": True},
+                                       }],
+                                       "containers": [{
+                                           "name": "app", "image": "nginx:1.27",
+                                           "securityContext": {"allowPrivilegeEscalation": False,
+                                                               "capabilities": {"drop": ["ALL"]},
+                                                               "readOnlyRootFilesystem": True},
+                                       }],
+                                   }}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "debugged-app", "namespace": "apps-restricted", "uid": "u-dbg-dep"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "dbg"}},
+                      "template": {"metadata": {"labels": {"app": "dbg"}},
+                                   "spec": {
+                                       "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+                                       "containers": [{
+                                           "name": "app", "image": "nginx:1.27",
+                                           "securityContext": {"allowPrivilegeEscalation": False,
+                                                               "capabilities": {"drop": ["ALL"]},
+                                                               "readOnlyRootFilesystem": True},
+                                       }],
+                                   }}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "compliant-app", "namespace": "apps-restricted", "uid": "u-ok-dep"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "ok"}},
+                      "template": {"metadata": {"labels": {"app": "ok"}},
+                                   "spec": {
+                                       "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+                                       "containers": [{
+                                           "name": "app", "image": "nginx:1.27",
+                                           "securityContext": {"allowPrivilegeEscalation": False,
+                                                               "capabilities": {"drop": ["ALL"]},
+                                                               "readOnlyRootFilesystem": True},
+                                       }],
+                                   }}}},
+        ], append=True)
+
+        write("pods.json", [
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "debugged-app-pod", "namespace": "apps-restricted",
+                          "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                                               "name": "debugged-app", "uid": "u-dbg-dep"}]},
+             "spec": {
+                 "securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}},
+                 "containers": [{
+                     "name": "app", "image": "nginx:1.27",
+                     "securityContext": {"allowPrivilegeEscalation": False,
+                                         "capabilities": {"drop": ["ALL"]},
+                                         "readOnlyRootFilesystem": True},
+                 }],
+                 "ephemeralContainers": [{
+                     "name": "debugger", "image": "nicolaka/netshoot:latest",
+                     "securityContext": {"capabilities": {"add": ["SYS_PTRACE"]}},
+                 }],
+             },
+             "status": {"phase": "Running"}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "bare-root", "namespace": "apps-open"},
+             "spec": {
+                 "containers": [{"name": "shell", "image": "busybox:1.36"}],
+             },
+             "status": {"phase": "Running"}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "sys-priv", "namespace": "kube-system"},
+             "spec": {
+                 "hostNetwork": True,
+                 "containers": [{"name": "cni", "image": "cni:1", "securityContext": {"privileged": True}}],
+             },
+             "status": {"phase": "Running"}},
+        ], append=True)
+
+        write("mutatingwebhookconfigurations.admissionregistration.k8s.io.json", [
+            {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "MutatingWebhookConfiguration",
+             "metadata": {"name": "sidecar-injector"},
+             "webhooks": [{"name": "inject.example.com", "failurePolicy": "Ignore",
+                           "rules": [{"operations": ["CREATE"], "resources": ["pods"]}],
+                           "clientConfig": {"service": {"namespace": "kube-system", "name": "injector"}}}]},
+        ])
+        write("validatingadmissionpolicies.admissionregistration.k8s.io.json", [
+            {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "ValidatingAdmissionPolicy",
+             "metadata": {"name": "disallow-hostpath"},
+             "spec": {"failurePolicy": "Fail",
+                      "validations": [{"expression": "!has(object.spec.volumes)"}]}},
+        ])
+        write("validatingadmissionpolicybindings.admissionregistration.k8s.io.json", [
+            {"apiVersion": "admissionregistration.k8s.io/v1", "kind": "ValidatingAdmissionPolicyBinding",
+             "metadata": {"name": "disallow-hostpath-apps"},
+             "spec": {"policyName": "disallow-hostpath", "validationActions": ["Deny"]}},
+        ])
+
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "apps.yaml"), "w") as f:
+            f.write(
+                "apiVersion: apps/v1\n"
+                "kind: Deployment\n"
+                "metadata:\n"
+                "  name: priv-deploy\n"
+                "  namespace: apps-open\n"
+                "---\n"
+                "apiVersion: apps/v1\n"
+                "kind: Deployment\n"
+                "metadata:\n"
+                "  name: init-hostport\n"
+                "  namespace: apps-restricted\n"
+            )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def q(self, *argv, rc=0):
+        code, out = run("pss", *argv, "--from", self.snap, "--repo", self.repo)
+        self.assertEqual(code, rc, out)
+        return out
+
+    def test_namespace_labels_and_admission_webhooks(self):
+        out = self.q("--all")
+        self.assertIn("apps-open", out)
+        self.assertIn("no enforce label", out)
+        self.assertIn("apps-priv", out)
+        self.assertIn("enforce=privileged", out)
+        self.assertIn("apps-restricted", out)
+        self.assertIn("enforce=restricted", out)
+        self.assertIn("ValidatingWebhookConfiguration/kg-policy", out)
+        self.assertIn("MutatingWebhookConfiguration/sidecar-injector", out)
+        self.assertIn("ValidatingAdmissionPolicy/disallow-hostpath", out)
+        self.assertIn("ValidatingAdmissionPolicyBinding/disallow-hostpath-apps", out)
+        self.assertIn("AdmissionConfiguration", out)
+
+    def test_baseline_and_restricted_across_containers_init_ephemeral_and_defined_at(self):
+        out = self.q("--all")
+        self.assertIn("Deployment/apps-open/priv-deploy", out)
+        self.assertIn("defined at apps.yaml:2", out)
+        self.assertIn("privileged: true", out)
+        self.assertIn("hostNetwork", out)
+        self.assertIn("hostPID", out)
+        self.assertIn("hostIPC", out)
+        self.assertIn("hostPath", out)
+        self.assertIn("SYS_ADMIN", out)
+        self.assertNotIn("NET_BIND_SERVICE", out)
+        self.assertIn("Unconfined", out)
+        self.assertIn("Unmasked", out)
+
+        self.assertIn("Deployment/apps-restricted/init-hostport", out)
+        self.assertIn("defined at apps.yaml:8", out)
+        self.assertIn("initContainer init-net", out)
+        self.assertIn("hostPort 8080", out)
+        self.assertIn("runAsUser: 0", out)
+        self.assertIn("allowPrivilegeEscalation: true", out)
+
+        self.assertIn("Deployment/apps-restricted/debugged-app", out)
+        self.assertIn("ephemeralContainer debugger", out)
+        self.assertIn("SYS_PTRACE", out)
+
+        self.assertIn("Pod/apps-open/bare-root", out)
+        self.assertIn("runAsNonRoot", out)
+        self.assertIn("capabilities.drop missing ALL", out)
+        self.assertIn("seccompProfile", out)
+        self.assertIn("hardening", out)
+        self.assertIn("readOnlyRootFilesystem", out)
+
+        self.assertNotIn("Deployment/apps-restricted/compliant-app", out)
+        self.assertNotIn("sys-priv", out)
+
+    def test_profile_and_namespace_filters_and_baseline_fixture(self):
+        base = self.q("--profile", "baseline", "--all")
+        self.assertIn("Deployment/apps-open/priv-deploy", base)
+        self.assertNotIn("Pod/apps-open/bare-root", base)
+        scoped = self.q("-n", "apps-restricted", "--all")
+        self.assertIn("Deployment/apps-restricted/init-hostport", scoped)
+        self.assertNotIn("Deployment/apps-open/priv-deploy", scoped)
+        rc, out = run("pss", "--from", FIXTURE, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ValidatingWebhookConfiguration/kg-policy", out)
+
+
 def argparse_ns(**kw):
     import argparse
     return argparse.Namespace(db=None, **kw)

@@ -30,6 +30,7 @@ in both buckets and is usually the cheapest win.
 | `code-graph`, `blast-radius`, `code-skeleton` | Kubernetes object graph (Service to Deployment selection, ConfigMap/Secret/PVC references, Kustomization imports) for change impact |
 | [`k8s-rightsize`](../../skills/k8s-rightsize/SKILL.md) | rewrite a namespace's build/test manifests from the report's p95 (or the tier when no usage): diff + evidence + lifecycle fields |
 | [`k8s-manifest-review`](../../skills/k8s-manifest-review/SKILL.md) | tier/lifecycle/hygiene rules on plain YAML, `helm template` or `kustomize build` output; CI gate |
+| [`k8s-pod-security-review`](../../skills/k8s-pod-security-review/SKILL.md) | Pod Security Standards (`privileged`/`baseline`/`restricted`), namespace `pod-security.kubernetes.io/*` labels, admission webhooks, and `securityContext` audit mapped to manifests |
 | [`k8s-guardrails`](../../skills/k8s-guardrails/SKILL.md) | LimitRange, ResourceQuota and optional namespace janitor generated from `build-tiers.json` |
 | [`helm-chart-review`](../../skills/helm-chart-review/SKILL.md) | chart/values/GitOps review with a rendered-manifest pass (shared with the helm agent) |
 

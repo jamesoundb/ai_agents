@@ -151,6 +151,64 @@ def review_doc(doc, file, line, rep, is_build):
         rep.add("EFF015", "low", file, line, obj, f"{len(ps['containers'])} containers in one pod", "sidecars in build pods cost requests on every run; keep only what the build needs")
     if ps.get("hostNetwork") or ps.get("hostPID"):
         rep.add("COR004", "high", file, line, obj, "hostNetwork/hostPID enabled", "remove unless the workload truly needs node namespaces")
+    if ps.get("hostIPC"):
+        rep.add("PSS001", "high", file, line, obj, "hostIPC enabled (PSS baseline violation)", "remove hostIPC: true unless required")
+    pod_sc = ps.get("securityContext") or {}
+    if pod_sc.get("runAsUser") == 0:
+        rep.add("PSS001", "high", file, line, obj, "pod securityContext sets runAsUser: 0 (root)", "set runAsNonRoot: true and a non-zero runAsUser")
+    pod_ranr = pod_sc.get("runAsNonRoot")
+    pod_seccomp = (pod_sc.get("seccompProfile") or {}).get("type")
+    dangerous_caps = {"ALL", "SYS_ADMIN", "NET_ADMIN", "SYS_PTRACE", "DAC_OVERRIDE"}
+    for ctype, containers in (("container", ps.get("containers") or []), ("initContainer", ps.get("initContainers") or [])):
+        for c in containers:
+            cname = c.get("name", "?")
+            clabel = f"{ctype} {cname}"
+            sc = c.get("securityContext") or {}
+            if ctype == "initContainer" and sc.get("privileged"):
+                rep.add("COR004", "high", file, line, obj, f"{clabel} is privileged", "drop privileged; use a specific capability or a sandboxed builder (kaniko/buildkit rootless)")
+            if sc.get("runAsUser") == 0:
+                rep.add("PSS001", "high", file, line, obj, f"{clabel} sets runAsUser: 0 (root)", "set runAsNonRoot: true and a non-zero runAsUser")
+            ape = sc.get("allowPrivilegeEscalation")
+            if ape is True:
+                rep.add("PSS001", "high", file, line, obj, f"{clabel} sets allowPrivilegeEscalation: true", "set allowPrivilegeEscalation: false")
+            for p in c.get("ports") or []:
+                hp = p.get("hostPort") or 0
+                if hp > 0:
+                    rep.add("PSS001", "high", file, line, obj, f"{clabel} sets hostPort {hp} (PSS baseline violation)", "use a Service instead of hostPort")
+            caps = sc.get("capabilities") or {}
+            for cap in caps.get("add") or []:
+                norm = str(cap).upper().removeprefix("CAP_")
+                if norm in dangerous_caps:
+                    rep.add("PSS001", "high", file, line, obj, f"{clabel} adds dangerous capability {cap}", "drop ALL capabilities and add only minimal required ones (e.g. NET_BIND_SERVICE)")
+            missing_pe = ape is not False and ape is not True
+            drops = {str(x).upper() for x in (caps.get("drop") or [])}
+            missing_drop = "ALL" not in drops
+            if missing_pe or missing_drop:
+                parts = []
+                if missing_pe:
+                    parts.append("allowPrivilegeEscalation: false")
+                if missing_drop:
+                    parts.append("capabilities.drop: [ALL]")
+                msg = f"{clabel} missing {' and '.join(parts)}"
+                fix = "set allowPrivilegeEscalation: false and capabilities.drop: [ALL]"
+                if build:
+                    rep.add("PSS002", "low", file, line, obj, msg, fix)
+                else:
+                    rep.add("PSS002", "medium", file, line, obj, msg, fix)
+            c_ranr = sc.get("runAsNonRoot")
+            ranr_ok = c_ranr is True or (c_ranr is None and pod_ranr is True)
+            c_seccomp = (sc.get("seccompProfile") or {}).get("type")
+            eff_seccomp = c_seccomp if c_seccomp is not None else pod_seccomp
+            seccomp_ok = eff_seccomp in ("RuntimeDefault", "Localhost")
+            if not ranr_ok or not seccomp_ok:
+                parts = []
+                if not ranr_ok:
+                    parts.append("runAsNonRoot: true")
+                if not seccomp_ok:
+                    parts.append("seccompProfile.type: RuntimeDefault")
+                rep.add("PSS003", "low", file, line, obj, f"{clabel} missing {' and '.join(parts)}", "set pod/container runAsNonRoot: true and seccompProfile.type: RuntimeDefault")
+            if sc.get("readOnlyRootFilesystem") is not True:
+                rep.add("PSS004", "info", file, line, obj, f"{clabel} has writable root filesystem (readOnlyRootFilesystem not true)", "set readOnlyRootFilesystem: true and mount emptyDir for writable paths")
     for v in ps.get("volumes") or []:
         if "hostPath" in v:
             rep.add("COR004", "high", file, line, obj, f"hostPath volume '{v.get('name')}'", "use emptyDir or a PVC")

@@ -1,0 +1,159 @@
+{
+  "append": {
+    "namespaces.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "name": "payments-prod",
+          "labels": {
+            "kubernetes.io/metadata.name": "payments-prod",
+            "pod-security.kubernetes.io/enforce": "privileged",
+            "pod-security.kubernetes.io/warn": "restricted"
+          }
+        },
+        "status": {"phase": "Active"}
+      }
+    ],
+    "deployments.apps.json": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "name": "media-worker",
+          "namespace": "payments-prod",
+          "uid": "u-pss-mw",
+          "labels": {"app": "media-worker", "owner": "payments"}
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {"matchLabels": {"app": "media-worker"}},
+          "template": {
+            "metadata": {"labels": {"app": "media-worker"}},
+            "spec": {
+              "hostIPC": true,
+              "hostPID": true,
+              "initContainers": [
+                {
+                  "name": "sysctl-init",
+                  "image": "busybox:1.36",
+                  "ports": [{"containerPort": 9100, "hostPort": 9100}],
+                  "securityContext": {"runAsUser": 0, "capabilities": {"add": ["SYS_ADMIN"]}}
+                }
+              ],
+              "containers": [
+                {
+                  "name": "worker",
+                  "image": "ghcr.io/acme/media-worker:1.4.2",
+                  "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"cpu": "500m", "memory": "256Mi"}},
+                  "securityContext": {"privileged": true, "allowPrivilegeEscalation": true}
+                }
+              ]
+            }
+          }
+        },
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1}
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "name": "checkout-api",
+          "namespace": "payments-prod",
+          "uid": "u-pss-ca",
+          "labels": {"app": "checkout-api", "owner": "payments"}
+        },
+        "spec": {
+          "replicas": 2,
+          "selector": {"matchLabels": {"app": "checkout-api"}},
+          "template": {
+            "metadata": {"labels": {"app": "checkout-api"}},
+            "spec": {
+              "containers": [
+                {
+                  "name": "api",
+                  "image": "ghcr.io/acme/checkout-api:2.1.0",
+                  "ports": [{"containerPort": 8080}],
+                  "resources": {"requests": {"cpu": "250m", "memory": "256Mi"}, "limits": {"cpu": "500m", "memory": "256Mi"}}
+                }
+              ]
+            }
+          }
+        },
+        "status": {"replicas": 2, "readyReplicas": 2, "availableReplicas": 2, "updatedReplicas": 2}
+      }
+    ],
+    "pods.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "name": "media-worker-7d9f",
+          "namespace": "payments-prod",
+          "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "media-worker", "uid": "u-pss-mw"}]
+        },
+        "spec": {
+          "hostIPC": true,
+          "hostPID": true,
+          "initContainers": [
+            {
+              "name": "sysctl-init",
+              "image": "busybox:1.36",
+              "ports": [{"containerPort": 9100, "hostPort": 9100}],
+              "securityContext": {"runAsUser": 0, "capabilities": {"add": ["SYS_ADMIN"]}}
+            }
+          ],
+          "containers": [
+            {
+              "name": "worker",
+              "image": "ghcr.io/acme/media-worker:1.4.2",
+              "securityContext": {"privileged": true, "allowPrivilegeEscalation": true}
+            }
+          ]
+        },
+        "status": {"phase": "Running"}
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "name": "checkout-api-6c4b",
+          "namespace": "payments-prod",
+          "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "checkout-api", "uid": "u-pss-ca"}]
+        },
+        "spec": {
+          "containers": [
+            {
+              "name": "api",
+              "image": "ghcr.io/acme/checkout-api:2.1.0"
+            }
+          ],
+          "ephemeralContainers": [
+            {
+              "name": "debug-net",
+              "image": "nicolaka/netshoot:1.0",
+              "securityContext": {"capabilities": {"add": ["SYS_PTRACE"]}}
+            }
+          ]
+        },
+        "status": {"phase": "Running"}
+      }
+    ],
+    "validatingwebhookconfigurations.admissionregistration.k8s.io.json": [
+      {
+        "apiVersion": "admissionregistration.k8s.io/v1",
+        "kind": "ValidatingWebhookConfiguration",
+        "metadata": {"name": "pss-admission-gate"},
+        "webhooks": [
+          {
+            "name": "pss-gate.payments.example.com",
+            "failurePolicy": "Fail",
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "payments-prod"}},
+            "rules": [{"apiGroups": [""], "apiVersions": ["v1"], "operations": ["CREATE", "UPDATE"], "resources": ["pods"]}],
+            "clientConfig": {"service": {"namespace": "payments-prod", "name": "pss-webhook-svc", "port": 443}}
+          }
+        ]
+      }
+    ]
+  }
+}

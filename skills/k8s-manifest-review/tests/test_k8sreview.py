@@ -244,5 +244,118 @@ class TestEnvironmentNamespaces(unittest.TestCase):
         self.assertNotIn("EFF008", self.rules("payments"))
 
 
+class PodSecurityRules(unittest.TestCase):
+    """PSS001..PSS004 across containers and initContainers, plus non-regression on k8s-builds."""
+
+    def review(self, yaml_text, is_build=False):
+        rep = kr.Report(kr.load_policy(None, None, []))
+        kr.review_text(yaml_text, "app.yaml", rep, is_build)
+        return rep.findings
+
+    def test_pss001_high_on_containers_and_init_containers(self):
+        y = """apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bad-sec, namespace: prod}
+spec:
+  template:
+    spec:
+      hostIPC: true
+      securityContext: {runAsUser: 0}
+      initContainers:
+        - name: init-root
+          image: busybox:1.36
+          ports: [{containerPort: 9090, hostPort: 9090}]
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities: {add: [SYS_PTRACE]}
+      containers:
+        - name: api
+          image: nginx:1.27
+          securityContext:
+            runAsUser: 0
+            capabilities: {add: [NET_ADMIN, NET_BIND_SERVICE]}
+"""
+        findings = [f for f in self.review(y) if f["rule"] == "PSS001"]
+        self.assertTrue(all(f["severity"] == "high" for f in findings), findings)
+        msgs = "\n".join(f["message"] for f in findings)
+        self.assertIn("hostIPC", msgs)
+        self.assertIn("runAsUser: 0", msgs)
+        self.assertIn("initContainer init-root", msgs)
+        self.assertIn("hostPort 9090", msgs)
+        self.assertIn("allowPrivilegeEscalation: true", msgs)
+        self.assertIn("SYS_PTRACE", msgs)
+        self.assertIn("NET_ADMIN", msgs)
+        self.assertNotIn("NET_BIND_SERVICE", msgs)
+
+    def test_pss002_pss003_pss004_and_build_severity(self):
+        y = """apiVersion: apps/v1
+kind: Deployment
+metadata: {name: unhardened, namespace: prod}
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: init-db
+          image: busybox:1.36
+      containers:
+        - name: api
+          image: nginx:1.27
+"""
+        prod = self.review(y, is_build=False)
+        pss2_prod = [f for f in prod if f["rule"] == "PSS002"]
+        pss3_prod = [f for f in prod if f["rule"] == "PSS003"]
+        pss4_prod = [f for f in prod if f["rule"] == "PSS004"]
+        self.assertEqual(len(pss2_prod), 2, prod)
+        self.assertTrue(all(f["severity"] == "medium" for f in pss2_prod))
+        self.assertEqual(len(pss3_prod), 2, prod)
+        self.assertTrue(all(f["severity"] == "low" for f in pss3_prod))
+        self.assertEqual(len(pss4_prod), 2, prod)
+        self.assertTrue(all(f["severity"] in ("info", "low") for f in pss4_prod))
+
+        build = self.review(y, is_build=True)
+        pss2_build = [f for f in build if f["rule"] == "PSS002"]
+        self.assertEqual(len(pss2_build), 2, build)
+        self.assertTrue(all(f["severity"] == "low" for f in pss2_build))
+        self.assertEqual([f for f in build if f["rule"].startswith("PSS") and f["severity"] == "high"], [])
+
+    def test_compliant_workload_has_no_pss_findings(self):
+        y = """apiVersion: apps/v1
+kind: Deployment
+metadata: {name: good-sec, namespace: prod}
+spec:
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: init-ok
+          image: busybox:1.36
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+      containers:
+        - name: api
+          image: nginx:1.27
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+            readOnlyRootFilesystem: true
+"""
+        pss = [f for f in self.review(y) if f["rule"].startswith("PSS")]
+        self.assertEqual(pss, [])
+
+    def test_no_high_regression_on_k8s_builds_fixture(self):
+        repo_root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        builds = os.path.join(repo_root, "evals", "fixtures", "k8s-builds", "manifests")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            kr.main([builds, "--build", "--json", "--no-tools"])
+        rep = json.loads(buf.getvalue())
+        highs = {f["rule"] for f in rep["findings"] if f["severity"] == "high"}
+        self.assertFalse(any(r.startswith("PSS") for r in highs), rep["findings"])
+
+
 if __name__ == "__main__":
     unittest.main()
