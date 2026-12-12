@@ -69,6 +69,7 @@ step "build-verify check, a miss from the lockfile" sh -c "cd '$WORK/bv' && EVAL
 echo "== reviews on the fixture =="
 review "terraform-review on fixture/infra"  "$S/terraform-review/scripts/run.sh" "$FIX/infra" --no-tools
 review "k8s-manifest-review on fixture/k8s" "$S/k8s-manifest-review/scripts/run.sh" "$FIX/k8s"
+step "skill-optimizer gate on repo skills/ and agents/" "$S/skill-optimizer/scripts/run.sh" "$S" "$REPO/agents" --fail-on high
 
 echo "== scaffold -> terraform-review (a fresh module must pass the company review) =="
 step "terraform-module-scaffold module demo" "$PY" "$S/terraform-module-scaffold/scripts/scaffold.py" \
