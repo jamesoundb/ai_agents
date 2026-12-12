@@ -1,8 +1,8 @@
 <!--
 The workflow rules every session needs, before any skill is loaded. Copy everything below this
 comment, unchanged, to the end of your global instructions: ~/.claude/CLAUDE.md (Claude Code),
-~/.gemini/GEMINI.md (Antigravity, Gemini CLI), ~/.codex/AGENTS.md (Codex). Keep it in step with
-SKILL.md and the script: when this file changes, copy it again.
+~/.gemini/GEMINI.md (Antigravity, Gemini CLI), ~/.codex/AGENTS.md (Codex), ~/.pi/agent/AGENTS.md
+(Pi). Keep it in step with SKILL.md and the script: when this file changes, copy it again.
 -->
 ## Workspace workflow
 
@@ -20,3 +20,5 @@ For a new problem that changes something or spans multiple steps: read its instr
 Commit and push only when asked. Before closing, add a final `note` with the result. `.ai/bin/ai-task close <slug>` removes the worktrees, archives the instructions, and marks the log done. It refuses when work is uncommitted or unpushed or the worklog is empty; report that instead of using `--force` (which deletes uncommitted changes), unless the user asks for it. Use `status` for open tasks and `list [repo]` for history.
 
 No workspace (no `.ai/ai_work_logs/` in the session directory or any parent): before writing anything, make the session directory a workspace by running `ai-task init`, or, when that command is not on PATH, the `ai-task` skill's `scripts/ai-task init` by its installed path. It needs no repositories and no git checkout, so a plain folder such as `~/wifi_troubleshooting` works. Then write the problem file and run `start` as above, with no repositories. Never create a workspace in the home directory or `/`, since every folder below would belong to it, and not inside a git checkout, where `init` refuses: in those cases ask the user where the workspace should go.
+
+Local Gemma offload (optional, 0 cloud tokens): when the `gemma-worker` skill is installed and its local Gemma 4 server is reachable (`<installed>/gemma-worker/scripts/run.sh status` exits 0; sandboxed sessions need unsandboxed execution to reach `127.0.0.1:11434`), offload lightweight task choreography (`task-start`, `task-note`, `task-summary`, `commit-msg`, `mr-draft`/`pr-draft`, `summarize`) to `gemma-worker`. If unavailable, run `.ai/bin/ai-task` directly.
