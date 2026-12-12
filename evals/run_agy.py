@@ -219,7 +219,7 @@ def repo_leaks(tools, ws=None):
             or any(m != ws and "norepo" not in m for m in others.findall(a))]
 
 
-def run_case_once(case_dir, fm, prompt, timeout, keep, isolate=True, file_targets=()):
+def run_case_once(case_dir, fm, prompt, timeout, keep, isolate=True, file_targets=(), model=None):
     """Set up a throwaway workspace, run one agy turn in it, return the parsed trace."""
     ws = tempfile.mkdtemp(prefix="agyeval-")
     cfg = {}
@@ -264,8 +264,9 @@ def run_case_once(case_dir, fm, prompt, timeout, keep, isolate=True, file_target
     agent = cfg.get("agent") or fm.get("agent")
     if agent:
         cmd += ["--agent", agent]
-    if fm.get("model"):
-        cmd += ["--model", fm["model"]]
+    effective_model = model or fm.get("model")
+    if effective_model:
+        cmd += ["--model", effective_model]
     env = dict(os.environ)
     if isolate:
         env["HOME"] = isolated_home(ws, fresh=bool(cfg.get("fresh_home")))
@@ -379,7 +380,7 @@ def matches_tool(wanted, actual):
     return actual == wanted or actual in TOOL_ALIASES.get(wanted, set())
 
 
-def grade(g, run, judge):
+def grade(g, run, judge, model=None):
     """Return (passed, note). passed is None when the grader could not be scored."""
     gt = g.get("type")
     if gt == "tool_used":
@@ -417,12 +418,12 @@ def grade(g, run, judge):
     if gt == "llm":
         if not judge:
             return None, "llm grader skipped (--no-judge)"
-        ok, note = judge_llm(g, run)
+        ok, note = judge_llm(g, run, model=model)
         if ok is None:
             # Retry ONLY when no verdict came back at all (empty response, timeout, garbled
             # output) -- that is a transport failure, not an answer. Never retry a FAIL: asking
             # again until the judge agrees with you is not grading, it is fishing.
-            ok, note = judge_llm(g, run)
+            ok, note = judge_llm(g, run, model=model)
             note = f"{note} (after retry)"
         return ok, note
     return None, f"unsupported grader type {gt!r}"
@@ -442,12 +443,16 @@ Reply with exactly one word on the first line: PASS or FAIL.
 On the second line give a one-sentence reason. Output nothing else."""
 
 
-def judge_llm(g, run):
+def judge_llm(g, run, model=None):
     material = target_text(g, run)[:12000]
     prompt = JUDGE_TEMPLATE.format(criteria=g["criteria"].strip(), material=material)
+    cmd = ["agy", "--output-format", "json", "--print-timeout", "180s"]
+    if model:
+        cmd += ["--model", model]
+    cmd.append(f"--print={prompt}")
     try:
         r = subprocess.run(
-            ["agy", "--output-format", "json", "--print-timeout", "180s", f"--print={prompt}"],
+            cmd,
             cwd=tempfile.gettempdir(), capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
         return None, "judge timed out"
@@ -479,6 +484,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--case", action="append", help="glob of case names (repeatable)")
     ap.add_argument("--runs", type=int, help="override the per-case runs:")
+    ap.add_argument("--model", help="model for every case and llm judge (overrides prompt.md model)")
     ap.add_argument("--timeout", type=int, help="per-turn seconds, overriding each case's "
                                                 "timeout_seconds (default: the case's value, else 420)")
     ap.add_argument("--no-judge", action="store_true", help="skip llm graders instead of spending a judge call")
@@ -531,7 +537,8 @@ def main():
             run = run_case_once(cdir, fm, prompt, timeout, args.keep_temp,
                                 isolate=not args.use_global_context,
                                 file_targets={g["target"]["path"] for _n, g in graders
-                                              if isinstance(g.get("target"), dict)})
+                                              if isinstance(g.get("target"), dict)},
+                                model=args.model)
             if run.get("error"):
                 print(f"  run {i}: ERROR {run['error']}")
                 crec["runs"].append({"run": i, "error": run["error"]})
@@ -545,7 +552,7 @@ def main():
                     "last_message": run["last_message"][:4000]}
             line = []
             for name, gspec in graders:
-                ok, note = grade(gspec, run, judge=not args.no_judge)
+                ok, note = grade(gspec, run, judge=not args.no_judge, model=args.model)
                 mark = {True: "ok", False: "FAIL", None: "skip"}[ok]
                 if ok is False:
                     failed += 1
