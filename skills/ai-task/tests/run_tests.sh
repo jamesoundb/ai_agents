@@ -34,13 +34,18 @@ ok "init" "cd '$W' && '$TOOL' init"
 ok "init places the workspace copy" "test -x '$W/.ai/bin/ai-task'"
 ok "init creates the docs directory" "test -d '$W/.ai/docs'"
 # Antigravity and Gemini CLI load GEMINI.md from the session directory up: a session at the root sees
-# the docs rule before any task exists, when Antigravity writes its first plan.
+# the docs rule before any task exists, when Antigravity writes its first plan. Pi and Codex load
+# AGENTS.md, so init links AGENTS.md -> GEMINI.md unless the user already has one.
 ok "init writes the root GEMINI.md with the docs rule" "grep -q '\.ai/docs/<id>/' '$W/GEMINI.md' && grep -q 'brain/<conversation-id>' '$W/GEMINI.md'"
+ok "init links root AGENTS.md to GEMINI.md" "test -L '$W/AGENTS.md' && [ \"\$(readlink '$W/AGENTS.md')\" = GEMINI.md ] && grep -q '\.ai/docs/<id>/' '$W/AGENTS.md'"
 echo 'MY OWN RULES' > "$T/own-gemini"; mkdir "$T/own"; cp "$T/own-gemini" "$T/own/GEMINI.md"
 ok "init keeps a GEMINI.md the user wrote" "cd '$T/own' && '$TOOL' init && cmp -s '$T/own-gemini' '$T/own/GEMINI.md'"
+echo 'MY OWN AGENTS' > "$T/own-agents"; mkdir "$T/own-ag"; cp "$T/own-agents" "$T/own-ag/AGENTS.md"
+ok "init keeps an AGENTS.md the user wrote" "cd '$T/own-ag' && '$TOOL' init && test ! -L '$T/own-ag/AGENTS.md' && cmp -s '$T/own-agents' '$T/own-ag/AGENTS.md'"
 ok "the copy runs on its own" "cd '$W' && .ai/bin/ai-task status"
 ok "the git identity reaches the clone (sandboxes replace HOME)" "[ \"\$(git -C '$W/demo' config --local user.email)\" = t@example.invalid ]"
 ok "init can be rerun" "cd '$W' && .ai/bin/ai-task init"
+ok "rerun keeps AGENTS.md linked to GEMINI.md" "test -L '$W/AGENTS.md' && [ \"\$(readlink '$W/AGENTS.md')\" = GEMINI.md ]"
 mkdir "$W/sub"
 no "nested init is refused" "cd '$W/sub' && '$TOOL' init"
 rmdir "$W/sub"
@@ -146,6 +151,28 @@ mkdir -p "$T/bin" "$T/linked"
 ln -s "$TOOL" "$T/bin/ai-task"
 ok "init through a PATH link" "cd '$T/linked' && PATH='$T/bin:$PATH' ai-task init"
 ok "the workspace copy is the script, not a link" "test -f '$T/linked/.ai/bin/ai-task' && test ! -L '$T/linked/.ai/bin/ai-task' && cmp -s '$TOOL' '$T/linked/.ai/bin/ai-task'"
+ok "init copies pi-review alongside ai-task" "test -x '$W/.ai/bin/pi-review' && test -x '$T/linked/.ai/bin/pi-review' && test ! -L '$T/linked/.ai/bin/pi-review'"
+
+# pi-review: headless read-only Pi task-reviewer helper (verified with a mock PI_BIN).
+cat > "$T/mock-pi" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@"
+EOF
+chmod +x "$T/mock-pi"
+printf '# Review check\n\nRequirement 1.\n' > "$W/.ai/instructions/rev.md"
+ok "start task for pi-review test" "cd '$W' && .ai/bin/ai-task start rev demo"
+ok "pi-review invokes pi read-only with instructions and checkout" \
+  "cd '$W' && out=\$(PI_BIN='$T/mock-pi' .ai/bin/pi-review rev -- --model test-m) && printf '%s\n' \"\$out\" | grep -qx -- '--no-session' && printf '%s\n' \"\$out\" | grep -qx -- '--no-extensions' && printf '%s\n' \"\$out\" | grep -qx -- 'read,bash' && printf '%s\n' \"\$out\" | grep -qx -- 'test-m' && printf '%s\n' \"\$out\" | grep -q '\.ai/instructions/rev\.md' && printf '%s\n' \"\$out\" | grep -q '\.tasks/$D-rev/demo'"
+mkdir -p "$W/.ai/instructions/archive" "$W/.ai/docs/2026-01-02-archived"
+printf '# Archived req\n' > "$W/.ai/instructions/archive/2026-01-02-archived.md"
+ok "pi-review resolves archived task by ID" \
+  "cd '$W' && out=\$(PI_BIN='$T/mock-pi' .ai/bin/pi-review 2026-01-02-archived) && printf '%s\n' \"\$out\" | grep -q '\.ai/instructions/archive/2026-01-02-archived\.md' && printf '%s\n' \"\$out\" | grep -q '\.ai/docs/2026-01-02-archived'"
+ok "pi-review resolves archived task by slug" \
+  "cd '$W' && out=\$(PI_BIN='$T/mock-pi' .ai/bin/pi-review archived) && printf '%s\n' \"\$out\" | grep -q '\.ai/instructions/archive/2026-01-02-archived\.md' && printf '%s\n' \"\$out\" | grep -q '\.ai/docs/2026-01-02-archived'"
+no "pi-review fails on missing instructions" "cd '$W' && PI_BIN='$T/mock-pi' .ai/bin/pi-review nonexistent"
+no "pi-review rejects directory as PI_BIN" "cd '$W' && PI_BIN='$T' .ai/bin/pi-review rev"
+no "pi-review fails outside a workspace" "cd '$T/outside' && PI_BIN='$T/mock-pi' '$HERE/../scripts/pi-review' rev"
+ok "pi-review uses no GNU-only commands" "! grep -v '^[[:space:]]*#' '$HERE/../scripts/pi-review' | grep -E 'sed -i|readlink -f|mapfile|readarray|\\\\\\+'"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
