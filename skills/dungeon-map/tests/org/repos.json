@@ -651,5 +651,24 @@
   "topics": [
    "javascript"
   ]
+ },
+ "date-utils": {
+  "description": "Date formatting helpers, published as an npm package",
+  "topics": [
+   "javascript"
+  ]
+ },
+ "cart-testkit": {
+  "description": "Test doubles for cart-lib",
+  "topics": [
+   "go",
+   "testing"
+  ]
+ },
+ "recommender": {
+  "description": "Product recommendations service",
+  "topics": [
+   "service"
+  ]
  }
 }

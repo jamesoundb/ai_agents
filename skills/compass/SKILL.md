@@ -97,6 +97,8 @@ Call it by its full path, one command per call, nothing piped or chained after i
    `.ai/instructions/reference/<repo>.md`, between markers, next to the developer's own notes),
    then `.ai/bin/ai-task start <slug> <repos...>`. The problem file `.ai/instructions/<slug>.md`
    must exist before `start`; write it first when the problem came from chat.
+5. **Verify a cloned environment** with the `build-verify` skill (`check APP --kinds ...`, the same
+   kinds): it resolves what the build really fetches and names what the closure missed.
 
 ## Reading the output
 

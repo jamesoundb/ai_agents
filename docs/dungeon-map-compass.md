@@ -9,7 +9,8 @@ three public applications it found every repository their environments needed, o
 was incomplete and why.
 
 Skills: [dungeon-map](../skills/dungeon-map/SKILL.md) (builds the map), [compass](../skills/compass/SKILL.md)
-(queries it). Every file and option: [dungeon-map reference](../skills/dungeon-map/reference/usage.md).
+(queries it), [build-verify](../skills/build-verify/SKILL.md) (checks a cloned environment against what
+its build really fetches). Every file and option: [dungeon-map reference](../skills/dungeon-map/reference/usage.md).
 
 ## What the map covers
 
@@ -80,6 +81,38 @@ example `storefront -> storefront-fixtures (script: scripts/dev-setup.sh:5, heur
    `.ai/bin/ai-task clone` for each missing repository, `run.sh seed` (the map's facts into each
    repository's reference note), then `.ai/bin/ai-task start`. The agent runs them one by one.
 
+## Verify a cloned environment
+
+The map reads each repository's manifests at its default branch. A build fetches published
+versions, resolves lockfiles and runs code that calls other services, so once the environment is
+cloned, ask your agent to check it ("the build still fails", "verify what I cloned"). It runs
+`build-verify check APP` with the kinds you gave compass:
+
+1. **Resolve.** In the clone, it runs each ecosystem's resolution-only command and never a build:
+   - Go: `go list -deps` and `-test`, with `-mod=readonly` and no workspace;
+   - npm: the lockfile, or `npm install --package-lock-only --ignore-scripts` in a temporary copy;
+   - Python: the lockfile, or `pip install --dry-run --only-binary=:all:` in a temporary directory;
+   - Maven: `mvn dependency:list`, unless the build loads its own code first;
+   - Gradle: its lockfiles only;
+   - git submodules: recursively, at their pinned commits;
+   - Dockerfile `FROM` lines;
+   - deploy: `helm template` (the chart from the workspace clone of its repository) and
+     `kustomize build`, with `${VAR}` filled from `--set` or env files.
+2. **Compare.** Everything fetched is mapped back to the org's repositories with the map's own
+   rules and compared with compass's closure:
+   - **Misses** were fetched but aren't in the closure. Each comes with the evidence, the map's
+     likely cause and the `ai-task clone` command. Typical causes are a kind compass wasn't asked
+     for, a published version that differs from the default branch, a group the map lacks, a
+     capped read, or an extractor to fix.
+   - **Removal candidates** are in the closure but never fetched: a Go module only a dependency's
+     tests compile, or a public package matched by name to an org copy.
+3. **Runtime (heuristic).** Through code-graph it lists the environment variables and endpoints the
+   source reads (`RECOMMENDER_URL`, `inventory-stub:50051`) and the org repositories it names by
+   URL. Each is matched to a repository by service name, with the file and line.
+
+It needs network access to the registries and code hosts. In a sandbox it stops with one line
+naming the command to run outside it. Credentials come only from your own CLI logins.
+
 ## How well it works
 
 compass now finds every repository each application needs, or names it in a gap and says
@@ -111,16 +144,40 @@ The repositories behind the missed-dependency issues found in these projects are
 closure now. Inkscape's split-out submodules (`po`, libdepixelize, libuemf) and flux2's controller
 manifests are examples.
 
+build-verify on the same clones (2026-12-01; build kind, read-only), against the same ground truth:
+
+| Application | Fetched from the org | Truth (build) | Misses | Removal candidates |
+| --- | --- | --- | --- | --- |
+| fluxcd/flux2 | 10 Go modules' repositories | 10 | 0 | gitkit (module graph only), test-infra (integration tests only) |
+| argoproj/argo-cd | 3 (argo-ui through the pnpm lockfile) | 3 | 0 | none |
+| gitlab.com/inkscape/inkscape | 12 submodules, 5 of them nested | 12 | 0 | scour (PyPI names scour-project/scour) |
+| ledger-ui (mock) | 4 | 4 | date-utils (only the published chart-widgets needs it) | left-pad-fork |
+| storefront (mock) | 2 | 2 | shared/telemetry (group not in the map) | cart-testkit |
+| catalog-env (mock, `--kinds deploy`) | 3 | 3 | catalog-indexer (its computed image, rendered) | none |
+
+The truth's other rows are not resolved by design. CI pulls are flux2's flux2-kustomize-helm-example
+and flux2-multi-tenancy checkouts and the flux-benchmark kind image (`ci` isn't resolved, and the
+report says so when asked). Test-environment clones are argo-cd's argocd-example-apps and
+applicationset: no resolver sees them, but with `dev` the runtime pass found both from URLs in
+argo-cd's test code, which the capped map had missed. flux2's test-infra is a removal candidate for
+`--kinds build` because only the integration tests' Go module fetches it. With `dev` it is fetched.
+catalog-env was also rendered with helm itself, from the workspace clone of helm-charts. A map with a
+repository deleted (flux2 without source-controller) gives the miss with `go list` evidence and
+`ai-task clone fluxcd/source-controller`.
+
 ## Known limits
 
 | Limit | What happens | What to do |
 | --- | --- | --- |
 | Large repositories | At most 300 manifests and 10 integration test files are read per repository, and files over 512 KB are skipped. Each cut is a gap, so the verdict says `incomplete`. | Rebuild with `--max-files 1000` when a gap names the cap. |
-| Names known only at run time | An image or clone URL with a variable in its name (`app-${FLAVOR}`, `for r in $(cat list)`) can't be matched. When it points into the org, it's a gap that cites the file. | Read the cited line and clone what it names. |
-| Public names the org also publishes | A public package matched to an org fork or copy with the same name (npm `left-pad`, PyPI `scour`) is an extra in the closure. npm matches show `name only`. | Drop it if your registry settings take the public package. |
+| Names known only at run time | An image or clone URL with a variable in its name (`app-${FLAVOR}`, `for r in $(cat list)`) can't be matched. When it points into the org, it's a gap that cites the file. | Read the cited line and clone what it names. For a deploy manifest, `build-verify check ENV --kinds deploy` fills the name from env files or `--set`. |
+| Public names the org also publishes | A public package matched to an org fork or copy with the same name (npm `left-pad`, PyPI `scour`) is an extra in the closure. npm matches show `name only`. | Drop it if your registry settings take the public package. build-verify checks it against the lockfile or the package's metadata and lists it as a removal candidate. |
 | Repositories a CI job clones | They're followed like any dependency, so a release job's push target pulls in its deploy tree (argo-cd: 4 extra repositories). | Ask for `--kinds build,dev` when you don't need release CI. |
-| Go test-only modules | `go.mod` doesn't mark them, so they're in the closure (flux2: gitkit). `go mod download` fetches them anyway. | None needed. |
+| Go test-only modules | `go.mod` doesn't mark them, so they're in the closure (flux2: gitkit). `go mod download` fetches them anyway. | None needed. build-verify names them (module graph only). |
 | Not checked against a real instance | GitHub Enterprise, self-hosted GitLab and Gitea's browser sign-in. | Report anything odd. |
+| build-verify's runtime pass | Heuristic: environment variables named like `*_URL` / `*_HOST`, endpoint literals (`http://svc:9000`, `svc:50051`, including gRPC dial targets) and org repository URLs, matched to repositories by name. A Compose service name counts only where the source spells it as an endpoint. CI job pulls aren't resolved at all. | Confirm each match at its cited line. |
+| build-verify's resolvers | Gradle without lockfiles, sdist-only Python packages (their own dependencies), CMake, Cargo and other ecosystems aren't resolved: each is listed under `not resolved`. Maven and the npm / pip fallbacks were tested with recorded output only; Python resolves for the `python3` on PATH. | Run the listed command yourself in a checkout you trust. |
 
 The map never reads application source code, apart from integration test files, and it doesn't see
-dependencies that live only in a developer's own `~/.npmrc`, environment or wiki page.
+dependencies that live only in a developer's own `~/.npmrc`, environment or wiki page. build-verify's
+runtime pass reads the source, by heuristics: confirm each match at its cited line.
