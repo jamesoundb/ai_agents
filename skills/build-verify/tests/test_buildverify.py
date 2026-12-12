@@ -617,6 +617,573 @@ class Parsers(unittest.TestCase):
         f["meta_repos"] = ["gitlab.com/inkscape/extras/scour"]
         self.assertEqual(bv.namesake(m, f, "gitlab.com/inkscape/extras/scour"), "")
 
+    def test_cargo_metadata_and_lockfile_fallback(self):
+        d = tempfile.mkdtemp(prefix="cargo-")
+        try:
+            with open(os.path.join(d, "Cargo.toml"), "w", encoding="utf-8") as fh:
+                fh.write('[package]\nname = "app"\nversion = "0.1.0"\n')
+            # A special file (FIFO) in the clone must be skipped cleanly during temp copy
+            os.mkfifo(os.path.join(d, "runtime.fifo"))
+            meta = {
+                "workspace_members": ["app 0.1.0 (path+file:///app)"],
+                "packages": [
+                    {"id": "app 0.1.0 (path+file:///app)", "name": "app", "version": "0.1.0", "source": None},
+                    {"id": "my_core 1.0.0", "name": "my_core", "version": "1.0.0",
+                     "source": "git+https://github.com/acme/my-core.git?tag=v1.0#abc123"},
+                    {"id": "serde 1.0.200", "name": "serde", "version": "1.0.200",
+                     "source": "registry+https://github.com/rust-lang/crates.io-index"},
+                    {"id": "proptest 1.4.0", "name": "proptest", "version": "1.4.0",
+                     "source": "sparse+https://index.crates.io/"},
+                ],
+                "resolve": {"nodes": [
+                    {"id": "app 0.1.0 (path+file:///app)", "deps": [
+                        {"pkg": "my_core 1.0.0", "dep_kinds": [{"kind": None}]},
+                        {"pkg": "serde 1.0.200", "dep_kinds": [{"kind": None}]},
+                        {"pkg": "proptest 1.4.0", "dep_kinds": [{"kind": "dev"}]},
+                    ]},
+                ]},
+            }
+            orig_run = bv.run
+            seen_calls = []
+
+            def fake_cargo(cmd, cwd, env=None, timeout=bv.TIMEOUT):
+                seen_calls.append((cmd, cwd))
+                # Simulate cargo metadata writing Cargo.lock next to --manifest-path when unlocked
+                if "--locked" not in cmd:
+                    mp = cmd[cmd.index("--manifest-path") + 1]
+                    with open(os.path.join(os.path.dirname(mp), "Cargo.lock"), "w", encoding="utf-8") as lfh:
+                        lfh.write("# generated\n")
+                return 0, json.dumps(meta), ""
+
+            bv.run = fake_cargo
+            try:
+                r = bv.resolve_cargo(d, "app")
+            finally:
+                bv.run = orig_run
+            self.assertTrue(r.clean)
+            # Without Cargo.lock, cargo metadata must run in a temp copy and never write into repo_dir
+            self.assertEqual(len(seen_calls), 1)
+            self.assertNotEqual(os.path.realpath(seen_calls[0][1]), os.path.realpath(d))
+            self.assertFalse(os.path.exists(os.path.join(d, "Cargo.lock")))
+            self.assertEqual(sorted(os.listdir(d)), ["Cargo.toml", "runtime.fifo"])
+            # A copytree failure emits a clean gap instead of crashing
+            orig_copytree = bv.shutil.copytree
+            def fail_copytree(*_a, **_kw):
+                raise OSError("permission denied")
+            bv.shutil.copytree = fail_copytree
+            try:
+                r_copy_err = bv.resolve_cargo(d, "app")
+            finally:
+                bv.shutil.copytree = orig_copytree
+            self.assertFalse(r_copy_err.clean)
+            self.assertIn("could not copy into temp dir", r_copy_err.gaps[0])
+            self.assertEqual([(f["ns"], f["ident"], f["kind"], f["source"]) for f in r.fetches], [
+                ("git", "github.com/acme/my-core", "build", None),
+                ("crates", "serde", "build", "crates.io"),
+                ("crates", "proptest", "dev", "crates.io"),
+            ])
+
+            # When cargo is missing and no Cargo.lock -> gap
+            bv.run = lambda cmd, cwd, env=None, timeout=bv.TIMEOUT: (127, "", "cargo: not installed")
+            try:
+                r_gap = bv.resolve_cargo(d, "app")
+                self.assertFalse(r_gap.clean)
+                self.assertIn("cargo: not installed", r_gap.gaps[0])
+
+                # With Cargo.lock -> falls back cleanly to lockfile
+                with open(os.path.join(d, "Cargo.lock"), "w", encoding="utf-8") as fh:
+                    fh.write('[[package]]\nname = "app"\nversion = "0.1.0"\n\n'
+                             '[[package]]\nname = "acme_lib"\nversion = "0.2.0"\n'
+                             'source = "registry+https://crates.example.internal/index"\n\n'
+                             '[[package]]\nname = "git_dep"\nversion = "0.1.0"\n'
+                             'source = "git+https://github.com/acme/git-dep.git#deadbeef"\n')
+                r_lk = bv.resolve_cargo(d, "app")
+            finally:
+                bv.run = orig_run
+            self.assertTrue(r_lk.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["source"], f["sure"]) for f in r_lk.fetches], [
+                ("crates", "acme-lib", "crates.example.internal/index", False),
+                ("git", "github.com/acme/git-dep", None, False),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_bundler_lockfile_and_missing_lock_gap(self):
+        d = tempfile.mkdtemp(prefix="bundler-")
+        try:
+            with open(os.path.join(d, "Gemfile"), "w", encoding="utf-8") as fh:
+                fh.write("source 'https://rubygems.org'\ngem 'rack'\n")
+            r = bv.resolve_bundler(d, "app")
+            self.assertFalse(r.clean)
+            self.assertIn("Ruby code", r.gaps[0])
+            with open(os.path.join(d, "Gemfile.lock"), "w", encoding="utf-8") as fh:
+                fh.write("GIT\n  remote: https://github.com/acme/auth-gem.git\n  revision: abc\n  specs:\n"
+                         "    acme-auth (1.0.0)\n\n"
+                         "GEM\n  remote: https://rubygems.org/\n  specs:\n"
+                         "    rack (3.0.0)\n      webrick (~> 1.8)\n    webrick (1.8.1)\n")
+            r = bv.resolve_bundler(d, "app")
+            self.assertTrue(r.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["source"]) for f in r.fetches], [
+                ("git", "github.com/acme/auth-gem", None),
+                ("gems", "rack", "rubygems.org"),
+                ("gems", "webrick", "rubygems.org"),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_composer_lock_build_dev_and_vcs(self):
+        d = tempfile.mkdtemp(prefix="composer-")
+        try:
+            with open(os.path.join(d, "composer.json"), "w", encoding="utf-8") as fh:
+                json.dump({"name": "acme/app", "repositories": [
+                    {"type": "vcs", "url": "https://github.com/acme/core.git"}]}, fh)
+            r = bv.resolve_composer(d, "app")
+            self.assertFalse(r.clean)
+            self.assertIn("no composer.lock", r.gaps[0])
+            with open(os.path.join(d, "composer.lock"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "packages": [
+                        {"name": "acme/core", "version": "1.2.0",
+                         "source": {"type": "git", "url": "https://github.com/acme/core.git"}},
+                        {"name": "monolog/monolog", "version": "3.0.0",
+                         "source": {"type": "git", "url": "https://github.com/Seldaek/monolog.git"},
+                         "dist": {"type": "zip", "url": "https://api.github.com/repos/Seldaek/monolog/zipball/x"}},
+                    ],
+                    "packages-dev": [
+                        {"name": "phpunit/phpunit", "version": "10.0.0",
+                         "dist": {"type": "zip", "url": "https://api.github.com/repos/sebastianbergmann/phpunit/zipball/x"}},
+                    ],
+                }, fh)
+            r = bv.resolve_composer(d, "app")
+            self.assertTrue(r.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["kind"], f["source"], f["meta_repos"]) for f in r.fetches], [
+                ("git", "github.com/acme/core", "build", None, []),
+                ("composer", "acme/core", "build", None, ["github.com/acme/core"]),
+                ("composer", "monolog/monolog", "build", "packagist.org", ["github.com/seldaek/monolog"]),
+                ("composer", "phpunit/phpunit", "dev", "packagist.org", []),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_dotnet_lockfiles_and_missing_lock_gap(self):
+        d = tempfile.mkdtemp(prefix="dotnet-")
+        try:
+            with open(os.path.join(d, "App.csproj"), "w", encoding="utf-8") as fh:
+                fh.write("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")
+            r = bv.resolve_dotnet(d, "app")
+            self.assertFalse(r.clean)
+            self.assertIn("MSBuild targets", r.gaps[0])
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "dependencies": {"net8.0": {
+                    "Acme.Core": {"type": "Direct", "resolved": "2.1.0"},
+                    "Local.Proj": {"type": "Project"},
+                    "Newtonsoft.Json": {"type": "Transitive", "resolved": "13.0.3"},
+                }}}, fh)
+            r = bv.resolve_dotnet(d, "app")
+            self.assertTrue(r.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["source"]) for f in r.fetches], [
+                ("nuget", "acme.core", "api.nuget.org"),
+                ("nuget", "newtonsoft.json", "api.nuget.org"),
+            ])
+
+            # obj/project.assets.json is parsed and skips project-type entries
+            os.remove(os.path.join(d, "packages.lock.json"))
+            os.makedirs(os.path.join(d, "obj"))
+            with open(os.path.join(d, "obj", "project.assets.json"), "w", encoding="utf-8") as fh:
+                json.dump({"libraries": {
+                    "Acme.Core/2.1.0": {"type": "package"},
+                    "Local.Proj/1.0.0": {"type": "project"},
+                    "Serilog/3.1.1": {"type": "package"},
+                }}, fh)
+            r_assets = bv.resolve_dotnet(d, "app")
+            self.assertTrue(r_assets.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["name"], f["source"]) for f in r_assets.fetches], [
+                ("nuget", "acme.core", "Acme.Core@2.1.0", "api.nuget.org"),
+                ("nuget", "serilog", "Serilog@3.1.1", "api.nuget.org"),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+        # Directory.Packages.props alone is recognized as .NET and emits a missing-lockfile gap
+        d_cpm = tempfile.mkdtemp(prefix="dotnet-cpm-")
+        try:
+            with open(os.path.join(d_cpm, "Directory.Packages.props"), "w", encoding="utf-8") as fh:
+                fh.write("<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>\n")
+            r_cpm = bv.resolve_dotnet(d_cpm, "app")
+            self.assertIsNotNone(r_cpm)
+            self.assertFalse(r_cpm.clean)
+            self.assertIn("MSBuild targets", r_cpm.gaps[0])
+
+            # Directory.Packages.props + project-level packages.lock.json is clean (no false root-lock gap)
+            os.makedirs(os.path.join(d_cpm, "src", "App"))
+            with open(os.path.join(d_cpm, "src", "App", "App.csproj"), "w", encoding="utf-8") as fh:
+                fh.write("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n")
+            with open(os.path.join(d_cpm, "src", "App", "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "dependencies": {"net8.0": {
+                    "Acme.Core": {"type": "Direct", "resolved": "2.1.0"},
+                }}}, fh)
+            r_cpm_locked = bv.resolve_dotnet(d_cpm, "app")
+            self.assertTrue(r_cpm_locked.clean)
+            self.assertEqual([(f["ns"], f["ident"]) for f in r_cpm_locked.fetches], [("nuget", "acme.core")])
+
+            # Non-dict JSON in a lockfile emits an invalid JSON gap instead of crashing
+            with open(os.path.join(d_cpm, "src", "App", "packages.lock.json"), "w", encoding="utf-8") as fh:
+                fh.write("[]\n")
+            r_bad_json = bv.resolve_dotnet(d_cpm, "app")
+            self.assertFalse(r_bad_json.clean)
+            self.assertTrue(any("invalid JSON" in g for g in r_bad_json.gaps))
+        finally:
+            shutil.rmtree(d_cpm)
+
+    def test_cmake_cross_file_vars_and_unexpanded_gap(self):
+        d = tempfile.mkdtemp(prefix="cmake-")
+        try:
+            os.makedirs(os.path.join(d, "cmake"))
+            with open(os.path.join(d, "cmake", "versions.cmake"), "w", encoding="utf-8") as fh:
+                fh.write('set(ACME_REPO "https://github.com/acme/libcore.git")\n')
+            with open(os.path.join(d, "CMakeLists.txt"), "w", encoding="utf-8") as fh:
+                fh.write("include(cmake/versions.cmake)\n"
+                         "FetchContent_Declare(libcore GIT_REPOSITORY ${ACME_REPO} GIT_TAG v1.0)\n"
+                         "ExternalProject_Add(extutil GIT_REPOSITORY https://github.com/acme/extutil.git)\n"
+                         "find_package(OpenSSL REQUIRED)\n")
+            r = bv.resolve_cmake(d, "app")
+            self.assertTrue(r.clean)
+            self.assertEqual([(f["ns"], f["ident"]) for f in r.fetches], [
+                ("git", "github.com/acme/libcore"),
+                ("git", "github.com/acme/extutil"),
+                ("cmake", "openssl"),
+            ])
+            # Unexpanded variable is reported as a gap
+            with open(os.path.join(d, "CMakeLists.txt"), "a", encoding="utf-8") as fh:
+                fh.write("FetchContent_Declare(dyn GIT_REPOSITORY ${UNKNOWN_URL})\n")
+            r2 = bv.resolve_cmake(d, "app")
+            self.assertFalse(r2.clean)
+            self.assertIn("UNKNOWN_URL", r2.gaps[0])
+        finally:
+            shutil.rmtree(d)
+
+    def test_conan_lock_and_fallbacks(self):
+        d = tempfile.mkdtemp(prefix="conan-")
+        try:
+            with open(os.path.join(d, "conanfile.txt"), "w", encoding="utf-8") as fh:
+                fh.write("[requires]\nzlib/1.3.1\n[test_requires]\ngtest/1.14.0\n")
+            r = bv.resolve_conan(d, "app")
+            self.assertFalse(r.clean)  # direct requires read, gap for missing conan.lock
+            self.assertEqual([(f["ident"], f["kind"]) for f in r.fetches], [("zlib", "build"), ("gtest", "dev")])
+            with open(os.path.join(d, "conan.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"version": "0.5", "requires": ["zlib/1.3.1#abc", "acme-net/2.0.0#def"]}, fh)
+            r2 = bv.resolve_conan(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertEqual([f["ident"] for f in r2.fetches], ["zlib", "acme-net"])
+        finally:
+            shutil.rmtree(d)
+
+    def test_vcpkg_manifest_and_git_registry(self):
+        d = tempfile.mkdtemp(prefix="vcpkg-")
+        try:
+            with open(os.path.join(d, "vcpkg.json"), "w", encoding="utf-8") as fh:
+                json.dump({"name": "app", "dependencies": ["fmt", {"name": "acme-proto"}]}, fh)
+            with open(os.path.join(d, "vcpkg-configuration.json"), "w", encoding="utf-8") as fh:
+                json.dump({"registries": [{"kind": "git", "repository": "https://github.com/acme/vcpkg-reg.git"}]}, fh)
+            r = bv.resolve_vcpkg(d, "app")
+            self.assertFalse(r.clean)  # no vcpkg_installed/vcpkg/status -> transitive deps unchecked
+            self.assertIn("transitive", r.gaps[0])
+            self.assertEqual([(f["ns"], f["ident"]) for f in r.fetches], [
+                ("git", "github.com/acme/vcpkg-reg"), ("vcpkg", "fmt"), ("vcpkg", "acme-proto"),
+            ])
+            os.makedirs(os.path.join(d, "vcpkg_installed", "vcpkg"))
+            with open(os.path.join(d, "vcpkg_installed", "vcpkg", "status"), "w", encoding="utf-8") as fh:
+                fh.write("Package: fmt\nVersion: 10.2.1\n\nPackage: zlib\nVersion: 1.3.1\n")
+            r2 = bv.resolve_vcpkg(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertIn(("vcpkg", "zlib"), [(f["ns"], f["ident"]) for f in r2.fetches])
+        finally:
+            shutil.rmtree(d)
+
+    def test_swiftpm_resolved_v2_and_missing_gap(self):
+        d = tempfile.mkdtemp(prefix="swift-")
+        try:
+            with open(os.path.join(d, "Package.swift"), "w", encoding="utf-8") as fh:
+                fh.write("// swift-tools-version:5.9\n")
+            r = bv.resolve_swiftpm(d, "app")
+            self.assertFalse(r.clean)
+            self.assertIn("Swift code", r.gaps[0])
+            with open(os.path.join(d, "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 2, "pins": [
+                    {"identity": "acme-kit", "location": "https://github.com/acme/acme-kit.git",
+                     "state": {"version": "1.2.3"}}]}, fh)
+            r2 = bv.resolve_swiftpm(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertEqual([(f["ns"], f["ident"]) for f in r2.fetches], [("git", "github.com/acme/acme-kit")])
+        finally:
+            shutil.rmtree(d)
+
+    def test_pub_lock_hosted_git_and_dev(self):
+        d = tempfile.mkdtemp(prefix="pub-")
+        try:
+            with open(os.path.join(d, "pubspec.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("name: app\n")
+            r = bv.resolve_pub(d, "app")
+            self.assertFalse(r.clean)
+            with open(os.path.join(d, "pubspec.lock"), "w", encoding="utf-8") as fh:
+                fh.write('packages:\n'
+                         '  acme_sdk:\n'
+                         '    dependency: "direct main"\n'
+                         '    description:\n'
+                         '      url: "https://github.com/acme/dart-sdk.git"\n'
+                         '    source: git\n'
+                         '    version: "1.0.0"\n'
+                         '  test:\n'
+                         '    dependency: "direct dev"\n'
+                         '    description:\n'
+                         '      name: test\n'
+                         '      url: "https://pub.dev"\n'
+                         '    source: hosted\n'
+                         '    version: "1.24.0"\n')
+            r2 = bv.resolve_pub(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["kind"], f["source"]) for f in r2.fetches], [
+                ("git", "github.com/acme/dart-sdk", "build", None),
+                ("pub", "test", "dev", "pub.dev"),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_mix_lock_with_nested_deps_and_git(self):
+        d = tempfile.mkdtemp(prefix="mix-")
+        try:
+            with open(os.path.join(d, "mix.exs"), "w", encoding="utf-8") as fh:
+                fh.write("defmodule App.MixProject do end\n")
+            r = bv.resolve_mix(d, "app")
+            self.assertFalse(r.clean)
+            with open(os.path.join(d, "mix.lock"), "w", encoding="utf-8") as fh:
+                fh.write('%{\n'
+                         '  "phoenix": {:hex, :phoenix, "1.7.0", "aaaa", [:mix], '
+                         '[{:plug, "~> 1.14", [hex: :plug, repo: "hexpm", optional: false]}], "hexpm", "bbbb"},\n'
+                         '  "acme_core": {:hex, :acme_core, "0.5.0", "cccc", [:mix], [], "hexpm:acme", "dddd"},\n'
+                         '  "acme_git": {:git, "https://github.com/acme/elixir-git.git", "1234567890", [tag: "v1"]},\n'
+                         '}\n')
+            r2 = bv.resolve_mix(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["source"]) for f in r2.fetches], [
+                ("hex", "phoenix", "hex.pm"),
+                ("hex", "acme_core", None),
+                ("git", "github.com/acme/elixir-git", None),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_sbt_lock_cross_version_and_missing_gap(self):
+        d = tempfile.mkdtemp(prefix="sbt-")
+        try:
+            with open(os.path.join(d, "build.sbt"), "w", encoding="utf-8") as fh:
+                fh.write('name := "app"\n')
+            r = bv.resolve_sbt(d, "app")
+            self.assertFalse(r.clean)
+            self.assertIn("Scala code", r.gaps[0])
+            with open(os.path.join(d, "build.sbt.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "configurations": {
+                    "compile": {"artifacts": [{"org": "com.acme", "name": "core_2.13", "version": "1.0.0"}]},
+                    "test": {"artifacts": [{"org": "org.scalatest", "name": "scalatest_3", "version": "3.2.18"}]},
+                }}, fh)
+            r2 = bv.resolve_sbt(d, "app")
+            self.assertTrue(r2.clean)
+            self.assertEqual([(f["ns"], f["ident"], f["kind"]) for f in r2.fetches], [
+                ("maven", "com.acme:core", "build"),
+                ("maven", "org.scalatest:scalatest", "dev"),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+    def test_edge_checked_covers_all_new_ecosystems(self):
+        transitive_cases = [
+            ("cargo", "cargo"), ("gems", "bundler"), ("composer", "composer"),
+            ("nuget", "dotnet"), ("paket", "dotnet"), ("conan", "conan"),
+            ("vcpkg", "vcpkg"), ("swiftpm", "swiftpm"), ("pub", "pub"),
+            ("mix", "mix"), ("sbt", "sbt"),
+        ]
+        for via, eco in transitive_cases:
+            for src in ("app", "dep"):
+                e = {"via": via, "src": src, "file": ""}
+                self.assertTrue(bv.edge_checked(e, {eco}, {"app"}), (via, eco, src))
+                self.assertFalse(bv.edge_checked(e, set(), {"app"}), (via, eco, src))
+        # CMake is direct-only (app_dir static scan): must only check edges from covered repos
+        for via in ("cmake", "cmake-fetch"):
+            self.assertTrue(bv.edge_checked({"via": via, "src": "app", "file": ""}, {"cmake"}, {"app"}))
+            self.assertFalse(bv.edge_checked({"via": via, "src": "dep", "file": ""}, {"cmake"}, {"app"}))
+        # dotnet-project references are skipped by resolve_dotnet: must not be treated as checked
+        self.assertFalse(bv.edge_checked({"via": "dotnet-project", "src": "app", "file": ""}, {"dotnet"}, {"app"}))
+
+    def test_review_edge_cases_partial_locks_multiline_mix_nested_cmake_and_offline_cargo(self):
+        # 1. Cargo offline NoNetwork falls back cleanly when Cargo.lock is present
+        d = tempfile.mkdtemp(prefix="cargo-off-")
+        try:
+            with open(os.path.join(d, "Cargo.toml"), "w", encoding="utf-8") as fh:
+                fh.write('[package]\nname = "app"\nversion = "0.1.0"\n')
+            with open(os.path.join(d, "Cargo.lock"), "w", encoding="utf-8") as fh:
+                fh.write('[[package]]\nname = "serde"\nversion = "1.0.0"\n'
+                         'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+            orig_run = bv.run
+
+            def raise_nonet(*_a, **_kw):
+                raise bv.NoNetwork("cargo: Could not resolve host")
+
+            bv.run = raise_nonet
+            try:
+                r = bv.resolve_cargo(d, "app")
+            finally:
+                bv.run = orig_run
+            self.assertTrue(r.clean)
+            self.assertEqual([f["ident"] for f in r.fetches], ["serde"])
+        finally:
+            shutil.rmtree(d)
+
+        # 2. Bundler multi-remote GEM block with mixed private + public remotes does not force rubygems.org
+        fs = bv.parse_gemfile_lock(
+            "GEM\n  remote: https://gems.corp.example/\n  remote: https://rubygems.org/\n  specs:\n"
+            "    corp-lib (1.0.0)\n", "Gemfile.lock")
+        self.assertEqual(len(fs), 1)
+        self.assertIsNone(fs[0]["source"])
+
+        # 3. Partial lockfiles in multi-project repos must emit gaps (not return clean=True)
+        d = tempfile.mkdtemp(prefix="partial-")
+        try:
+            os.makedirs(os.path.join(d, "a"))
+            os.makedirs(os.path.join(d, "b"))
+            with open(os.path.join(d, "a", "A.csproj"), "w", encoding="utf-8") as fh:
+                fh.write("<Project />\n")
+            with open(os.path.join(d, "a", "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "dependencies": {}}, fh)
+            with open(os.path.join(d, "b", "B.csproj"), "w", encoding="utf-8") as fh:
+                fh.write("<Project />\n")
+            r_dn = bv.resolve_dotnet(d, "app")
+            self.assertFalse(r_dn.clean)
+            self.assertTrue(any("b/B.csproj" in g for g in r_dn.gaps))
+
+            with open(os.path.join(d, "a", "conan.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"version": "0.5", "requires": ["zlib/1.3.1#abc"]}, fh)
+            with open(os.path.join(d, "b", "conanfile.py"), "w", encoding="utf-8") as fh:
+                fh.write("class B: pass\n")
+            r_cn = bv.resolve_conan(d, "app")
+            self.assertFalse(r_cn.clean)
+            self.assertEqual([f["ident"] for f in r_cn.fetches], ["zlib"])
+            self.assertTrue(any("b/conanfile.py" in g for g in r_cn.gaps))
+
+            with open(os.path.join(d, "a", "Gemfile"), "w", encoding="utf-8") as fh:
+                fh.write("source 'https://rubygems.org'\n")
+            with open(os.path.join(d, "a", "Gemfile.lock"), "w", encoding="utf-8") as fh:
+                fh.write("GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.0)\n")
+            with open(os.path.join(d, "b", "Gemfile"), "w", encoding="utf-8") as fh:
+                fh.write("source 'https://rubygems.org'\n")
+            r_bd = bv.resolve_bundler(d, "app")
+            self.assertFalse(r_bd.clean)
+            self.assertTrue(any("b/Gemfile" in g for g in r_bd.gaps))
+
+            with open(os.path.join(d, "a", "Package.swift"), "w", encoding="utf-8") as fh:
+                fh.write("// swift\n")
+            with open(os.path.join(d, "a", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 2, "pins": []}, fh)
+            with open(os.path.join(d, "b", "Package.swift"), "w", encoding="utf-8") as fh:
+                fh.write("// swift\n")
+            r_sw = bv.resolve_swiftpm(d, "app")
+            self.assertFalse(r_sw.clean)
+            self.assertTrue(any("b/Package.swift" in g for g in r_sw.gaps))
+        finally:
+            shutil.rmtree(d)
+
+        # 4. CMake nested variable expansion and CPM shorthand with variable
+        d = tempfile.mkdtemp(prefix="cmake-nested-")
+        try:
+            with open(os.path.join(d, "CMakeLists.txt"), "w", encoding="utf-8") as fh:
+                fh.write('set(ORG "acme")\n'
+                         'set(REPO_URL "https://github.com/${ORG}/libnested.git")\n'
+                         'FetchContent_Declare(libnested GIT_REPOSITORY ${REPO_URL})\n'
+                         'CPMAddPackage("gh:${ORG}/cpm-lib@1.0")\n')
+            r_cm = bv.resolve_cmake(d, "app")
+            self.assertTrue(r_cm.clean, r_cm.gaps)
+            self.assertEqual([(f["ns"], f["ident"]) for f in r_cm.fetches], [
+                ("git", "github.com/acme/libnested"), ("git", "github.com/acme/cpm-lib"),
+            ])
+        finally:
+            shutil.rmtree(d)
+
+        # 5. Multi-line mix.lock and => map syntax
+        mix_fs = bv.parse_mix_lock(
+            '%{\n'
+            '  "jason":\n'
+            '    {:hex, :jason, "1.4.1", "aaa", [:mix],\n'
+            '     [{:decimal, "~> 1.0", [hex: :decimal, repo: "hexpm", optional: true]}],\n'
+            '     "hexpm", "bbb"},\n'
+            '  "legacy_git" => {:git, "https://github.com/acme/legacy.git", "deadbeef1234", []},\n'
+            '}\n', "mix.lock")
+        self.assertEqual([(f["ns"], f["ident"], f["source"]) for f in mix_fs], [
+            ("hex", "jason", "hex.pm"), ("git", "github.com/acme/legacy", None),
+        ])
+
+    def test_end_to_end_analyse_maps_new_ecosystem_miss_and_candidate(self):
+        m = dm.Map()
+        m.graphs["github.com/acme"] = {"host": "github.com", "org": "acme", "provider": "github", "built_at": "2026-12-12T00:00:00Z"}
+        for name in ("app", "core", "unused"):
+            k = f"github.com/acme/{name}"
+            m.repos[k] = {"path": f"acme/{name}", "name": name, "host": "github.com", "graph": "github.com/acme",
+                          "fork": False, "archived": False,
+                          "clone_https": f"https://github.com/acme/{name}.git",
+                          "web_url": f"https://github.com/acme/{name}"}
+        m.lookup = lambda ns, ident: ({"github.com/acme/core"}, "exact") if (ns, ident) == ("crates", "acme-core") else (set(), "")
+        m.edges.append({"src": "github.com/acme/app", "dst": "github.com/acme/unused",
+                        "via": "cargo", "kind": "build", "ns": "crates", "ident": "acme-unused",
+                        "file": "Cargo.toml", "line": 5, "detail": "dependencies", "match": "exact"})
+        d = tempfile.mkdtemp(prefix="e2e-new-eco-")
+        try:
+            with open(os.path.join(d, "Cargo.toml"), "w", encoding="utf-8") as fh:
+                fh.write('[package]\nname = "app"\nversion = "0.1.0"\n')
+            with open(os.path.join(d, "Cargo.lock"), "w", encoding="utf-8") as fh:
+                fh.write('[[package]]\nname = "acme-core"\nversion = "1.0.0"\n'
+                         'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+            with open(os.path.join(d, "Gemfile.lock"), "w", encoding="utf-8") as fh:
+                fh.write("GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (3.0.0)\n")
+            with open(os.path.join(d, "composer.json"), "w", encoding="utf-8") as fh:
+                json.dump({"name": "acme/app"}, fh)
+            with open(os.path.join(d, "composer.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"packages": []}, fh)
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "dependencies": {}}, fh)
+            with open(os.path.join(d, "CMakeLists.txt"), "w", encoding="utf-8") as fh:
+                fh.write("find_package(OpenSSL REQUIRED)\n")
+            with open(os.path.join(d, "conan.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"version": "0.5", "requires": []}, fh)
+            with open(os.path.join(d, "vcpkg.json"), "w", encoding="utf-8") as fh:
+                json.dump({"name": "app", "dependencies": []}, fh)
+            with open(os.path.join(d, "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 2, "pins": []}, fh)
+            with open(os.path.join(d, "pubspec.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("name: app\n")
+            with open(os.path.join(d, "pubspec.lock"), "w", encoding="utf-8") as fh:
+                fh.write("packages:\n")
+            with open(os.path.join(d, "mix.exs"), "w", encoding="utf-8") as fh:
+                fh.write("defmodule App.MixProject do end\n")
+            with open(os.path.join(d, "mix.lock"), "w", encoding="utf-8") as fh:
+                fh.write("%{}\n")
+            with open(os.path.join(d, "build.sbt"), "w", encoding="utf-8") as fh:
+                fh.write('name := "app"\n')
+            with open(os.path.join(d, "build.sbt.lock"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "configurations": {}}, fh)
+            orig_run = bv.run
+            bv.run = lambda *_a, **_kw: (127, "", "not installed")
+            try:
+                results = bv.resolve_all(m, "github.com/acme/app", d, {}, "", ["build"], {})
+            finally:
+                bv.run = orig_run
+            self.assertEqual({r.eco for r in results}, {
+                "cargo", "bundler", "composer", "dotnet", "cmake",
+                "conan", "vcpkg", "swiftpm", "pub", "mix", "sbt",
+            })
+            a = bv.analyse(m, "github.com/acme/app", ["build"], results)
+            self.assertEqual([x["name"] for x in a["misses"]], ["acme/core"])
+            self.assertEqual([c["name"] for c in a["candidates"]], ["acme/unused"])
+        finally:
+            shutil.rmtree(d)
+
 
 if __name__ == "__main__":
     unittest.main()

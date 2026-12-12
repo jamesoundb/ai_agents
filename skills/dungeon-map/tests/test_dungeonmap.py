@@ -1266,20 +1266,25 @@ class GraphQLReads(Tmp):
         class T:
             def graphql(self, query):
                 queries.append(query)
-                return {"data": {"project": {"repository": {"blobs": {"nodes": [
-                    {"path": "package.json", "rawSize": "15", "rawTextBlob": '{"name": "app"}'},
-                    {"path": "truncated.json", "rawSize": "100", "rawTextBlob": '{"partial":'},
-                    {"path": "oversized.json", "rawSize": "999999", "rawTextBlob": None},
-                    {"path": "go.mod", "rawSize": "9", "rawTextBlob": "module x\n"},
-                ]}}}}}
+                return {"data": {"project": {
+                    "languages": [{"name": "TypeScript", "share": 80.5}, {"name": "Go", "share": 19.5}],
+                    "repository": {"blobs": {"nodes": [
+                        {"path": "package.json", "rawSize": "15", "rawTextBlob": '{"name": "app"}'},
+                        {"path": "truncated.json", "rawSize": "100", "rawTextBlob": '{"partial":'},
+                        {"path": "oversized.json", "rawSize": "999999", "rawTextBlob": None},
+                        {"path": "go.mod", "rawSize": "9", "rawTextBlob": "module x\n"},
+                    ]}}}}}
 
         prov.t = T()
         got = prov.read_many(repo, paths)
         self.assertEqual(got, {"package.json": '{"name": "app"}', "go.mod": "module x\n"})
+        self.assertEqual(repo["language"], "TypeScript")
+        self.assertTrue(repo.get("_lang_from_gql"))
         self.assertNotIn("truncated.json", got)  # rawTextBlob shorter than rawSize -> REST fallback
         self.assertNotIn("oversized.json", got)  # rawTextBlob None (oversized/binary/LFS) -> REST fallback
         self.assertNotIn("missing.json", got)    # absent from nodes -> REST fallback
         self.assertIn('project(fullPath: "acme/team/app")', queries[0])
+        self.assertIn("languages { name share }", queries[0])
         self.assertIn('blobs(ref: "main", paths: ', queries[0])
 
         class GqlErrors:
@@ -1310,6 +1315,8 @@ class GraphQLReads(Tmp):
         prov.t = Chunked()
         prov.read_many(repo, [f"f{i}.txt" for i in range(dm.GRAPHQL_BATCH + 5)])
         self.assertEqual(len(many_queries), 2)
+        self.assertIn("languages { name share }", many_queries[0])
+        self.assertNotIn("languages { name share }", many_queries[1])
 
     def test_gitlab_build_reads_through_graphql_and_falls_back_to_rest(self):
         r = {
@@ -1317,8 +1324,7 @@ class GraphQLReads(Tmp):
                 gl_project(1, "acme/app"), gl_project(2, "acme/lib"), gl_project(3, "acme/extra")],
             "json groups/acme/projects?include_subgroups=false&with_shared=false&per_page=100&page=2": [],
             "json groups/acme/subgroups?all_available=true&per_page=100&page=1": [],
-            "json projects/1/languages": {"JavaScript": 100},
-            "json projects/2/languages": {"JavaScript": 100},
+            # projects/1 and projects/2 get languages from GraphQL (no REST call); projects/3 omits languages -> REST fallback
             "json projects/3/languages": {"Go": 100},
             "json projects/1/repository/tree?recursive=true&ref=main&per_page=100&page=1": [
                 {"path": "README.md", "type": "blob"},
@@ -1352,15 +1358,19 @@ class GraphQLReads(Tmp):
         pkg_app = '{"name": "app", "dependencies": {"@acme/lib": "1"}}'
         pkg_lib = '{"name": "@acme/lib"}'
         go_extra = "module gitlab.example.com/acme/extra\n"
-        r["graphql " + sent["q"][0]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
-            {"path": "README.md", "rawSize": str(len(readme_text)), "rawTextBlob": readme_text},
-            {"path": "package.json", "rawSize": str(len(pkg_app)), "rawTextBlob": pkg_app},
-            {"path": "go.mod", "rawSize": "999", "rawTextBlob": "module"},   # truncated -> REST
-            {"path": "Dockerfile", "rawSize": "600000", "rawTextBlob": None}, # oversized -> REST
-        ]}}}}}
-        r["graphql " + sent["q"][1]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
-            {"path": "package.json", "rawSize": str(len(pkg_lib)), "rawTextBlob": pkg_lib},
-        ]}}}}}
+        r["graphql " + sent["q"][0]] = {"data": {"project": {
+            "languages": [{"name": "JavaScript", "share": 90.0}, {"name": "Go", "share": 10.0}],
+            "repository": {"blobs": {"nodes": [
+                {"path": "README.md", "rawSize": str(len(readme_text)), "rawTextBlob": readme_text},
+                {"path": "package.json", "rawSize": str(len(pkg_app)), "rawTextBlob": pkg_app},
+                {"path": "go.mod", "rawSize": "999", "rawTextBlob": "module"},   # truncated -> REST
+                {"path": "Dockerfile", "rawSize": "600000", "rawTextBlob": None}, # oversized -> REST
+            ]}}}}}
+        r["graphql " + sent["q"][1]] = {"data": {"project": {
+            "languages": [],
+            "repository": {"blobs": {"nodes": [
+                {"path": "package.json", "rawSize": str(len(pkg_lib)), "rawTextBlob": pkg_lib},
+            ]}}}}}
         r["graphql " + sent["q"][2]] = {"data": {"project": {"repository": {"blobs": {"nodes": [
             {"path": "go.mod", "rawSize": str(len(go_extra)), "rawTextBlob": go_extra},
         ]}}}}}
@@ -1370,6 +1380,40 @@ class GraphQLReads(Tmp):
         m = dm.load_map(self.cache)
         self.assertEqual(edges(m), {("app", "lib", "npm"), ("app", "extra", "go")})
         self.assertEqual(m.repos["gitlab.example.com/acme/app"]["readme"], "The GitLab app that uses the shared library.")
+        self.assertEqual(m.repos["gitlab.example.com/acme/app"]["language"], "JavaScript")
+        self.assertEqual(m.repos["gitlab.example.com/acme/lib"]["language"], "")
+        self.assertEqual(m.repos["gitlab.example.com/acme/extra"]["language"], "Go")
+
+    def test_gitea_incremental_rebuild_reuses_topics_without_rest_call(self):
+        repo_item = {
+            "full_name": "acme/app", "name": "app", "description": "", "language": "Go",
+            "default_branch": "main", "archived": False, "fork": False, "empty": False,
+            "updated_at": "2026-12-01T00:00:00Z", "html_url": "https://gitea.example.com/acme/app",
+            "clone_url": "https://gitea.example.com/acme/app.git", "ssh_url": "git@gitea.example.com:acme/app.git",
+        }  # topics omitted (older Gitea) -> list_repos sets topics=None
+        r1 = {
+            "json orgs/acme/repos?limit=50&page=1": [repo_item],
+            "json orgs/acme/repos?limit=50&page=2": [],
+            "json repos/acme/app/topics": {"topics": ["backend", "go"]},
+            "json repos/acme/app/git/trees/main?recursive=true&per_page=1000&page=1": {
+                "tree": [{"path": "go.mod", "type": "blob", "size": 30}], "total_count": 1},
+            "raw repos/acme/app/raw/go.mod?ref=main": "module gitea.example.com/acme/app\n",
+        }
+        rc, out = self.replay(r1, "https://gitea.example.com/acme", "gitea")
+        self.assertEqual(rc, 0, out)
+        m = dm.load_map(self.cache)
+        self.assertEqual(m.repos["gitea.example.com/acme/app"]["topics"], ["backend", "go"])
+
+        # Incremental rebuild: same updated_at and default_branch; topics REST endpoint absent -> must not be called
+        r2 = {
+            "json orgs/acme/repos?limit=50&page=1": [repo_item],
+            "json orgs/acme/repos?limit=50&page=2": [],
+        }
+        rc, out = self.replay(r2, "https://gitea.example.com/acme", "gitea")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 unchanged", out)
+        m2 = dm.load_map(self.cache)
+        self.assertEqual(m2.repos["gitea.example.com/acme/app"]["topics"], ["backend", "go"])
 
 
 class Pagination(unittest.TestCase):
