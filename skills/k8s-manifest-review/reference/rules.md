@@ -28,6 +28,10 @@
 | ADM003 | high | request above the limit the LimitRange defaults when none is set: rejected at admission |
 | ADM004 | high | PersistentVolumeClaims (and StatefulSet claim templates) beyond a reviewed ResourceQuota's `persistentvolumeclaims` |
 | ADM005 | high | Deployment/StatefulSet without `janitor/ttl`/`janitor/expires` that a reviewed kube-janitor rule deletes after its TTL |
+| PSS001 | high | Pod Security baseline/critical violation (`hostIPC`, `runAsUser: 0`, `hostPort > 0`, dangerous capabilities `ALL`/`SYS_ADMIN`/`NET_ADMIN`/`SYS_PTRACE`/`DAC_OVERRIDE`, or `allowPrivilegeEscalation: true`) across `containers` and `initContainers` |
+| PSS002 | medium/low | Pod Security restricted: `allowPrivilegeEscalation: false` or `capabilities.drop: [ALL]` missing (`low` for build workloads, `medium` otherwise) |
+| PSS003 | low | Pod Security restricted: `runAsNonRoot: true` or `seccompProfile.type` (`RuntimeDefault`/`Localhost`) missing |
+| PSS004 | info | Pod Security hardening: writable root filesystem (`readOnlyRootFilesystem` not `true`) |
 
 `ADM` rules run only when the reviewed paths include a LimitRange, ResourceQuota or kube-janitor rules
 file for the workload's namespace (for example `k8s-guardrails` output next to the namespace's manifests).

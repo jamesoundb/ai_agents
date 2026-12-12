@@ -3537,6 +3537,255 @@ def q_rbac(g, a):
           "cluster from here")
 
 
+# --------------------------------------------------------------------------- Pod Security Standards (PSS)
+
+PSS_BASELINE_CAPS = {
+    "AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD",
+    "NET_BIND_SERVICE", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT",
+}
+PSS_SAFE_SYSCTLS = {
+    "kernel.shm_rmid_forced", "net.ipv4.ip_local_port_range", "net.ipv4.ip_unprivileged_port_start",
+    "net.ipv4.tcp_syncookies", "net.ipv4.ping_group_range", "net.ipv4.ip_local_reserved_ports",
+    "net.ipv4.tcp_keepalive_time", "net.ipv4.tcp_fin_timeout", "net.ipv4.tcp_keepalive_intvl",
+    "net.ipv4.tcp_keepalive_probes",
+}
+PSS_PROFILES = ("privileged", "baseline", "restricted")
+
+
+def _pss_eval_containers(ps, profile, pod_note=""):
+    """Return (baseline_hits, restricted_hits, hardening_hits) for a PodSpec."""
+    base, rest, hard = [], [], []
+    if not ps:
+        return base, rest, hard
+    pod_sc = ps.get("securityContext") or {}
+
+    if not pod_note:
+        for flag in ("hostNetwork", "hostPID", "hostIPC"):
+            if ps.get(flag):
+                base.append(f"{flag}: true")
+        for v in ps.get("volumes") or []:
+            if "hostPath" in v:
+                hp = (v.get("hostPath") or {}).get("path") or "?"
+                base.append(f"hostPath volume '{v.get('name')}' ({hp})")
+        pod_seccomp = (pod_sc.get("seccompProfile") or {}).get("type")
+        if pod_seccomp == "Unconfined":
+            base.append("pod seccompProfile.type: Unconfined")
+        for sc_kv in pod_sc.get("sysctls") or []:
+            sname = sc_kv.get("name", "")
+            if sname and sname not in PSS_SAFE_SYSCTLS:
+                base.append(f"unsafe sysctl '{sname}'")
+        if profile in (None, "restricted") and pod_sc.get("runAsUser") == 0:
+            rest.append("pod securityContext runAsUser: 0 (root)")
+
+    pod_ranr = pod_sc.get("runAsNonRoot")
+    pod_seccomp = (pod_sc.get("seccompProfile") or {}).get("type")
+    groups = (("ephemeralContainer", ps.get("ephemeralContainers") or []),) if pod_note else (
+        ("container", ps.get("containers") or []),
+        ("initContainer", ps.get("initContainers") or []),
+        ("ephemeralContainer", ps.get("ephemeralContainers") or []),
+    )
+    for ctype, containers in groups:
+        for c in containers:
+            cname = c.get("name", "?")
+            label = f"{ctype} {cname}" + (f" ({pod_note})" if pod_note else "")
+            sc = c.get("securityContext") or {}
+            if sc.get("privileged"):
+                base.append(f"{label}: privileged: true")
+            if sc.get("procMount") == "Unmasked":
+                base.append(f"{label}: procMount: Unmasked")
+            c_seccomp = (sc.get("seccompProfile") or {}).get("type")
+            if c_seccomp == "Unconfined":
+                base.append(f"{label}: seccompProfile.type: Unconfined")
+            for p in c.get("ports") or []:
+                hp = p.get("hostPort") or 0
+                if hp > 0:
+                    base.append(f"{label}: hostPort {hp}")
+            caps = sc.get("capabilities") or {}
+            for cap in caps.get("add") or []:
+                norm = str(cap).upper().removeprefix("CAP_")
+                if norm not in PSS_BASELINE_CAPS:
+                    base.append(f"{label}: dangerous capability {cap}")
+                elif profile in (None, "restricted") and norm != "NET_BIND_SERVICE":
+                    rest.append(f"{label}: capabilities.add {cap} not allowed in restricted")
+
+            if profile in (None, "restricted"):
+                if sc.get("runAsUser") == 0:
+                    rest.append(f"{label}: runAsUser: 0 (root)")
+                c_ranr = sc.get("runAsNonRoot")
+                if c_ranr is False or (c_ranr is None and pod_ranr is not True):
+                    rest.append(f"{label}: runAsNonRoot not true")
+                ape = sc.get("allowPrivilegeEscalation")
+                if ape is True:
+                    rest.append(f"{label}: allowPrivilegeEscalation: true")
+                elif ape is not False:
+                    rest.append(f"{label}: allowPrivilegeEscalation not false")
+                drops = {str(x).upper() for x in (caps.get("drop") or [])}
+                if "ALL" not in drops:
+                    rest.append(f"{label}: capabilities.drop missing ALL")
+                eff_seccomp = c_seccomp if c_seccomp is not None else pod_seccomp
+                if eff_seccomp not in ("RuntimeDefault", "Localhost") and eff_seccomp != "Unconfined":
+                    rest.append(f"{label}: missing seccompProfile (RuntimeDefault/Localhost)")
+                if sc.get("readOnlyRootFilesystem") is not True:
+                    hard.append(f"{label}: writable root filesystem (readOnlyRootFilesystem not true)")
+    return base, rest, hard
+
+
+def q_pss(g, a):
+    """Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks audit."""
+    header(g)
+    nss = set(a.namespace or [])
+    profile = getattr(a, "profile", None)
+    in_ns = (lambda ns: ns in nss) if nss else (lambda ns: ns not in SYSTEM_NS)
+
+    # 1. Evaluate workloads first so namespace label audit can cross-check workload reality.
+    workload_kinds = ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
+    findings = []
+    ns_base, ns_rest = set(), set()
+    for i, n in sorted(g.nodes.items()):
+        kind, ns = n[1], n[3]
+        if not ns or not in_ns(ns):
+            continue
+        o = g.raw(i)
+        if kind in workload_kinds:
+            pass
+        elif kind in ("ReplicaSet", "ReplicationController") and not g.owners(i):
+            pass
+        elif kind == "Pod" and not g.owners(i):
+            if (o.get("status") or {}).get("phase") == "Succeeded":
+                continue
+        else:
+            continue
+
+        ps = podspec_of(kind, o)
+        base, rest, hard = _pss_eval_containers(ps, profile)
+        if kind != "Pod":
+            for d in sorted(g.descendants(i)):
+                if g.nodes[d][1] == "Pod":
+                    po = g.raw(d)
+                    if (po.get("status") or {}).get("phase") == "Succeeded":
+                        continue
+                    eb, er, eh = _pss_eval_containers(po.get("spec") or {}, profile, pod_note=d)
+                    base.extend(eb); rest.extend(er); hard.extend(eh)
+
+        if base:
+            ns_base.add(ns)
+        if rest:
+            ns_rest.add(ns)
+        if base or rest or hard:
+            findings.append((0 if base else (1 if rest else 2), ns, i, base, rest, hard))
+
+    # 2. Namespace PSS labels
+    ns_rows = []
+    ns_missing_enforce = 0
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "Namespace" or not in_ns(n[4]):
+            continue
+        ns_name = n[4]
+        labels = (g.raw(i).get("metadata") or {}).get("labels") or {}
+        parts = []
+        for mode in ("enforce", "audit", "warn"):
+            val = labels.get(f"pod-security.kubernetes.io/{mode}")
+            ver = labels.get(f"pod-security.kubernetes.io/{mode}-version")
+            if val is not None:
+                parts.append(f"{mode}={val}" + (f"@{ver}" if ver else ""))
+        enf = labels.get("pod-security.kubernetes.io/enforce")
+        flags = []
+        if not enf:
+            ns_missing_enforce += 1
+            flags.append("no enforce label (cluster AdmissionConfiguration default applies)")
+        elif enf not in PSS_PROFILES:
+            flags.append(f"invalid enforce '{enf}'")
+        elif enf == "privileged":
+            flags.append("enforce=privileged allows unrestricted pods")
+        elif enf == "restricted" and (ns_name in ns_base or ns_name in ns_rest):
+            flags.append("MISMATCH: workloads violate enforced restricted profile")
+        elif enf == "baseline" and ns_name in ns_base:
+            flags.append("MISMATCH: workloads violate enforced baseline profile")
+        elif enf == "baseline" and ns_name in ns_rest:
+            flags.append("workloads violate restricted (ok for baseline)")
+        w = where(g, i)
+        loc = f"  [{w}]" if w else ""
+        summary = ", ".join(parts) if parts else "no pod-security.kubernetes.io/* labels"
+        flag_s = ("; ".join(flags)) if flags else "ok"
+        ns_rows.append(f"{i}  {summary}  -- {flag_s}{loc}")
+
+    print(f"pss audit (profile: {profile or 'baseline + restricted'}"
+          + (f", namespaces: {', '.join(sorted(nss))}" if nss else ", non-system namespaces") + ")")
+    print("note: cluster-wide AdmissionConfiguration defaults/exemptions are not visible from API resources "
+          "(Namespace pod-security.kubernetes.io/* labels only)")
+
+    print(f"\nnamespace pod-security labels ({len(ns_rows)})" if ns_rows else "\nnamespace pod-security labels: none")
+    for r in ns_rows[:a.max_rows]:
+        print("  " + r)
+    if len(ns_rows) > a.max_rows:
+        print(f"  ... {len(ns_rows) - a.max_rows} more (--max-rows N)")
+
+    # 3. Admission webhooks & policies
+    adm_rows = []
+    for i, n in sorted(g.nodes.items()):
+        kind = n[1]
+        if kind in ("ValidatingWebhookConfiguration", "MutatingWebhookConfiguration"):
+            w = where(g, i)
+            adm_rows.append(line(g, i) + (f"  [{w}]" if w else ""))
+            for wl in webhook_lines(g, i):
+                adm_rows.append("  " + wl)
+        elif kind == "ValidatingAdmissionPolicy":
+            o = g.raw(i)
+            spec = o.get("spec") or {}
+            fp = spec.get("failurePolicy", "Fail")
+            vals = len(spec.get("validations") or [])
+            w = where(g, i)
+            adm_rows.append(f"{line(g, i)}  failurePolicy={fp}, {vals} validation(s)" + (f"  [{w}]" if w else ""))
+        elif kind == "ValidatingAdmissionPolicyBinding":
+            o = g.raw(i)
+            spec = o.get("spec") or {}
+            actions = ",".join(spec.get("validationActions") or ["Deny"])
+            nsel = (spec.get("matchResources") or {}).get("namespaceSelector")
+            scope = f"namespaceSelector {json.dumps(nsel, sort_keys=True)}" if nsel else "all namespaces"
+            w = where(g, i)
+            adm_rows.append(f"{line(g, i)}  policy={spec.get('policyName', '?')}; actions={actions}; {scope}"
+                            + (f"  [{w}]" if w else ""))
+
+    print("\nadmission webhooks & policies" if adm_rows else "\nadmission webhooks & policies: none in snapshot")
+    for r in adm_rows[:a.max_rows]:
+        print("  " + r)
+    if len(adm_rows) > a.max_rows:
+        print(f"  ... {len(adm_rows) - a.max_rows} more (--max-rows N)")
+
+    # 4. Workload PSS findings
+    findings.sort(key=lambda x: (x[0], x[1], x[2]))
+    n_base = sum(1 for x in findings if x[3])
+    n_rest = sum(1 for x in findings if x[4])
+    print(f"\nworkload pod security violations: {len(findings)} workload(s) "
+          f"({n_base} baseline, {n_rest} restricted)" if findings else "\nworkload pod security violations: none")
+    for _rank, _ns, oid, base, rest, hard in findings[:a.max_rows]:
+        tags = []
+        if base:
+            tags.append(f"baseline({len(base)})")
+        if rest:
+            tags.append(f"restricted({len(rest)})")
+        if hard:
+            tags.append(f"hardening({len(hard)})")
+        w = where(g, oid)
+        print(f"  {oid}  [{', '.join(tags)}]" + (f"  ({w})" if w else ""))
+        for msg in base:
+            print(f"    baseline: {msg}")
+        for msg in rest:
+            print(f"    restricted: {msg}")
+        for msg in hard:
+            print(f"    hardening (best practice): {msg}")
+    if len(findings) > a.max_rows:
+        print(f"  ... {len(findings) - a.max_rows} more (--max-rows N)")
+
+    errs = g.meta.get("errors") or []
+    if errs:
+        print(f"\nnot collected ({len(errs)}): {'; '.join(errs[:3])}{' ...' if len(errs) > 3 else ''}")
+    print(f"\nsummary: {n_base} baseline-violating, {n_rest} restricted-violating workloads; "
+          f"{ns_missing_enforce} namespace(s) without enforce label")
+    print("next: fix pod security contexts in the manifests above (`defined at file:line`) and set "
+          "pod-security.kubernetes.io/enforce|warn|audit labels on namespaces")
+
+
 # --------------------------------------------------------------------------- CLI
 
 def open_graph(a):
@@ -3633,7 +3882,8 @@ def main(argv=None):
                           ("waste", q_waste, "live cost waste: idle requests, unmounted disks, LBs, TTL-less envs, blockers"),
                           ("reach", q_reach, "NetworkPolicy reachability from one workload to another"),
                           ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew"),
-                          ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights")):
+                          ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights"),
+                          ("pss", q_pss, "Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -3663,19 +3913,22 @@ def main(argv=None):
             sp.add_argument("dest", help="pod, workload or Service it goes to")
             sp.add_argument("--port", type=int, help="destination port (default: the Service's targetPort)")
             sp.add_argument("--protocol", default="TCP")
+        if name == "pss":
+            sp.add_argument("--profile", choices=["baseline", "restricted"], default=None,
+                            help="evaluate against baseline or restricted (default: both)")
 
     a = p.parse_args(hoist_globals(sys.argv[1:] if argv is None else list(argv), sub.choices))
     if a.cmd == "snapshot":
         cmd_snapshot(a)
         return 0
     defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
-                "rbac": 25}
+                "rbac": 25, "pss": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "upgrade", "rbac") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "upgrade", "rbac", "pss") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:

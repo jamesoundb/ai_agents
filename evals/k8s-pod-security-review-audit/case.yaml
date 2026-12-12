@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "k8s-pod-security-review audits PSS baseline/restricted violations, namespace labels, and admission webhooks"
+context:
+  scaffold_script: "scaffold.sh"

@@ -159,6 +159,14 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   `--who-can`: the subjects allowed (`secrets`, `pods/exec`, `deployments.apps`; a bare plural takes the group
   the cluster serves it in). `--subject`: every grant of one subject, including those through the groups every
   service account and authenticated user belongs to. RBAC only: cloud IAM and admission policies are not seen.
+- `pss [-n NS] [--profile baseline|restricted]`: Pod Security Standards (`baseline` and `restricted`) audit,
+  namespace `pod-security.kubernetes.io/*` labels (flagging missing `enforce`, `enforce=privileged`, and
+  mismatches against workload reality), admission webhooks and `ValidatingAdmissionPolicy*` objects, and
+  workload violations across `containers`, `initContainers`, and `ephemeralContainers` (`privileged`,
+  `hostNetwork`/`hostPID`/`hostIPC`, `hostPath`, `hostPort`, dangerous capabilities, `procMount: Unmasked`,
+  `seccompProfile`, `runAsNonRoot`/`runAsUser: 0`, `allowPrivilegeEscalation`, `capabilities.drop: [ALL]`,
+  plus writable root filesystem labeled as hardening), mapped to `defined at file:line`. Cluster-wide
+  `AdmissionConfiguration` defaults are not visible from API resources.
 
 ## Limits
 
