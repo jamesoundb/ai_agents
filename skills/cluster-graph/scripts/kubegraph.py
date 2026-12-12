@@ -1062,6 +1062,7 @@ class Builder:
             if kind in ("ValidatingWebhookConfiguration", "MutatingWebhookConfiguration"):
                 self.link_webhooks(i, self.objs[i])
         self.link_delivery()
+        self.link_vpa()
         self.link_ingress_health()
         self.attach_events()
         self.event_health()
@@ -1069,6 +1070,15 @@ class Builder:
         self.release_rollup()
         self.node_lost()
         self.node_requests()
+
+    def link_vpa(self):
+        """Link VerticalPodAutoscaler (autoscaling.k8s.io) spec.targetRef to its target workload when present."""
+        for i in list(self.objs):
+            kind, group, ns, _name = self.meta[i]
+            if kind == "VerticalPodAutoscaler" and (not group or group == "autoscaling.k8s.io"):
+                t = (self.objs[i].get("spec") or {}).get("targetRef") or {}
+                if t.get("kind") and t.get("name"):
+                    self.need(i, t.get("kind"), ns, t.get("name"), "recommends")
 
     def link_podspec(self, i, ns, spec):
         for v in spec.get("volumes") or []:
@@ -4270,6 +4280,330 @@ def q_pss(g, a):
           f"{ns_missing_enforce} namespace(s) without enforce label")
     print("next: fix pod security contexts in the manifests above (`defined at file:line`) and set "
           "pod-security.kubernetes.io/enforce|warn|audit labels on namespaces")
+# --------------------------------------------------------------------------- autoscaling & PDBs
+
+def _hpa_conditions(o):
+    st = o.get("status") or {}
+    conds = cond_map(st)
+    if not conds:
+        raw = ((o.get("metadata") or {}).get("annotations") or {}).get("autoscaling.alpha.kubernetes.io/conditions")
+        if raw:
+            try:
+                conds = {c.get("type"): c for c in json.loads(raw) if isinstance(c, dict)}
+            except ValueError:
+                pass
+    return conds
+
+
+def _hpa_metrics(o):
+    """Return dict[resource -> list[container|'*']] for Utilization metrics that require pod requests."""
+    spec = o.get("spec") or {}
+    needed = {}
+    if spec.get("targetCPUUtilizationPercentage") is not None:
+        needed.setdefault("cpu", []).append("*")
+    for m in spec.get("metrics") or []:
+        if not isinstance(m, dict):
+            continue
+        mt = m.get("type")
+        if mt == "Resource":
+            res = m.get("resource") or {}
+            rname = (res.get("name") or "").lower()
+            tgt = res.get("target") or {}
+            if rname and (tgt.get("type") == "Utilization" or "averageUtilization" in tgt or "targetAverageUtilization" in res):
+                needed.setdefault(rname, []).append("*")
+        elif mt == "ContainerResource":
+            cres = m.get("containerResource") or {}
+            rname = (cres.get("name") or "").lower()
+            cname = cres.get("container") or "*"
+            tgt = cres.get("target") or {}
+            if rname and (tgt.get("type") == "Utilization" or "averageUtilization" in tgt or "targetAverageUtilization" in cres):
+                needed.setdefault(rname, []).append(cname)
+    return needed
+
+
+def _hpa_all_resources(o):
+    spec = o.get("spec") or {}
+    res = set()
+    if spec.get("targetCPUUtilizationPercentage") is not None:
+        res.add("cpu")
+    for m in spec.get("metrics") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("type") == "Resource":
+            name = ((m.get("resource") or {}).get("name") or "").lower()
+            if name:
+                res.add(name)
+        elif m.get("type") == "ContainerResource":
+            name = ((m.get("containerResource") or {}).get("name") or "").lower()
+            if name:
+                res.add(name)
+    return res
+
+
+def _hpa_over_target(o):
+    spec = o.get("spec") or {}
+    spec_m = {}
+    if spec.get("targetCPUUtilizationPercentage") is not None:
+        spec_m["cpu"] = spec["targetCPUUtilizationPercentage"]
+    for m in spec.get("metrics") or []:
+        if isinstance(m, dict) and m.get("type") == "Resource":
+            res = m.get("resource") or {}
+            name = (res.get("name") or "").lower()
+            tgt = (res.get("target") or {}).get("averageUtilization", res.get("targetAverageUtilization"))
+            if name and tgt is not None:
+                spec_m[name] = tgt
+    st = o.get("status") or {}
+    for cm in st.get("currentMetrics") or []:
+        if not isinstance(cm, dict) or cm.get("type") != "Resource":
+            continue
+        res = cm.get("resource") or {}
+        name = (res.get("name") or "").lower()
+        cur_u = (res.get("current") or {}).get("averageUtilization", res.get("currentAverageUtilization"))
+        tgt_u = spec_m.get(name)
+        if cur_u is not None and tgt_u is not None and cur_u > tgt_u:
+            return f"{name} {cur_u}% > target {tgt_u}%"
+    if st.get("currentCPUUtilizationPercentage") is not None and spec_m.get("cpu") is not None:
+        cur_u = st["currentCPUUtilizationPercentage"]
+        if cur_u > spec_m["cpu"]:
+            return f"cpu {cur_u}% > target {spec_m['cpu']}%"
+    return None
+
+
+def _vpa_info(o):
+    spec = o.get("spec") or {}
+    mode = ((spec.get("updatePolicy") or {}).get("updateMode")) or "Auto"
+    policies = ((spec.get("resourcePolicy") or {}).get("containerPolicies") or [])
+    if not policies:
+        controlled = {"cpu", "memory"}
+    else:
+        controlled = set()
+        for p in policies:
+            if not isinstance(p, dict) or p.get("mode") == "Off":
+                continue
+            cr = p.get("controlledResources")
+            if cr is None:
+                controlled.update(("cpu", "memory"))
+            else:
+                controlled.update(str(x).lower() for x in cr)
+    return mode, controlled
+
+
+def q_scaling(g, a):
+    """Audit HPAs, VPAs, PodDisruptionBudgets, and multi-replica workload resilience."""
+    header(g)
+    in_ns = lambda n: not a.namespace or n[3] in a.namespace   # noqa: E731
+    if not any(n[1].split(".")[0] == "VerticalPodAutoscaler" for n in g.nodes.values()):
+        print("note: no VerticalPodAutoscaler resources in snapshot (VPA CRD absent or none defined)")
+    if not any(n[1] == "HorizontalPodAutoscaler" for n in g.nodes.values()):
+        print("note: no HorizontalPodAutoscaler resources in snapshot")
+    if not any(n[1] == "PodDisruptionBudget" for n in g.nodes.values()):
+        print("note: no PodDisruptionBudget resources in snapshot")
+
+    sections = []
+    hpa_by_target = {}   # (ns, kind, name) or node_id -> list[(hpa_id, res_set)]
+
+    # 1. HPA audit
+    rows = []
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "HorizontalPodAutoscaler" or not in_ns(n):
+            continue
+        o = g.raw(i)
+        spec, st = o.get("spec") or {}, o.get("status") or {}
+        t = spec.get("scaleTargetRef") or {}
+        tkind, tname = t.get("kind") or "?", t.get("name") or "?"
+        min_raw = spec.get("minReplicas")
+        min_eff = 1 if min_raw is None else min_raw
+        max_r = spec.get("maxReplicas")
+        cur_r, des_r = st.get("currentReplicas"), st.get("desiredReplicas")
+        conds = _hpa_conditions(o)
+        targets = [d for d, et, _ in g.out.get(i, []) if et == "scales"]
+        dst = targets[0] if targets else g.ref_id(tkind, n[3], tname)
+        target_missing = (not dst) or (dst not in g.nodes) or (g.h(dst)[1] == "missing")
+
+        hres = _hpa_all_resources(o)
+        hpa_by_target.setdefault((n[3], tkind, tname), []).append((i, hres))
+        if dst:
+            hpa_by_target.setdefault(dst, []).append((i, hres))
+
+        issues = []
+        if target_missing:
+            issues.append(f"targets missing {tkind}/{n[3]}/{tname}")
+        else:
+            needed = _hpa_metrics(o)
+            if needed:
+                ps = podspec_of(g.nodes[dst][1], g.raw(dst))
+                if not ps:
+                    for p in g.descendants(dst):
+                        if g.nodes.get(p, (0, ""))[1] == "Pod":
+                            ps = podspec_of("Pod", g.raw(p))
+                            if ps:
+                                break
+                if ps:
+                    missing_reqs = []
+                    for res, cnames in sorted(needed.items()):
+                        for c in ps.get("containers") or []:
+                            if "*" in cnames or c.get("name") in cnames:
+                                r = c.get("resources") or {}
+                                req, lim = r.get("requests") or {}, r.get("limits") or {}
+                                if not req.get(res) and not lim.get(res):
+                                    missing_reqs.append(f"{c.get('name') or '?'}:{res}")
+                    if missing_reqs:
+                        tw = where(g, dst)
+                        issues.append(f"target {dst} lacks requests for HPA metric ({', '.join(missing_reqs)})"
+                                      + (f" [{tw}]" if tw else ""))
+
+        ats, sa, lim_c = conds.get("AbleToScale"), conds.get("ScalingActive"), conds.get("ScalingLimited")
+        if ats and ats.get("status") == "False":
+            reason = ats.get("reason") or "AbleToScale"
+            msg = (ats.get("message") or "")[:140]
+            issues.append(f"AbleToScale=False ({reason}: {msg})" if msg and not target_missing else f"AbleToScale=False ({reason})")
+        if sa and sa.get("status") == "False":
+            reason = sa.get("reason") or "ScalingActive"
+            msg = (sa.get("message") or "")[:140]
+            issues.append(f"ScalingActive=False ({reason}: {msg})" if msg else f"ScalingActive=False ({reason})")
+
+        pinned_range = max_r is not None and min_eff == max_r
+        at_max = (max_r is not None and cur_r is not None and cur_r >= max_r and max_r > min_eff) or \
+            (lim_c and lim_c.get("status") == "True" and lim_c.get("reason") == "TooManyReplicas")
+        over = _hpa_over_target(o)
+        at_min = cur_r is not None and cur_r == min_eff and not pinned_range and (
+            (lim_c and lim_c.get("status") == "True" and lim_c.get("reason") == "TooFewReplicas")
+            or (des_r is not None and des_r > cur_r)
+            or over is not None
+        )
+        if pinned_range:
+            note = ", minReplicas omitted -> defaults to 1" if min_raw is None else ""
+            issues.append(f"pegged: minReplicas == maxReplicas ({min_eff}{note}); HPA cannot scale")
+        if at_max:
+            issues.append(f"pegged at maxReplicas ({cur_r}/{max_r}, min {min_eff}): raise maxReplicas or optimize workload")
+        if at_min:
+            note = ", minReplicas omitted -> defaults to 1" if min_raw is None else ""
+            why_min = "ScalingLimited=TooFewReplicas" if (lim_c and lim_c.get("reason") == "TooFewReplicas") else (
+                over or f"desiredReplicas={des_r}")
+            issues.append(f"pegged at minReplicas ({cur_r}/{min_eff}{note}; {why_min})")
+
+        if issues:
+            loc = where(g, i)
+            c_txt = cur_r if cur_r is not None else "?"
+            d_txt = des_r if des_r is not None else "?"
+            m_txt = max_r if max_r is not None else "?"
+            rows.append(f"{i} -> {tkind}/{tname} ({c_txt}->{d_txt} replicas, min {min_eff} max {m_txt}): "
+                        f"{'; '.join(issues)}" + (f"  {loc}" if loc else ""))
+    sections.append(("HorizontalPodAutoscalers", rows))
+
+    # 2. VPA / HPA+VPA conflicts
+    rows = []
+    for vi, vn in sorted(g.nodes.items()):
+        if vn[1].split(".")[0] != "VerticalPodAutoscaler" or not in_ns(vn):
+            continue
+        vo = g.raw(vi)
+        vt = (vo.get("spec") or {}).get("targetRef") or {}
+        vtkind, vtname = vt.get("kind") or "?", vt.get("name") or "?"
+        vtargets = [d for d, et, _ in g.out.get(vi, []) if et == "recommends"]
+        vdst = vtargets[0] if vtargets else g.ref_id(vtkind, vn[3], vtname)
+        v_missing = (not vdst) or (vdst not in g.nodes) or (g.h(vdst)[1] == "missing")
+        vmode, vres = _vpa_info(vo)
+        vloc = where(g, vi)
+        if v_missing:
+            rows.append(f"{vi} (updateMode: {vmode}) -> targets missing {vtkind}/{vn[3]}/{vtname}"
+                        + (f"  {vloc}" if vloc else ""))
+        seen_hpa = set()
+        matches = hpa_by_target.get((vn[3], vtkind, vtname), []) + (hpa_by_target.get(vdst, []) if vdst else [])
+        for hi, hres in matches:
+            if hi in seen_hpa:
+                continue
+            seen_hpa.add(hi)
+            overlap = sorted(hres & vres)
+            if vmode in ("Auto", "Recreate") and overlap:
+                hloc = where(g, hi)
+                locs = " | ".join(x for x in (vloc, hloc) if x)
+                rows.append(f"{vi} (updateMode: {vmode}) conflicts with {hi} on {vtkind}/{vn[3]}/{vtname} "
+                            f"({', '.join(overlap)}): set VPA updateMode: \"Off\" or exclude {', '.join(overlap)} "
+                            f"from VPA controlledResources" + (f"  {locs}" if locs else ""))
+    sections.append(("HPA + VPA conflicts", rows))
+
+    # 3. PodDisruptionBudgets
+    rows = []
+    pdbs_by_ns = {}
+    for pi, pn in sorted(g.nodes.items()):
+        if pn[1] != "PodDisruptionBudget":
+            continue
+        po = g.raw(pi)
+        pspec, pst = po.get("spec") or {}, po.get("status") or {}
+        pdbs_by_ns.setdefault(pn[3], []).append((pi, pspec.get("selector")))
+        if not in_ns(pn):
+            continue
+        selected = [d for d, et, _ in g.out.get(pi, []) if et == "selects"]
+        expected = pst.get("expectedPods")
+        healthy = pst.get("currentHealthy", 0)
+        disruptions = pst.get("disruptionsAllowed")
+        min_avail, max_unavail = pspec.get("minAvailable"), pspec.get("maxUnavailable")
+        issues = []
+        if not selected:
+            sel_str = json.dumps(pspec.get("selector") or {}, separators=(",", ":"))
+            issues.append(f"matches 0 pods (selector {sel_str})")
+        owner_replicas = None
+        for p in selected:
+            r = g.root(p)
+            if r in g.nodes and g.nodes[r][1] in ("Deployment", "StatefulSet", "ReplicaSet", "DaemonSet"):
+                rep = (g.raw(r).get("spec") or {}).get("replicas")
+                if rep is not None:
+                    owner_replicas = max(owner_replicas or 0, rep)
+        reasons = []
+        if disruptions == 0 and (selected or (expected is not None and expected > 0)):
+            reasons.append(f"disruptionsAllowed=0 ({healthy}/{expected if expected is not None else len(selected)} healthy)")
+        if max_unavail in (0, "0", "0%"):
+            reasons.append(f"maxUnavailable={max_unavail}")
+        if min_avail == "100%" or (isinstance(min_avail, int) and owner_replicas is not None and min_avail >= owner_replicas):
+            reasons.append(f"minAvailable={min_avail} >= {owner_replicas} replicas")
+        if reasons:
+            issues.append("blocks node drains: " + ", ".join(reasons) + "; relax minAvailable/maxUnavailable or add replicas")
+        if issues:
+            loc = where(g, pi)
+            rows.append(f"{pi}  {'; '.join(issues)}" + (f"  {loc}" if loc else ""))
+    sections.append(("PodDisruptionBudgets", rows))
+
+    # 4. Multi-replica non-system, non-test workloads lacking PDB or spread/anti-affinity
+    rows = []
+    env_patterns = [p.strip() for p in (getattr(a, "env_ns", None) or ENV_NS).split(",") if p.strip()]
+    for wi, wn in sorted(g.nodes.items()):
+        if wn[1] not in ("Deployment", "StatefulSet") or not in_ns(wn) or wn[3] in SYSTEM_NS:
+            continue
+        if any(fnmatch.fnmatch(wn[3], pat) for pat in env_patterns):
+            continue
+        wo = g.raw(wi)
+        replicas = (wo.get("spec") or {}).get("replicas")
+        if replicas is None or replicas <= 1:
+            continue
+        desc_pods = [p for p in g.descendants(wi) if g.nodes.get(p, (0, ""))[1] == "Pod"]
+        has_pdb = any(t == "selects" and g.nodes.get(s_, (0, ""))[1] == "PodDisruptionBudget"
+                      for p in desc_pods for s_, t, _ in g.inn.get(p, []))
+        if not has_pdb:
+            tmd = {"metadata": ((wo.get("spec") or {}).get("template") or {}).get("metadata") or {}}
+            has_pdb = any(selects(sel, tmd) for _pi, sel in pdbs_by_ns.get(wn[3], []))
+        ps = podspec_of(wn[1], wo) or {}
+        has_spread = bool(ps.get("topologySpreadConstraints"))
+        aff = (ps.get("affinity") or {}).get("podAntiAffinity") or {}
+        has_anti = bool(aff.get("requiredDuringSchedulingIgnoredDuringExecution")
+                        or aff.get("preferredDuringSchedulingIgnoredDuringExecution"))
+        if not has_pdb or not (has_spread or has_anti):
+            gaps = []
+            if not has_pdb:
+                gaps.append("no PDB")
+            if not (has_spread or has_anti):
+                gaps.append("no topologySpreadConstraints/podAntiAffinity")
+            loc = where(g, wi)
+            rows.append(f"{wi} ({replicas} replicas): {', '.join(gaps)}" + (f"  {loc}" if loc else ""))
+    sections.append(("multi-replica workloads lacking PDB or spread", rows))
+
+    for title, rows in sections:
+        print(f"\n{title}" if rows else f"\n{title}: none")
+        for r in rows[:a.max_rows]:
+            print("  " + r)
+        if len(rows) > a.max_rows:
+            print(f"  ... {len(rows) - a.max_rows} more (--max-rows N)")
+    print("\nnext: fix the HPA, VPA, PDB, or workload manifests named above (`defined at`); "
+          "never mutate the live cluster from here")
 
 
 # --------------------------------------------------------------------------- CLI
@@ -4370,7 +4704,9 @@ def main(argv=None):
                           ("netpol", q_netpol, "audit NetworkPolicies (CNI, default-deny, uncovered, broad rules, DNS) and author least-privilege YAML"),
                           ("upgrade", q_upgrade, "what blocks an upgrade: removed APIs, drain blockers, single replicas, kubelet skew"),
                           ("rbac", q_rbac, "who can do what: risky grants, a namespace's access, who-can, one subject's rights"),
-                          ("pss", q_pss, "Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks")):
+                          ("pss", q_pss, "Pod Security Standards (baseline/restricted), namespace labels, and admission webhooks"),
+
+                          ("scaling", q_scaling, "autoscaling and PDB audit: HPAs, VPAs, PDBs, multi-replica resilience")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -4389,6 +4725,8 @@ def main(argv=None):
         if name == "waste":
             sp.add_argument("--env-ns", default=ENV_NS, help="globs of test-environment namespaces (comma-separated)")
             sp.add_argument("--min-age", type=float, default=4, help="hours before a TTL-less environment is listed")
+        if name == "scaling":
+            sp.add_argument("--env-ns", default=ENV_NS, help="globs of test-environment namespaces (comma-separated)")
         if name == "upgrade":
             sp.add_argument("--to", help="target Kubernetes version, e.g. 1.29 (default: the next minor of the server)")
         if name == "rbac":
@@ -4412,13 +4750,13 @@ def main(argv=None):
         cmd_snapshot(a)
         return 0
     defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
-                "rbac": 25, "pss": 25, "netpol": 25}
+                "rbac": 25, "pss": 25, "netpol": 25, "scaling": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss", "scaling") and not a.no_repo:
         root = repo_root(a.repo)
         g.manifests = scan_manifests(root) if root else None
     try:

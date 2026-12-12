@@ -175,6 +175,15 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   `seccompProfile`, `runAsNonRoot`/`runAsUser: 0`, `allowPrivilegeEscalation`, `capabilities.drop: [ALL]`,
   plus writable root filesystem labeled as hardening), mapped to `defined at file:line`. Cluster-wide
   `AdmissionConfiguration` defaults are not visible from API resources.
+- `scaling [-n NS] [--env-ns GLOBS]`: autoscaling, disruption budget, and multi-replica resilience audit across
+  HPAs (`autoscaling/v1` and `autoscaling/v2`, omitted `minReplicas` defaulting to `1`), VPAs (`autoscaling.k8s.io`
+  linked via `spec.targetRef` -> `recommends`), PDBs, and Deployments/StatefulSets. Flags HPAs targeting missing
+  workloads, target workloads lacking CPU/memory requests required by HPA Utilization metrics, `ScalingActive=False`
+  / `AbleToScale=False`, pegged HPAs (`currentReplicas >= maxReplicas`, `minReplicas == maxReplicas`, or pegged at
+  `minReplicas` under load), conflicting HPA + VPA `Auto`/`Recreate` mode on the same workload and metric (allowing
+  safe `updateMode: "Off"`), PDBs with `disruptionsAllowed == 0` / `maxUnavailable: 0` / `minAvailable >= replicas`
+  blocking node drains, PDBs matching 0 pods, and multi-replica non-system non-test (`--env-ns`, default `ENV_NS`)
+  workloads lacking a PDB or `topologySpreadConstraints`/`podAntiAffinity`, mapped to repository manifests (`defined at`).
 
 ## Limits
 
