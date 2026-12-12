@@ -36,3 +36,22 @@ schema-validated.
 
 Severity is adjustable per repo with `severity_overrides`; rules can be switched off with
 `disabled_rules`. Tiers come from `build-tiers.json` (gke-cost-discovery) or inline `tiers`.
+
+
+## Policy file (`k8s-review.json`)
+
+```json
+{
+  "tiers_file": "build-tiers.json",
+  "default_tier": "medium",
+  "tier_label": "build.company.io/tier",
+  "build_namespaces": ["teamcity-agents", "test-envs"],
+  "ttl_annotation": "janitor/ttl",
+  "max_test_replicas": 2,
+  "spot_selector": {"cloud.google.com/gke-spot": "true"},
+  "required_labels": ["app", "owner"],
+  "max_containers": 3,
+  "disabled_rules": [],
+  "severity_overrides": {"EFF010": "low"}
+}
+```
