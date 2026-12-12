@@ -94,6 +94,11 @@ else
   echo "  skip terraform-review with tools (terraform not installed)"
 fi
 
+echo "== terraform-gcp-import on its offline docs fixture =="
+TI="$S/terraform-gcp-import/scripts/run.sh"
+step "terraform-gcp-import build --from fixture" "$TI" --cache "$WORK/ti" build --from "$S/terraform-gcp-import/tests/fixture"
+step "terraform-gcp-import status, search, show, render" sh -c "'$TI' --cache '$WORK/ti' status && '$TI' --cache '$WORK/ti' search 'compute address' && '$TI' --cache '$WORK/ti' show google_compute_address && '$TI' --cache '$WORK/ti' render google_compute_address --to google_compute_address.default --var project=demo --var region=us-central1 --var name=web-ip | grep -q 'projects/demo/regions/us-central1/addresses/web-ip'"
+
 echo "== gke-cost-discovery -> k8s-guardrails (synthetic cluster data) =="
 step "synth.py generates a discovery directory" "$PY" "$S/gke-cost-discovery/scripts/synth.py" "$WORK/disc" --seed 1
 step "analyze.py writes a report and build tiers" "$PY" "$S/gke-cost-discovery/scripts/analyze.py" \
