@@ -211,7 +211,7 @@ def main():
     ap.add_argument("--harness", required=True, choices=["claude", "antigravity"])
     ap.add_argument("--case", action="append", help="glob of case directory names (repeatable)")
     ap.add_argument("--runs", type=int, help="override the per-case runs:")
-    ap.add_argument("--model", help="claude: model for every case, the llm graders' judge included")
+    ap.add_argument("--model", help="model for every case, the llm graders' judge included")
     ap.add_argument("--keep-temp", action="store_true", help="keep the run workspaces for inspection")
     ap.add_argument("--output-dir", help="claude: where the per-case result JSON goes")
     ap.add_argument("--claude-bin", help="claude: path to the claude CLI")
@@ -222,7 +222,9 @@ def main():
     if args.harness == "antigravity":
         # run_agy.py owns this harness; pass the shared options through unchanged.
         fwd = [a for c in (args.case or []) for a in ("--case", c)]
-        fwd += (["--runs", str(args.runs)] if args.runs else []) + (["--keep-temp"] if args.keep_temp else [])
+        fwd += (["--runs", str(args.runs)] if args.runs else [])
+        fwd += (["--model", args.model] if args.model else [])
+        fwd += (["--keep-temp"] if args.keep_temp else [])
         return subprocess.call([sys.executable, os.path.join(HERE, "run_agy.py"), *fwd, *rest])
     return run_claude(args, rest)
 

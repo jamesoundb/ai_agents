@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: "skill-optimizer rewrites failing SKILL.md, checks pi/gemma availability, and verifies matching behavioral eval"
+context:
+  scaffold_script: "scaffold.sh"

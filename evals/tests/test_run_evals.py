@@ -71,6 +71,31 @@ class ClaudeTmpdir(unittest.TestCase):
         self.assertIn("env", seen)
         self.assertFalse(denied(seen["env"]["TMPDIR"]), seen["env"]["TMPDIR"])
 
+    def test_antigravity_forwards_model_flag(self):
+        seen = {}
+
+        def fake_call(cmd):
+            seen["cmd"] = cmd
+            return 0
+
+        argv = [
+            "run_evals.py",
+            "--harness",
+            "antigravity",
+            "--case",
+            "skill-optimizer-behavioral-verify",
+            "--runs",
+            "1",
+            "--model",
+            "gemini-4-hydrogen-low",
+        ]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(run_evals.subprocess, "call", side_effect=fake_call):
+            rc = run_evals.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("--model", seen["cmd"])
+        self.assertIn("gemini-4-hydrogen-low", seen["cmd"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

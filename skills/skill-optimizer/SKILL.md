@@ -14,6 +14,7 @@ Audits `SKILL.md` and `AGENT.md` files against Uber's progressive-disclosure con
 ```bash
 scripts/run.sh PATH... [--fail-on high|medium|low] [--json] [--rules]
 scripts/run.sh skills/ agents/ --fail-on high
+scripts/run.sh verify PATH... [--harness auto|pi|gemma|antigravity] [--model gemini-4-hydrogen-low] [--check-only]
 ```
 
 ## Procedure
@@ -27,5 +28,6 @@ scripts/run.sh skills/ agents/ --fail-on high
    - `OPT003`/`OPT004`: cut redundant prose, benchmark tables, and repeated rules; compress boilerplate (`OPT005`) to 1–2 lines.
    - `OPT006`/`OPT010`: move inline JSON/YAML schemas and long examples into `reference/` with a 1-line pointer.
    - `OPT007`–`OPT009`: remove dated commentary, aspirational fluff, and duplicate headings.
-4. **Re-run until `Gate` passes:** confirm `scripts/run.sh PATH...` prints `Gate (--fail-on ...): PASS`. If `description` changed, re-sync `AGENTS.md` and run `tools/ci/check_repo.py` and `evals/validate.py`.
-5. **Report:** before/after lines and estimated tokens per file, what was offloaded to `reference/`, and the final `Gate` line.
+4. **Re-run static checks until `Gate` passes:** confirm `scripts/run.sh PATH...` prints `Gate (--fail-on ...): PASS`. If `description` changed, re-sync `AGENTS.md` and run `tools/ci/check_repo.py` and `evals/validate.py`.
+5. **Run behavioral eval verification:** run `scripts/run.sh verify PATH...` to check whether `pi` or local `gemma` is available (falling back to `agy` with lowest-cost default model `gemini-4-hydrogen-low`) and run matching `evals/` case(s) to confirm triggers and behavior still pass.
+6. **Report:** before/after lines and estimated tokens per file, what was offloaded to `reference/`, the final `Gate` line, and the `Verify` line (harness, model, matched evals, PASS/SKIP).

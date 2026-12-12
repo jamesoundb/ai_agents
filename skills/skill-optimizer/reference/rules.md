@@ -21,3 +21,12 @@ Token counts use the `~4 chars/token` estimate (`len(text) // 4`).
 1. **Tier 1 (always loaded):** `name` + `description` ≤ 85–100 tokens. Used only for semantic routing — preserve trigger keywords.
 2. **Tier 2 (`SKILL.md` / `AGENT.md` body):** concise, action-oriented rules; target ≤ 60 lines and ≤ 800 tokens for skills (≤ 1,600 tokens for agents).
 3. **Tier 3 (`reference/` on demand):** static JSON/YAML schemas, full rule tables, extractor catalogues, and long examples.
+
+## Behavioral eval verification (`scripts/run.sh verify`)
+
+After static checks pass, `scripts/run.sh verify PATH...` probes available harnesses and runs matching `evals/` cases:
+
+- **Harness auto-selection order:** `pi` (`PI_BIN` or `PATH`) → local `gemma` (`GEMMA_API_URL`, default `http://127.0.0.1:11434`, model `GEMMA_MODEL`, default `gemma4:e2b`) → `antigravity` (`agy`) → `claude`.
+- **Default lowest-cost cloud model:** `gemini-4-hydrogen-low` (override via `--model` or `SKILL_OPTIMIZER_EVAL_MODEL`).
+- **Options:** `--harness auto|pi|gemma|antigravity|claude`, `--model MODEL`, `--evals-dir DIR`, `--runs N` (default `1`), `--check-only` / `--dry-run`, `--json`.
+- **Case discovery:** matches `evals/<slug>`, `evals/<slug>-*`, `evals/agent-<slug>*`, `prompt.md` `tags:` containing `<slug>`, or `case.yaml` `agent: <slug>`. Prints `Verify (<harness>, <model>): PASS|FAIL|SKIP|DRY-RUN`.
