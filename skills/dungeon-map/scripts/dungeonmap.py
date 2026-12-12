@@ -456,6 +456,7 @@ class GitLab:
 
     def read_many(self, repo, paths):
         """{path: text} for the files GraphQL returned, GRAPHQL_BATCH a query.
+        Also folds `languages { name share }` into the first query to save the per-repo REST call.
         Truncated, oversized, binary/LFS (rawTextBlob is None), missing-from-nodes or errored
         files are left out: scan_repo reads those one by one (REST)."""
         out = {}
@@ -463,8 +464,9 @@ class GitLab:
         ref = repo["default_branch"]
         for i in range(0, len(paths), GRAPHQL_BATCH):
             chunk = paths[i:i + GRAPHQL_BATCH]
+            lang_field = " languages { name share }" if i == 0 else ""
             query = (f"query {{ project(fullPath: {json.dumps(full_path)}) "
-                     f"{{ repository {{ blobs(ref: {json.dumps(ref)}, paths: {json.dumps(chunk)}) "
+                     f"{{{lang_field} repository {{ blobs(ref: {json.dumps(ref)}, paths: {json.dumps(chunk)}) "
                      f"{{ nodes {{ path rawSize rawTextBlob }} }} }} }} }}")
             try:
                 d = self.t.graphql(query)
@@ -472,7 +474,15 @@ class GitLab:
                 raise
             except ApiError:  # GraphQL unavailable, complexity/timeout error, or not in a saved recording: one by one
                 continue
-            blobs = ((((d or {}).get("data") or {}).get("project") or {}).get("repository") or {}).get("blobs")
+            proj = ((d or {}).get("data") or {}).get("project")
+            if not isinstance(proj, dict):
+                continue
+            if i == 0 and isinstance(proj.get("languages"), list):
+                langs = {x["name"]: x.get("share") or 0 for x in proj["languages"]
+                         if isinstance(x, dict) and x.get("name")}
+                repo["language"] = max(langs, key=langs.get) if langs else ""
+                repo["_lang_from_gql"] = True
+            blobs = (proj.get("repository") or {}).get("blobs")
             if not isinstance(blobs, dict) or not isinstance(blobs.get("nodes"), list):
                 continue
             for b in blobs["nodes"]:
@@ -3707,7 +3717,8 @@ PUBLIC_PKG_HOSTS = {"registry.npmjs.org", "registry.yarnpkg.com", "registry.npmm
                     "files.pythonhosted.org", "repo.maven.apache.org", "repo1.maven.org", "central.sonatype.com",
                     "plugins.gradle.org", "jcenter.bintray.com", "maven.google.com", "dl.google.com", "api.nuget.org",
                     "www.nuget.org", "crates.io", "index.crates.io", "static.crates.io", "rubygems.org",
-                    "repo.packagist.org", "packagist.org", "pub.dev", "pub.dartlang.org"}
+                    "repo.packagist.org", "packagist.org", "pub.dev", "pub.dartlang.org",
+                    "hex.pm", "repo.hex.pm"}
 
 
 def pkg_registry(url):
@@ -4075,15 +4086,16 @@ def build_graph(t, provider, host, org, cache=None, jobs=8, max_files=MAX_FILES,
     results = {}
 
     def work(r):
-        if provider == "gitea" and r.get("topics") is None:
-            r["topics"] = prov.topics(r)
         o = old.get(r["path"])
         if o and o[0] == r["last_activity"] and o[1] == r["default_branch"] and not (o[2] or "").startswith("error"):
             return r, None
-        if provider == "gitlab":
-            r["language"] = prov.language(r)
+        if provider == "gitea" and r.get("topics") is None:
+            r["topics"] = prov.topics(r)
         try:
-            return r, scan_repo(prov, r, max_files, max_tree_entries)
+            res = scan_repo(prov, r, max_files, max_tree_entries)
+            if provider == "gitlab" and not r.get("_lang_from_gql") and not (r.get("empty") or not r.get("default_branch")):
+                r["language"] = prov.language(r)
+            return r, res
         except ApiError as e:
             if isinstance(e, AuthError):
                 raise

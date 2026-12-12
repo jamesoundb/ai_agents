@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -789,6 +790,856 @@ def resolve_gradle(repo_dir, label):
     return res
 
 
+# ------------------------------------------------------------------------------------------ Cargo (Rust)
+
+def _cargo_source(src):
+    """(ns, ident_or_registry) for a Cargo package source string."""
+    if not src:
+        return None, None
+    if src.startswith("git+"):
+        u = src[4:].split("?", 1)[0].split("#", 1)[0]
+        g = dm.git_ident(u)
+        return ("git", strip_port(g)) if g else (None, None)
+    reg = dm.pkg_registry(src)
+    if reg in ("github.com/rust-lang/crates.io-index", "index.crates.io", "crates.io"):
+        reg = "crates.io"
+    return "crates", reg
+
+
+def parse_cargo_lock(text, lockname):
+    """[fetch] from a Cargo.lock file (TOML)."""
+    data = toml_load(text)
+    if not isinstance(data, dict):
+        return []
+    out, seen = [], set()
+    for p in data.get("package") or []:
+        if not isinstance(p, dict):
+            continue
+        name, ver, src = p.get("name"), p.get("version") or "", p.get("source") or ""
+        if not name or not src:
+            continue  # workspace or local path package
+        ns, val = _cargo_source(src)
+        if not ns:
+            continue
+        ident = val if ns == "git" else dm.crate_name(name)
+        key = (ns, ident)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(fetch("cargo", ns, ident, f"{name}@{ver}" if ver else name, "build",
+                         lockname, sure=False, source=None if ns == "git" else val))
+    return out
+
+
+def _cargo_copy_ignore(src, names):
+    """Ignore heavy/VCS dirs and non-regular special files (FIFOs, sockets, devices) when copying a
+    clone for unlocked `cargo metadata`."""
+    ignored = set()
+    for name in names:
+        if name in (".git", "target", "node_modules", ".ast-graph"):
+            ignored.add(name)
+            continue
+        try:
+            st = os.lstat(os.path.join(src, name))
+        except OSError:
+            ignored.add(name)
+            continue
+        if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)):
+            ignored.add(name)
+    return ignored
+
+
+def resolve_cargo(repo_dir, label):
+    """`cargo metadata --format-version 1` (never runs build.rs or proc macros; runs in a temp copy
+    when Cargo.lock is absent so nothing is written into the clone); falls back to Cargo.lock when
+    `cargo` is unavailable."""
+    manifests = walk(repo_dir, names={"Cargo.toml"})
+    if not manifests:
+        return None
+    res = Result("cargo", label)
+    # Skip member Cargo.toml files inside a workspace whose root Cargo.toml is also present
+    ws_dirs = set()
+    for p in manifests:
+        if "[workspace]" in read(os.path.join(repo_dir, p)):
+            ws_dirs.add(os.path.dirname(p))
+    roots = [p for p in manifests if not any(
+        d != os.path.dirname(p) and (d == "" or os.path.dirname(p).startswith(d + "/")) for d in ws_dirs)]
+    seen = set()
+    for mf in roots:
+        mpath = os.path.join(repo_dir, mf)
+        lk = os.path.join(os.path.dirname(mf), "Cargo.lock").lstrip("/")
+        has_lock = os.path.exists(os.path.join(repo_dir, lk))
+        tmp = None
+        try:
+            if has_lock:
+                run_dir, run_mpath = repo_dir, mpath
+                cmd = ["cargo", "metadata", "--format-version", "1", "--manifest-path", run_mpath, "--locked"]
+            else:
+                tmp = tempfile.mkdtemp(prefix="build-verify-cargo-")
+                copy_dir = os.path.join(tmp, "repo")
+                try:
+                    shutil.copytree(repo_dir, copy_dir, symlinks=True, ignore=_cargo_copy_ignore)
+                except (OSError, shutil.Error) as e:
+                    res.gaps.append(f"cargo metadata ({mf}): could not copy into temp dir ({first_line(str(e))})")
+                    continue
+                run_dir, run_mpath = copy_dir, os.path.join(copy_dir, mf)
+                cmd = ["cargo", "metadata", "--format-version", "1", "--manifest-path", run_mpath]
+            try:
+                rc, out, err = run(cmd, run_dir)
+            except NoNetwork:
+                if not has_lock:
+                    raise
+                rc, out, err = 1, "", "offline"
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+        if not rc:
+            try:
+                data = json.loads(out)
+            except ValueError:
+                data = None
+            if isinstance(data, dict):
+                res.ran.append(f"cargo metadata ({mf})")
+                ws = set(data.get("workspace_members") or [])
+                pkgs = {p["id"]: p for p in data.get("packages") or [] if isinstance(p, dict) and p.get("id")}
+                nodes = {n["id"]: n for n in ((data.get("resolve") or {}).get("nodes") or []) if isinstance(n, dict)}
+                # BFS from workspace members over non-dev edges to distinguish build vs dev-only
+                build_ids = set(ws)
+                q = list(ws)
+                while q:
+                    cur = q.pop(0)
+                    for dep in (nodes.get(cur) or {}).get("deps") or []:
+                        dk = dep.get("dep_kinds") or []
+                        if not dk or any(k.get("kind") != "dev" for k in dk if isinstance(k, dict)):
+                            pid = dep.get("pkg")
+                            if pid and pid not in build_ids:
+                                build_ids.add(pid)
+                                q.append(pid)
+                for pid, p in pkgs.items():
+                    if pid in ws:
+                        continue
+                    src = p.get("source") or ""
+                    if not src:
+                        continue
+                    ns, val = _cargo_source(src)
+                    if not ns:
+                        continue
+                    ident = val if ns == "git" else dm.crate_name(p.get("name") or "")
+                    kind = "build" if pid in build_ids else "dev"
+                    k = (ns, ident, kind)
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    ver = p.get("version") or ""
+                    res.fetches.append(fetch("cargo", ns, ident, f"{p.get('name')}@{ver}" if ver else p.get("name"),
+                                             kind, f"cargo metadata ({mf})",
+                                             source=None if ns == "git" else val))
+                continue
+        if has_lock:
+            res.ran.append(lk)
+            for f in parse_cargo_lock(read(os.path.join(repo_dir, lk)), lk):
+                k = (f["ns"], f["ident"], f["kind"])
+                if k not in seen:
+                    seen.add(k)
+                    res.fetches.append(f)
+        else:
+            res.gaps.append(f"cargo metadata ({mf}): {first_line(out + err)}")
+    return res
+
+
+# ------------------------------------------------------------------------------------------ Bundler (Ruby)
+
+def parse_gemfile_lock(text, lockname):
+    """[fetch] from Gemfile.lock / gems.locked."""
+    out, seen = [], set()
+    sect, remotes, in_specs = "", [], False
+    for i, raw in enumerate((text or "").splitlines(), 1):
+        if not raw.strip():
+            in_specs = False
+            continue
+        if not raw[0].isspace():
+            sect, remotes, in_specs = raw.strip(), [], False
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        s = raw.strip()
+        if indent == 2:
+            if s.startswith("remote:"):
+                remotes.append(s.split(":", 1)[1].strip())
+            elif s == "specs:":
+                in_specs = True
+                if sect == "GIT" and remotes:
+                    remote = remotes[-1]
+                    g = dm.git_ident(remote)
+                    if g and ("git", strip_port(g)) not in seen:
+                        seen.add(("git", strip_port(g)))
+                        out.append(fetch("bundler", "git", strip_port(g), remote, "build",
+                                         f"{lockname}:{i}", sure=False))
+            else:
+                in_specs = False
+        elif in_specs and indent == 4:
+            m = re.match(r"^([\w.\-]+)\s*\(([^)]+)\)", s)
+            if not m:
+                continue
+            name, ver = m.group(1), m.group(2)
+            if sect == "GEM":
+                regs = [dm.pkg_registry(r) for r in remotes if dm.pkg_registry(r)]
+                if len(regs) > 1 and any(not dm.public_pkg_registry(r) for r in regs):
+                    src = None  # mixed public + private remotes in one GEM block: source is ambiguous
+                else:
+                    src = regs[0] if regs else "rubygems.org"
+                k = ("gems", name.lower())
+                if k not in seen:
+                    seen.add(k)
+                    out.append(fetch("bundler", "gems", name.lower(), f"{name}@{ver}", "build",
+                                     f"{lockname}:{i}", sure=False, source=src))
+            elif sect == "GIT" and remotes:
+                g = dm.git_ident(remotes[-1])
+                if g and ("git", strip_port(g)) not in seen:
+                    seen.add(("git", strip_port(g)))
+                    out.append(fetch("bundler", "git", strip_port(g), f"{name}@{ver}", "build",
+                                     f"{lockname}:{i}", sure=False))
+    return out
+
+
+def resolve_bundler(repo_dir, label):
+    """Gemfile is Ruby code, so only Gemfile.lock / gems.locked are read."""
+    files = walk(repo_dir, names={"Gemfile", "gems.rb", "Gemfile.lock", "gems.locked"})
+    if not files:
+        return None
+    res = Result("bundler", label)
+    locks = [f for f in files if os.path.basename(f) in ("Gemfile.lock", "gems.locked")]
+    lock_dirs = {os.path.dirname(f) for f in locks}
+    manifests = [f for f in files if os.path.basename(f) in ("Gemfile", "gems.rb")]
+    for mf in manifests:
+        if os.path.dirname(mf) not in lock_dirs:
+            res.gaps.append(f"{mf}: no lockfile (Gemfile.lock); resolving runs Gemfile (Ruby code): "
+                            "not done. Run `bundle lock` in a checkout you trust")
+    for lk in locks:
+        res.ran.append(lk)
+        res.fetches.extend(parse_gemfile_lock(read(os.path.join(repo_dir, lk)), lk))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ Composer (PHP)
+
+def resolve_composer(repo_dir, label):
+    """Reads composer.lock (packages = build, packages-dev = dev); never runs composer plugins/scripts."""
+    jsons = walk(repo_dir, names={"composer.json"})
+    if not jsons:
+        return None
+    res = Result("composer", label)
+    seen = set()
+    for cj in jsons:
+        lk = os.path.join(os.path.dirname(cj), "composer.lock").lstrip("/")
+        lk_abs = os.path.join(repo_dir, lk)
+        if not os.path.exists(lk_abs):
+            res.gaps.append(f"{cj}: no composer.lock; run `composer update --lock --no-scripts` in a checkout you trust")
+            continue
+        try:
+            lock = json.loads(read(lk_abs))
+        except ValueError:
+            lock = None
+        if not isinstance(lock, dict):
+            res.gaps.append(f"{lk}: invalid JSON")
+            continue
+        # VCS repositories declared in composer.json
+        vcs_repos = set()
+        try:
+            cj_data = json.loads(read(os.path.join(repo_dir, cj)))
+            repos = (cj_data.get("repositories") if isinstance(cj_data, dict) else None) or []
+            for r in (repos.values() if isinstance(repos, dict) else repos):
+                if isinstance(r, dict) and r.get("type") in ("vcs", "git", "github", "gitlab") and r.get("url"):
+                    g = dm.git_ident(r["url"])
+                    if g:
+                        vcs_repos.add(strip_port(g))
+        except ValueError:
+            pass
+        res.ran.append(lk)
+        for sect, kind in (("packages", "build"), ("packages-dev", "dev")):
+            for p in lock.get(sect) or []:
+                if not isinstance(p, dict):
+                    continue
+                name = p.get("name") or ""
+                if "/" not in name:
+                    continue
+                ver = p.get("version") or ""
+                src_url = (p.get("source") or {}).get("url") or ""
+                dist_url = (p.get("dist") or {}).get("url") or ""
+                g = dm.git_ident(src_url) if src_url else None
+                g_id = strip_port(g) if g else None
+                meta = [g_id] if g_id else None
+                dist_reg = dm.pkg_registry(dist_url) if dist_url else None
+                dist_host = dist_reg.split("/", 1)[0] if dist_reg else ""
+                if g_id and g_id in vcs_repos:
+                    if ("git", g_id, kind) not in seen:
+                        seen.add(("git", g_id, kind))
+                        res.fetches.append(fetch("composer", "git", g_id, f"{name}@{ver}", kind, lk))
+                    src_reg = None
+                elif dist_host in ("", "api.github.com", "github.com", "codeload.github.com", "gitlab.com", "bitbucket.org"):
+                    src_reg = "packagist.org"
+                else:
+                    src_reg = dist_reg
+                if ("composer", name.lower(), kind) not in seen:
+                    seen.add(("composer", name.lower(), kind))
+                    res.fetches.append(fetch("composer", "composer", name.lower(), f"{name}@{ver}" if ver else name,
+                                             kind, lk, source=src_reg, meta_repos=meta))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ .NET (NuGet / Paket)
+
+def _nuget_default_source(repo_dir):
+    """'api.nuget.org' unless a NuGet.Config in the repository configures a custom source."""
+    cfgs = walk(repo_dir, pattern=re.compile(r"^nuget\.config$", re.I))
+    custom = False
+    for c in cfgs:
+        for m in re.finditer(r'value\s*=\s*"([^"]+)"', read(os.path.join(repo_dir, c))):
+            reg = dm.pkg_registry(m.group(1))
+            if reg and not dm.public_pkg_registry(reg):
+                custom = True
+    return None if custom else "api.nuget.org"
+
+
+def parse_paket_lock(text, lockname):
+    """[fetch] from paket.lock."""
+    out, seen = [], set()
+    sect, remote = "", ""
+    for i, raw in enumerate((text or "").splitlines(), 1):
+        if not raw.strip():
+            continue
+        if not raw[0].isspace():
+            sect, remote = raw.strip().upper(), ""
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        s = raw.strip()
+        if indent == 2 and s.startswith("remote:"):
+            remote = s.split(":", 1)[1].strip()
+        elif indent == 4:
+            if sect == "NUGET":
+                m = re.match(r"^([\w.\-]+)\s*\(([^)]+)\)", s)
+                if m:
+                    k = ("nuget", dm.nuget_id(m.group(1)))
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(fetch("dotnet", "nuget", k[1], f"{m.group(1)}@{m.group(2)}", "build",
+                                         f"{lockname}:{i}", sure=False,
+                                         source=dm.pkg_registry(remote) or "api.nuget.org"))
+            elif sect in ("GIT", "GITHUB"):
+                u = remote or s.split()[0]
+                if sect == "GITHUB" and "://" not in u:
+                    u = f"github.com/{u}"
+                g = dm.git_ident(u)
+                if g and ("git", strip_port(g)) not in seen:
+                    seen.add(("git", strip_port(g)))
+                    out.append(fetch("dotnet", "git", strip_port(g), s, "build", f"{lockname}:{i}", sure=False))
+    return out
+
+
+def resolve_dotnet(repo_dir, label):
+    """Reads packages.lock.json, obj/project.assets.json, or paket.lock; never runs `dotnet restore`
+    (MSBuild targets can execute arbitrary repository code)."""
+    projs = walk(repo_dir, pattern=re.compile(r"\.(cs|fs|vb)proj$"))
+    cpm = walk(repo_dir, names={"Directory.Packages.props"})
+    locks = walk(repo_dir, names={"packages.lock.json", "project.assets.json", "paket.lock"})
+    if not projs and not cpm and not locks:
+        return None
+    res = Result("dotnet", label)
+    if not locks:
+        res.gaps.append(".NET has no lockfile (packages.lock.json, obj/project.assets.json, or paket.lock); "
+                        "`dotnet restore` can run MSBuild targets (repository code): not done. "
+                        "Run `dotnet restore --use-lock-file` in a checkout you trust")
+        return res
+    has_paket = any(os.path.basename(lk) == "paket.lock" for lk in locks)
+    if not has_paket:
+        covered_dirs = {os.path.dirname(lk) if os.path.basename(lk) == "packages.lock.json"
+                        else os.path.dirname(os.path.dirname(lk)) for lk in locks}
+        for pf in projs:
+            if os.path.dirname(pf) not in covered_dirs:
+                res.gaps.append(f"{pf}: no packages.lock.json or obj/project.assets.json; "
+                                "run `dotnet restore --use-lock-file` in a checkout you trust")
+    default_src = _nuget_default_source(repo_dir)
+    seen = set()
+    for lk in locks:
+        b = os.path.basename(lk)
+        text = read(os.path.join(repo_dir, lk))
+        if b == "paket.lock":
+            res.ran.append(lk)
+            for f in parse_paket_lock(text, lk):
+                k = (f["ns"], f["ident"])
+                if k not in seen:
+                    seen.add(k)
+                    res.fetches.append(f)
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            res.gaps.append(f"{lk}: invalid JSON")
+            continue
+        res.ran.append(lk)
+        if b == "packages.lock.json":
+            for tfm_deps in (data.get("dependencies") or {}).values():
+                if not isinstance(tfm_deps, dict):
+                    continue
+                for name, info in tfm_deps.items():
+                    if not isinstance(info, dict) or info.get("type") == "Project":
+                        continue
+                    nid = dm.nuget_id(name)
+                    if ("nuget", nid) in seen:
+                        continue
+                    seen.add(("nuget", nid))
+                    ver = info.get("resolved") or info.get("requested") or ""
+                    res.fetches.append(fetch("dotnet", "nuget", nid, f"{name}@{ver}" if ver else name,
+                                             "build", lk, sure=False, source=default_src))
+        elif b == "project.assets.json":
+            for lib_key, info in (data.get("libraries") or {}).items():
+                if not isinstance(info, dict) or info.get("type") != "package":
+                    continue
+                name, _, ver = lib_key.partition("/")
+                nid = dm.nuget_id(name)
+                if ("nuget", nid) in seen:
+                    continue
+                seen.add(("nuget", nid))
+                res.fetches.append(fetch("dotnet", "nuget", nid, f"{name}@{ver}" if ver else name,
+                                         "build", lk, sure=False, source=default_src))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ CMake (C/C++)
+
+def resolve_cmake(repo_dir, label):
+    """Static cross-file resolution of CMakeLists.txt and *.cmake (including CPM package-lock.cmake):
+    expands set() variables across files for FetchContent / ExternalProject / CPM and records
+    find_package(). Never runs cmake (CMakeLists.txt can execute_process)."""
+    lists = walk(repo_dir, names={"CMakeLists.txt"})
+    if not lists:
+        return None
+    res = Result("cmake", label)
+    cmake_files = sorted(set(lists + walk(repo_dir, pattern=re.compile(r"\.cmake$"))))
+    # First pass: repo-wide set(VAR val) table
+    global_vars = {}
+    codes = {}
+    for cf in cmake_files:
+        code = dm._strip_hash_comments(read(os.path.join(repo_dir, cf)))
+        codes[cf] = code
+        for m in re.finditer(r"\bset\s*\(\s*(\w+)\s+\"?([^\s\")]+)\"?", code, re.I):
+            global_vars.setdefault(m.group(1), m.group(2))
+    res.ran.append(f"{len(cmake_files)} CMake file(s)")
+    def expand(v, table):
+        cur = v.strip().strip('"')
+        for _ in range(5):
+            nxt = re.sub(r"\$\{(\w+)\}", lambda mm: table.get(mm.group(1), mm.group(0)), cur)
+            if nxt == cur:
+                break
+            cur = nxt
+        return cur
+
+    seen = set()
+    for cf in cmake_files:
+        code = codes[cf]
+        local_vars = dict(global_vars)
+        for m in re.finditer(r"\bset\s*\(\s*(\w+)\s+\"?([^\s\")]+)\"?", code, re.I):
+            local_vars[m.group(1)] = m.group(2)
+
+        for m in dm.CMAKE_FETCH.finditer(code):
+            body, n = m.group(2), dm._ln(code, m.start())
+            args = re.findall(r'"[^"]*"|\S+', body)
+            url, raw_arg = None, None
+            for k in ("GIT_REPOSITORY", "URL", "GITHUB_REPOSITORY", "GITLAB_REPOSITORY"):
+                if k in args and args.index(k) + 1 < len(args):
+                    raw_arg = args[args.index(k) + 1]
+                    n = dm._ln(code, m.start(2) + body.find(raw_arg, body.find(k)))
+                    url = expand(raw_arg, local_vars)
+                    if "${" in url:
+                        res.gaps.append(f"{cf}:{n}: unexpanded variable in {m.group(1)} ({url})")
+                        url = None
+                        break
+                    if k == "GITHUB_REPOSITORY":
+                        url = f"github.com/{url}"
+                    elif k == "GITLAB_REPOSITORY":
+                        url = f"gitlab.com/{url}"
+                    break
+            if not url and raw_arg is None and args and m.group(1).lower().startswith("cpm"):
+                first = expand(args[0], local_vars)
+                if "${" in first:
+                    res.gaps.append(f"{cf}:{n}: unexpanded variable in {m.group(1)} ({first})")
+                else:
+                    short = re.match(r'^(gh|gl|bb):([\w.\-]+/[\w.\-]+)', first)
+                    if short:
+                        host = {"gh": "github.com", "gl": "gitlab.com", "bb": "bitbucket.org"}[short.group(1)]
+                        url = f"{host}/{short.group(2)}"
+            g = dm.source_ident(url) if url else None
+            if g and ("git", strip_port(g)) not in seen:
+                seen.add(("git", strip_port(g)))
+                res.fetches.append(fetch("cmake", "git", strip_port(g), url, "build", f"{cf}:{n}"))
+        for m in re.finditer(r"\bfind_package\s*\(\s*([\w.\-+]+)", code, re.I):
+            name = m.group(1).lower()
+            if ("cmake", name) not in seen:
+                seen.add(("cmake", name))
+                res.fetches.append(fetch("cmake", "cmake", name, m.group(1), "build", f"{cf}:{dm._ln(code, m.start())}"))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ Conan (C/C++)
+
+def resolve_conan(repo_dir, label):
+    """Reads conan.lock (v1 and v2 JSON); falls back to direct requires in conanfile.txt with a
+    gap for transitive deps. Never runs conanfile.py (Python code)."""
+    files = walk(repo_dir, names={"conanfile.txt", "conanfile.py", "conan.lock"})
+    if not files:
+        return None
+    res = Result("conan", label)
+    by_dir = {}
+    for f in files:
+        by_dir.setdefault(os.path.dirname(f), {})[os.path.basename(f)] = f
+    seen = set()
+    for _d, group in sorted(by_dir.items()):
+        lk = group.get("conan.lock")
+        if lk:
+            try:
+                data = json.loads(read(os.path.join(repo_dir, lk)))
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                res.gaps.append(f"{lk}: invalid JSON")
+                continue
+            res.ran.append(lk)
+            # Conan v2 lockfile
+            for sect in ("requires", "build_requires", "python_requires"):
+                for ref in data.get(sect) or []:
+                    if isinstance(ref, str) and "/" in ref:
+                        name = ref.split("/", 1)[0].lower()
+                        if ("conan", name, "build") not in seen:
+                            seen.add(("conan", name, "build"))
+                            res.fetches.append(fetch("conan", "conan", name, ref.split("#", 1)[0], "build", lk))
+            # Conan v1 lockfile
+            for node in ((data.get("graph_lock") or {}).get("nodes") or {}).values():
+                ref = node.get("ref") if isinstance(node, dict) else None
+                if isinstance(ref, str) and "/" in ref:
+                    name = ref.split("/", 1)[0].lower()
+                    if ("conan", name, "build") not in seen:
+                        seen.add(("conan", name, "build"))
+                        res.fetches.append(fetch("conan", "conan", name, ref.split("#", 1)[0], "build", lk))
+            continue
+        if "conanfile.py" in group:
+            res.gaps.append(f"{group['conanfile.py']}: no lockfile (conan.lock); resolving conanfile.py runs "
+                            "Python code: not done. Run `conan lock create` in a checkout you trust")
+            continue
+        cf = group.get("conanfile.txt")
+        if cf:
+            res.ran.append(cf)
+            sect = ""
+            for i, line in enumerate(read(os.path.join(repo_dir, cf)).splitlines(), 1):
+                s = line.split("#", 1)[0].strip()
+                if s.startswith("["):
+                    sect = s.strip("[]")
+                elif s and sect in ("requires", "tool_requires", "build_requires", "test_requires"):
+                    name = s.split("/", 1)[0].lower()
+                    kind = "dev" if sect == "test_requires" else "build"
+                    if ("conan", name, kind) not in seen:
+                        seen.add(("conan", name, kind))
+                        res.fetches.append(fetch("conan", "conan", name, s, kind, f"{cf}:{i}"))
+            res.gaps.append(f"{cf}: no conan.lock; only direct requirements were read (transitive dependencies unchecked)")
+    return res
+
+
+# ------------------------------------------------------------------------------------------ vcpkg (C/C++)
+
+def resolve_vcpkg(repo_dir, label):
+    """Reads vcpkg.json, vcpkg-configuration.json, and vcpkg_installed/vcpkg/status if present."""
+    files = walk(repo_dir, names={"vcpkg.json", "vcpkg-configuration.json"})
+    if not files:
+        return None
+    res = Result("vcpkg", label)
+    seen = set()
+
+    def read_registries(cfg, ev):
+        if not isinstance(cfg, dict):
+            return
+        regs = list(cfg.get("registries") or [])
+        if isinstance(cfg.get("default-registry"), dict):
+            regs.append(cfg["default-registry"])
+        for r in regs:
+            if isinstance(r, dict) and r.get("kind") == "git":
+                loc = r.get("repository") or r.get("location") or ""
+                g = dm.git_ident(loc)
+                if g and ("git", strip_port(g)) not in seen:
+                    seen.add(("git", strip_port(g)))
+                    res.fetches.append(fetch("vcpkg", "git", strip_port(g), loc, "build", ev))
+
+    for vf in files:
+        try:
+            data = json.loads(read(os.path.join(repo_dir, vf)))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            res.gaps.append(f"{vf}: invalid JSON")
+            continue
+        res.ran.append(vf)
+        if os.path.basename(vf) == "vcpkg.json":
+            for dep in (data.get("dependencies") or []) + (data.get("overrides") or []):
+                name = dep if isinstance(dep, str) else (dep.get("name") if isinstance(dep, dict) else None)
+                if name and ("vcpkg", name.lower()) not in seen:
+                    seen.add(("vcpkg", name.lower()))
+                    res.fetches.append(fetch("vcpkg", "vcpkg", name.lower(), name, "build", vf))
+            read_registries(data.get("vcpkg-configuration"), vf)
+        else:
+            read_registries(data, vf)
+    status = os.path.join(repo_dir, "vcpkg_installed", "vcpkg", "status")
+    if os.path.exists(status):
+        res.ran.append("vcpkg_installed/vcpkg/status")
+        for m in re.finditer(r"^Package:\s*(\S+)", read(status), re.M):
+            name = m.group(1).lower()
+            if ("vcpkg", name) not in seen:
+                seen.add(("vcpkg", name))
+                res.fetches.append(fetch("vcpkg", "vcpkg", name, m.group(1), "build", "vcpkg_installed/vcpkg/status"))
+    else:
+        res.gaps.append("vcpkg has no vcpkg_installed/vcpkg/status; only direct dependencies in vcpkg.json "
+                        "were read (transitive dependencies unchecked)")
+    return res
+
+
+# ------------------------------------------------------------------------------------------ SwiftPM (Swift)
+
+def resolve_swiftpm(repo_dir, label):
+    """Package.swift is executable Swift code, so only Package.resolved (v1/v2/v3 JSON) is read."""
+    files = walk(repo_dir, names={"Package.swift", "Package.resolved"})
+    if not files:
+        return None
+    res = Result("swiftpm", label)
+    locks = [f for f in files if os.path.basename(f) == "Package.resolved"]
+    lock_dirs = {os.path.dirname(f) for f in locks}
+    for pf in [f for f in files if os.path.basename(f) == "Package.swift"]:
+        if os.path.dirname(pf) not in lock_dirs:
+            res.gaps.append(f"{pf}: no Package.resolved; resolving runs Package.swift (Swift code): "
+                            "not done. Run `swift package resolve` in a checkout you trust")
+    if not locks:
+        return res
+    seen = set()
+    for lk in locks:
+        try:
+            data = json.loads(read(os.path.join(repo_dir, lk)))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            res.gaps.append(f"{lk}: invalid JSON")
+            continue
+        res.ran.append(lk)
+        pins = data.get("pins") if isinstance(data.get("pins"), list) else ((data.get("object") or {}).get("pins") or [])
+        for pin in pins:
+            if not isinstance(pin, dict):
+                continue
+            url = pin.get("location") or pin.get("repositoryURL") or ""
+            g = dm.git_ident(url)
+            if not g or strip_port(g) in seen:
+                continue
+            seen.add(strip_port(g))
+            name = pin.get("identity") or pin.get("package") or url
+            st = pin.get("state") or {}
+            ver = st.get("version") or (st.get("revision") or "")[:8]
+            res.fetches.append(fetch("swiftpm", "git", strip_port(g), f"{name}@{ver}" if ver else name,
+                                     "build", lk, sure=False))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ Pub (Dart / Flutter)
+
+def parse_pubspec_lock(text, lockname):
+    """[fetch] from pubspec.lock (YAML)."""
+    out, seen = [], set()
+    in_pkgs, cur, info, in_desc = False, None, {}, False
+
+    def flush():
+        if not cur:
+            return
+        src_type = info.get("source", "")
+        ver = info.get("version", "")
+        dep_type = info.get("dependency", "")
+        url = info.get("url", "")
+        kind = "dev" if dep_type == "direct dev" else "build"
+        sure = dep_type in ("direct main", "direct dev", "direct overridden")
+        if src_type == "git" and url:
+            g = dm.git_ident(url)
+            if g and ("git", strip_port(g)) not in seen:
+                seen.add(("git", strip_port(g)))
+                out.append(fetch("pub", "git", strip_port(g), f"{cur}@{ver}" if ver else cur, kind, lockname, sure=sure))
+        elif src_type == "hosted":
+            reg = dm.pkg_registry(url) or "pub.dev"
+            if ("pub", cur.lower()) not in seen:
+                seen.add(("pub", cur.lower()))
+                out.append(fetch("pub", "pub", cur.lower(), f"{cur}@{ver}" if ver else cur,
+                                 kind, lockname, sure=sure, source=reg))
+
+    for raw in (text or "").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            flush()
+            cur, info, in_desc = None, {}, False
+            in_pkgs = (s == "packages:")
+            continue
+        if not in_pkgs:
+            continue
+        if indent == 2 and s.endswith(":"):
+            flush()
+            cur, info, in_desc = s[:-1].strip().strip("'\""), {}, False
+        elif indent == 4 and cur and ":" in s:
+            k, _, v = s.partition(":")
+            k, v = k.strip(), v.strip().strip("'\"")
+            if k == "description":
+                in_desc = True
+                if v:
+                    info["url"] = v
+            else:
+                in_desc = False
+                info[k] = v
+        elif indent >= 6 and cur and in_desc and ":" in s:
+            k, _, v = s.partition(":")
+            if k.strip() == "url":
+                info["url"] = v.strip().strip("'\"")
+    flush()
+    return out
+
+
+def resolve_pub(repo_dir, label):
+    """Reads pubspec.lock alongside pubspec.yaml."""
+    specs = walk(repo_dir, names={"pubspec.yaml"})
+    if not specs:
+        return None
+    res = Result("pub", label)
+    for pf in specs:
+        lk = os.path.join(os.path.dirname(pf), "pubspec.lock").lstrip("/")
+        lk_abs = os.path.join(repo_dir, lk)
+        if not os.path.exists(lk_abs):
+            res.gaps.append(f"{pf}: no pubspec.lock; run `dart pub get` or `flutter pub get` in a checkout you trust")
+            continue
+        res.ran.append(lk)
+        res.fetches.extend(parse_pubspec_lock(read(lk_abs), lk))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ Mix (Elixir)
+
+def parse_mix_lock(text, lockname):
+    """[fetch] from mix.lock (Elixir map literal, single-line or multi-line)."""
+    out, seen = [], set()
+    src_text = text or ""
+    for m in re.finditer(r'"([^"]+)"\s*(?::|=>)\s*\{', src_text):
+        key_name = m.group(1)
+        line_no = src_text.count("\n", 0, m.start()) + 1
+        # Extract the balanced {...} tuple (skipping quoted strings)
+        pos, depth, in_str, esc = m.end() - 1, 0, False, False
+        end = -1
+        for j in range(pos, len(src_text)):
+            ch = src_text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j + 1
+                    break
+        if end < 0:
+            continue
+        tup = src_text[pos:end]
+        mh = re.match(r'^\{\s*:hex\s*,\s*:(\w+)\s*,\s*"([^"]+)"(.*)\}$', tup, re.S)
+        if mh:
+            pkg, ver, tail = mh.group(1).lower(), mh.group(2), mh.group(3)
+            # 7th tuple element after the deps list [...] is the Hex repository ("hexpm" for public Hex.pm)
+            rm = re.search(r'\]\s*,\s*"([^"]+)"(?:\s*,\s*"[^"]*")?\s*$', tail, re.S)
+            repo_name = rm.group(1) if rm else "hexpm"
+            src = "hex.pm" if repo_name == "hexpm" else None
+            if ("hex", pkg) not in seen:
+                seen.add(("hex", pkg))
+                out.append(fetch("mix", "hex", pkg, f"{pkg}@{ver}", "build", f"{lockname}:{line_no}", sure=False, source=src))
+            continue
+        mg = re.match(r'^\{\s*:git\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"', tup, re.S)
+        if mg:
+            url, rev = mg.group(1), mg.group(2)
+            g = dm.git_ident(url)
+            if g and ("git", strip_port(g)) not in seen:
+                seen.add(("git", strip_port(g)))
+                out.append(fetch("mix", "git", strip_port(g), f"{key_name}@{rev[:8]}", "build", f"{lockname}:{line_no}", sure=False))
+    return out
+
+
+def resolve_mix(repo_dir, label):
+    """mix.exs is executable Elixir code, so only mix.lock is read."""
+    specs = walk(repo_dir, names={"mix.exs"})
+    if not specs:
+        return None
+    res = Result("mix", label)
+    locks = walk(repo_dir, names={"mix.lock"})
+    if not locks:
+        res.gaps.append("Mix has no lockfile (mix.lock); resolving runs mix.exs (Elixir code): "
+                        "not done. Run `mix deps.get` in a checkout you trust")
+        return res
+    for lk in locks:
+        res.ran.append(lk)
+        res.fetches.extend(parse_mix_lock(read(os.path.join(repo_dir, lk)), lk))
+    return res
+
+
+# ------------------------------------------------------------------------------------------ sbt (Scala)
+
+def resolve_sbt(repo_dir, label):
+    """build.sbt is executable Scala code, so only build.sbt.lock (sbt-dependency-lock JSON) is read."""
+    specs = walk(repo_dir, names={"build.sbt"})
+    if not specs:
+        return None
+    res = Result("sbt", label)
+    locks = walk(repo_dir, names={"build.sbt.lock"})
+    if not locks:
+        res.gaps.append("sbt has no lockfile (build.sbt.lock); resolving runs build.sbt (Scala code): "
+                        "not done. Generate build.sbt.lock with sbt-dependency-lock in a checkout you trust")
+        return res
+    seen = set()
+    for lk in locks:
+        try:
+            data = json.loads(read(os.path.join(repo_dir, lk)))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            res.gaps.append(f"{lk}: invalid JSON")
+            continue
+        res.ran.append(lk)
+        items = []
+        if isinstance(data.get("configurations"), dict):
+            for cfg, body in data["configurations"].items():
+                kind = "dev" if cfg.lower() in ("test", "it", "integrationtest") else "build"
+                for art in (body.get("artifacts") if isinstance(body, dict) else None) or []:
+                    if isinstance(art, dict):
+                        items.append((art.get("org"), art.get("name"), art.get("version") or "", kind))
+        for dep in data.get("dependencies") or []:
+            if isinstance(dep, dict):
+                cfgs = dep.get("configurations") or []
+                kind = "dev" if cfgs and all(c.lower() in ("test", "it", "integrationtest") for c in cfgs) else "build"
+                items.append((dep.get("org"), dep.get("name"), dep.get("version") or "", kind))
+        for org, name, ver, kind in items:
+            if not org or not name:
+                continue
+            base = re.sub(r"_(?:2\.\d+|3(?:\.\d+)?)$", "", name)
+            mid = dm.maven_id(org, base)
+            if (mid, kind) in seen:
+                continue
+            seen.add((mid, kind))
+            res.fetches.append(fetch("sbt", "maven", mid, f"{org}:{name}:{ver}" if ver else f"{org}:{name}", kind, lk))
+    return res
+
+
 # ------------------------------------------------------------------------------------------ submodules
 
 def git(args, cwd, timeout=600):
@@ -1155,7 +2006,9 @@ def remote_resource_repo(ref):
 
 # ------------------------------------------------------------------------------------------ mapping
 
-PKG_KIND = {"npm": "npm", "pypi": "pypi", "maven": "maven", "helm": "helm"}
+PKG_KIND = {"npm": "npm", "pypi": "pypi", "maven": "maven", "helm": "helm",
+            "nuget": "nuget", "crates": "crates", "gems": "gems", "composer": "composer",
+            "pub": "pub", "hex": "hex", "conan": "conan", "vcpkg": "vcpkg"}
 
 
 def repo_idents(m, key):
@@ -1238,7 +2091,7 @@ def map_fetch(m, f, app):
         live = {d for d in dsts if not (m.repos[d].get("archived") or m.repos[d].get("fork"))}
         dsts = live or dsts
     names = {}
-    if ns in ("npm", "pypi", "maven"):
+    if ns in ("npm", "pypi", "maven", "nuget", "crates", "gems", "composer", "pub", "hex"):
         names = {d: w for d in sorted(dsts) if (w := namesake(m, f, d))}
         dsts -= set(names)
     return dsts, how, names, own
@@ -1263,7 +2116,7 @@ def outside_why(m, f):
     """Why a fetched identity that no repository provides is the org's, or ''. A package from a
     private registry the map does not know is marked f["private"]: a proxy of the public registry
     serves third-party packages too, so it is reported as unchecked, not as a miss."""
-    if f["ns"] in ("npm", "pypi", "maven") and f["source"] and not dm.public_pkg_registry(f["source"]):
+    if f["ns"] in ("npm", "pypi", "maven", "nuget", "crates", "gems", "composer", "pub", "hex") and f["source"] and not dm.public_pkg_registry(f["source"]):
         hit = org_package_registry(m, f)
         if hit:
             return f"fetched from {f['source']}, a registry the org publishes to ({hit[1] or dm.REGISTRIES_FILE})"
@@ -1308,12 +2161,18 @@ def edge_checked(e, ecos, covered):
     fam = dm.VIA_FAMILY.get(e["via"])
     if fam in ("go", "python") or e["via"] in ("npm", "npm-lock"):
         return {"go": "go", "python": "python"}.get(fam, "npm") in ecos
-    if e["via"] in ("maven", "gradle"):
+    if e["via"] in ("maven", "gradle", "sbt", "cargo", "conan", "vcpkg", "swiftpm", "pub", "mix", "composer"):
         return e["via"] in ecos
+    if e["via"] == "gems":
+        return "bundler" in ecos
+    if e["via"] in ("nuget", "paket"):
+        return "dotnet" in ecos
     if e["via"] == "submodule":
         return "submodule" in ecos
     if e["src"] not in covered:
         return False
+    if e["via"] in ("cmake", "cmake-fetch"):
+        return "cmake" in ecos
     if e["via"] == "image" and re.search(r"(Dockerfile|Containerfile)[^/]*$|\.[Dd]ockerfile$", e["file"] or ""):
         return "docker" in ecos
     return dm.VIA_KIND.get(e["via"]) == "deploy" and "deploy" in ecos
@@ -1614,7 +2473,10 @@ def runtime_pass(m, app, app_dir):
 def resolve_all(m, app, app_dir, ws_dirs, origin, kinds, sets):
     label = compass.short(m, app)
     results = []
-    for fn in (resolve_go, resolve_npm, resolve_python, resolve_maven, resolve_gradle, resolve_docker):
+    for fn in (resolve_go, resolve_npm, resolve_python, resolve_maven, resolve_gradle,
+               resolve_cargo, resolve_bundler, resolve_composer, resolve_dotnet,
+               resolve_cmake, resolve_conan, resolve_vcpkg, resolve_swiftpm,
+               resolve_pub, resolve_mix, resolve_sbt, resolve_docker):
         r = fn(app_dir, label)
         if r:
             results.append(r)
@@ -1628,11 +2490,7 @@ def resolve_all(m, app, app_dir, ws_dirs, origin, kinds, sets):
     return results
 
 
-NOT_RESOLVED = {  # files of ecosystems build-verify has no resolver for
-    "Cargo.toml": "cargo", "Gemfile": "bundler", "composer.json": "composer", "*.csproj": "dotnet",
-    "CMakeLists.txt": "cmake (FetchContent / ExternalProject)", "conanfile.txt": "conan", "vcpkg.json": "vcpkg",
-    "Package.swift": "swiftpm", "pubspec.yaml": "pub", "mix.exs": "mix", "build.sbt": "sbt",
-}
+NOT_RESOLVED = {}  # files of ecosystems build-verify has no resolver for
 
 
 def unsupported(app_dir):
