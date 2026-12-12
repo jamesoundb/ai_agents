@@ -32,6 +32,11 @@
 | PSS002 | medium/low | Pod Security restricted: `allowPrivilegeEscalation: false` or `capabilities.drop: [ALL]` missing (`low` for build workloads, `medium` otherwise) |
 | PSS003 | low | Pod Security restricted: `runAsNonRoot: true` or `seccompProfile.type` (`RuntimeDefault`/`Localhost`) missing |
 | PSS004 | info | Pod Security hardening: writable root filesystem (`readOnlyRootFilesystem` not `true`) |
+| SEC001 | high | unencrypted `Secret` manifest with `data`/`stringData` in YAML, or literal private key / high-confidence token in `ConfigMap` or `env` |
+| SEC002 | medium | secret-looking key/value in `ConfigMap` `data` or literal workload `env` (excluding benign names and placeholder literals) |
+| SEC003 | low | container `envFrom` (`secretRef` or `configMapRef`) exposing all keys into process environment |
+| SEC004 | info | non-system `ConfigMap` missing `immutable: true` |
+| SEC005 | low | workload or `ServiceAccount` without `automountServiceAccountToken: false` (checking `ServiceAccount` inheritance) |
 
 `ADM` rules run only when the reviewed paths include a LimitRange, ResourceQuota or kube-janitor rules
 file for the workload's namespace (for example `k8s-guardrails` output next to the namespace's manifests).

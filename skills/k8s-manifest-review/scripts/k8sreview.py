@@ -43,6 +43,39 @@ DEFAULT_POLICY = {
 }
 WORKLOAD_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Pod", "ReplicaSet"}
 GIB = 1024 ** 3
+SYSTEM_NS = {"kube-system", "kube-public", "kube-node-lease", "gke-managed-system", "gmp-system"}
+_HIGH_SECRET_VAL = re.compile(
+    r"(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}|"
+    r"AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|"
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
+)
+_SEC_KEY_NAME = re.compile(
+    r"(password|passwd|pwd|secret|api[-_]?key|private[-_]?key|access[-_]?key|"
+    r"secret[-_]?key|client[-_]?secret|token|credential|creds|auth[-_]?key|"
+    r"signing[-_]?key|encryption[-_]?key|jwt[-_]?secret|db[-_]?pass)",
+    re.I,
+)
+_SEC_BENIGN_EXACT = {
+    "ca.crt", "tls.crt", "corefile", "index.html", "mode", "config.conf",
+    "kubeconfig.conf", "clusterconfiguration", "kubelet",
+    "public_key", "public-key", "oauth_issuer", "oauth-issuer",
+}
+_SEC_BENIGN_SUFFIX = re.compile(
+    r"(?:^|[_-])(url|uri|host|port|mode|ttl|prefix|suffix|path|dir|file|header|headers|"
+    r"enabled|enable|flag|format|timeout|endpoint|issuer|audience|scope|scopes|"
+    r"algo|algorithm|type|name|provider|domain|region|public[_-]key)$",
+    re.I,
+)
+_SEC_PLACEHOLDER = re.compile(
+    r"^(changeme|replace[-_]?me|placeholder|example|dummy|fake|test|todo|xxx+|redacted|<.*>|\$\{.*\})$|"
+    r"placeholder|changeme|example|your[-_]|not[-_]a[-_]real[-_]secret",
+    re.I,
+)
+
+
+def _is_benign_sec_name(name):
+    low = (name or "").strip().lower()
+    return low in _SEC_BENIGN_EXACT or bool(_SEC_BENIGN_SUFFIX.search(name or ""))
 
 
 def cpu(q):
@@ -111,9 +144,45 @@ def review_doc(doc, file, line, rep, is_build):
     if kind in WORKLOAD_KINDS | {"Service", "ConfigMap", "Secret"} and missing:
         rep.add("COR002", "low", file, line, obj, f"missing required label(s): {', '.join(missing)}", "add labels for ownership and cost allocation")
 
+    if kind == "Secret":
+        is_helm = doc.get("type") == "helm.sh/release.v1" or (labels.get("owner") or "").lower() == "helm"
+        if not is_helm and "sops" not in doc and (doc.get("data") or doc.get("stringData")):
+            rep.add("SEC001", "high", file, line, obj, "unencrypted Secret manifest with literal data/stringData committed in YAML", "replace with ExternalSecret or SealedSecret instead of storing Secret data in Git")
+
+    if kind == "ConfigMap":
+        if ns not in SYSTEM_NS and name not in ("kube-root-ca.crt", "istio-ca-root-cert") and (labels.get("owner") or "").lower() != "helm":
+            if doc.get("immutable") is not True:
+                rep.add("SEC004", "info", file, line, obj, "ConfigMap does not set immutable: true", "set immutable: true for non-mutated config (or version ConfigMap names on updates)")
+        for section in ("data", "binaryData"):
+            for k, v in (doc.get(section) or {}).items():
+                if not isinstance(v, str) or not v.strip() or "{{" in v:
+                    continue
+                if _HIGH_SECRET_VAL.search(v):
+                    rep.add("SEC001", "high", file, line, obj, f"ConfigMap key '{k}' contains a literal private key or high-confidence token", "remove the literal credential from ConfigMap and inject it via ExternalSecret/SealedSecret and secretKeyRef")
+                elif _SEC_KEY_NAME.search(str(k)) and not _is_benign_sec_name(str(k)) and not _SEC_PLACEHOLDER.search(v.strip()):
+                    rep.add("SEC002", "medium", file, line, obj, f"ConfigMap key '{k}' stores a secret-looking literal value", "move sensitive values to a Secret via ExternalSecret/SealedSecret instead of a ConfigMap")
+
     ps = pod_spec_of(doc)
     if ps is None:
         return
+    for c in (ps.get("containers") or []) + (ps.get("initContainers") or []) + (ps.get("ephemeralContainers") or []):
+        cname = c.get("name", "?")
+        for ef in c.get("envFrom") or []:
+            if isinstance(ef, dict):
+                if ef.get("secretRef"):
+                    rep.add("SEC003", "low", file, line, obj, f"container {cname} uses envFrom secretRef '{ef['secretRef'].get('name', '?')}', exposing all Secret keys into env", "mount only required keys via explicit env[].valueFrom.secretKeyRef or a volume")
+                if ef.get("configMapRef"):
+                    rep.add("SEC003", "low", file, line, obj, f"container {cname} uses envFrom configMapRef '{ef['configMapRef'].get('name', '?')}', exposing all ConfigMap keys into env", "mount only required keys via explicit env[].valueFrom.configMapKeyRef")
+        for e in c.get("env") or []:
+            if not isinstance(e, dict) or e.get("valueFrom"):
+                continue
+            ename, eval_ = str(e.get("name") or ""), e.get("value")
+            if not isinstance(eval_, str) or not eval_.strip() or "{{" in eval_:
+                continue
+            if _HIGH_SECRET_VAL.search(eval_):
+                rep.add("SEC001", "high", file, line, obj, f"container {cname} env '{ename}' contains a literal private key or high-confidence token", "remove the literal credential and reference a Secret via valueFrom.secretKeyRef")
+            elif _SEC_KEY_NAME.search(ename) and not _is_benign_sec_name(ename) and not _SEC_PLACEHOLDER.search(eval_.strip()):
+                rep.add("SEC002", "medium", file, line, obj, f"container {cname} env '{ename}' sets a secret-looking literal value", "use valueFrom.secretKeyRef backed by ExternalSecret/SealedSecret instead of a literal env value")
     tier_name = labels.get(P["tier_label"]) or P["default_tier"]
     tier = P["tiers"].get(tier_name)
     total_cpu, total_mem = 0.0, 0.0
@@ -365,6 +434,38 @@ def admission_check(rep):
                     rep.add("ADM004", "high", file, line, obj, f"ResourceQuota {(q.get('metadata') or {}).get('name')} allows persistentvolumeclaims {hard} and {ns} declares {n}: its claim cannot be created or re-created under the quota", "raise the quota's persistentvolumeclaims for claims that must stay, or move the workload out of the build namespace")
 
 
+def hygiene_check(rep):
+    """Cross-object Secret/ConfigMap/ServiceAccount checks (automountServiceAccountToken inheritance)."""
+    sas = {}
+    for doc, file, line in rep.objects:
+        if doc.get("kind") == "ServiceAccount":
+            meta = doc.get("metadata") or {}
+            ns = meta.get("namespace") or "default"
+            name = meta.get("name", "?")
+            sas[(ns, name)] = doc
+            if (meta.get("namespace") not in SYSTEM_NS) and doc.get("automountServiceAccountToken") is not False:
+                rep.add("SEC005", "low", file, line, f"ServiceAccount/{name}", "ServiceAccount does not set automountServiceAccountToken: false", "set automountServiceAccountToken: false unless workloads using this ServiceAccount call the Kubernetes API")
+    for doc, file, line in rep.objects:
+        kind = doc.get("kind")
+        if kind not in WORKLOAD_KINDS:
+            continue
+        meta = doc.get("metadata") or {}
+        if meta.get("namespace") in SYSTEM_NS:
+            continue
+        ps = pod_spec_of(doc)
+        if ps is None:
+            continue
+        ns = meta.get("namespace") or "default"
+        obj = f"{kind}/{meta.get('name', '?')}"
+        pod_auto = ps.get("automountServiceAccountToken")
+        sa_name = ps.get("serviceAccountName") or ps.get("serviceAccount") or "default"
+        sa_doc = sas.get((ns, sa_name))
+        sa_auto = sa_doc.get("automountServiceAccountToken") if sa_doc else None
+        if pod_auto is False or (pod_auto is None and sa_auto is False):
+            continue
+        rep.add("SEC005", "low", file, line, obj, "workload automounts a ServiceAccount token (neither Pod spec nor referenced ServiceAccount sets automountServiceAccountToken: false)", "set automountServiceAccountToken: false on the Pod template or its ServiceAccount if API access is not needed")
+
+
 def external_tools(files, rep):
     """Schema validation: kubeconform (offline, preferred) else kubectl client dry-run (needs a reachable cluster)."""
     kf, kc = shutil.which("kubeconform"), shutil.which("kubectl")
@@ -458,6 +559,7 @@ def main(argv=None):
         elif not a.no_tools:   # schema validation of a file with no kind can only fail
             rep.tools.append({"tool": "schema validation", "file": f, "ok": None, "output": "no Kubernetes object (no kind); not validated"})
     admission_check(rep)
+    hygiene_check(rep)
     if not a.no_tools:
         external_tools(validate, rep)
     seen, uniq = set(), []

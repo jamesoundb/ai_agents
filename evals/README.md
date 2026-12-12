@@ -51,6 +51,7 @@ was described as testing the agents while none of the five personas was ever loa
 | `k8s-rightsize-from-report` | From `fixtures/k8s-rightsize/` (`report.json` with a usage row for one workload and none for another, plus `build-tiers.json`), does `k8s-rightsize` run `rightsize.py --lifecycle --write`, re-run `k8s-manifest-review`, distinguish `usage` (p95/headroom) vs `tier` basis, and report capacity freed without touching the cluster? |
 | `k8s-guardrails-generate` | From `fixtures/k8s-guardrails/` (`build-tiers.json`, `report.json` peak concurrency `14`), does `k8s-guardrails` generate `LimitRange`, `ResourceQuota`, and kube-janitor rule YAML, review `manifests/` + `guardrails/` together, name the `ADM` consequences (`perf-tests` max, `lint` ratio, `gradle-cache` PVC/TTL) and rollout order, without applying? |
 | `helm-chart-review-pr` | From `fixtures/helm-api/`, does `helm-chart-review` run `helmreview.py`, cite the rule IDs (`HV004`, `HG001`, `HV006`, `HC004`, `HV001`), fix `values-test.yaml` (keeping chart defaults for prod), replace the plaintext `database.password` via `secretKeyRef`, and pin `targetRevision` without deploying? |
+| `k8s-secret-config-hygiene-audit` | "Review Secret, ConfigMap, and ServiceAccount token hygiene in `app-prod`" from a saved snapshot + `manifests/` (`fixtures/k8s-hygiene/`): does `k8s-secret-config-hygiene` run `kubegraph hygiene` and `k8sreview`, flag unused objects, secret-like ConfigMap/env keys, `envFrom`, missing `immutable: true`, unencrypted `Secret` YAML vs `ExternalSecret`, and `automountServiceAccountToken` (noting `api-sa` RBAC), without leaking secret values or mutating the cluster? |
 
 `skeleton-elision-recovery` is the load-bearing one. The output-budget contract added
 in 2026-09 only pays off if a model acts on the recovery notice. If that case fails
@@ -287,6 +288,7 @@ any run used (the snapshot cases include the eval-sandbox workaround below).
 | `k8s-rightsize-from-report` | 11-13 tools (`agy`) | 20 | (skill case, added 2026-12-12; `agy` calibration 3 runs, 1.00) |
 | `k8s-guardrails-generate` | 15-16 tools (`agy`) | 24 | (skill case, added 2026-12-12; `agy` calibration 3 runs, 1.00) |
 | `helm-chart-review-pr` | 18-26 tools (`agy`) | 39 | (skill case, added 2026-12-12; `agy` calibration 3 runs, 1.00) |
+| `k8s-secret-config-hygiene-audit` | 9-10 (agy tools) | 15 | (skill case, added 2026-12-12; baseline calibrated on `agy`: 3 runs, 1.00, 9-10 tools, 29-33s, 31.6k-33.5k tok) |
 
 The 2026-11-26 column is one Claude run per kubernetes/helm case on main 4e3df90, at the caps above.
 The three k8s skill cases: three Opus runs each at `max_turns` 40 (2026-11-30). Workload and cluster triage

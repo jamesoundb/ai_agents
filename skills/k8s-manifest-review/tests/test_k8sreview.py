@@ -355,6 +355,128 @@ spec:
         rep = json.loads(buf.getvalue())
         highs = {f["rule"] for f in rep["findings"] if f["severity"] == "high"}
         self.assertFalse(any(r.startswith("PSS") for r in highs), rep["findings"])
+class SecretConfigHygiene(unittest.TestCase):
+    """SEC001-SEC005 manifest hygiene rules and zero-regression checks."""
+
+    def review(self, yaml_text):
+        d = tempfile.mkdtemp(prefix="k8srev-sec-")
+        try:
+            p = os.path.join(d, "manifest.yaml")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(yaml_text)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = kr.main([p, "--json", "--no-tools"])
+            return rc, json.loads(buf.getvalue())
+        finally:
+            shutil.rmtree(d)
+
+    def test_sec001_unencrypted_secret_and_literal_token(self):
+        rc, data = self.review(
+            "apiVersion: v1\nkind: Secret\nmetadata: {name: db-sec, namespace: app}\n"
+            "stringData:\n  password: real-password\n"
+            "---\napiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\n"
+            "metadata: {name: ext-sec, namespace: app}\n"
+            "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: cm, namespace: app}\nimmutable: true\n"
+            "data:\n  key.pem: \"-----BEGIN RSA PRIVATE KEY-----\\nABC\"\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      automountServiceAccountToken: false\n"
+            "      containers:\n        - name: web\n          image: nginx:1.25\n"
+            "          env:\n            - name: GH_TOK\n              value: ghp_1234567890abcdefghij123456\n"
+        )
+        self.assertEqual(rc, 1)
+        sec1 = [f for f in data["findings"] if f["rule"] == "SEC001"]
+        self.assertEqual(len(sec1), 3, data["findings"])
+        self.assertTrue(all(f["severity"] == "high" for f in sec1))
+        self.assertNotIn("ExternalSecret/ext-sec", [f["object"] for f in sec1])
+        self.assertNotIn("ghp_1234567890", json.dumps(sec1))
+        self.assertNotIn("real-password", json.dumps(sec1))
+
+    def test_sec002_secret_like_values_and_benign_placeholders(self):
+        _, data = self.review(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: cfg, namespace: app}\nimmutable: true\n"
+            "data:\n  DB_PASSWORD: prod-secret-value\n  AUTH_URL: https://auth.example.com\n  TOKEN_TTL: \"300\"\n"
+            "  PLACEHOLDER_KEY: changeme\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      automountServiceAccountToken: false\n"
+            "      containers:\n        - name: api\n          image: api:1.0\n"
+            "          env:\n            - name: API_KEY\n              value: live-api-key-999\n"
+            "            - name: DB_PASSWORD\n              value: not-a-real-secret-placeholder\n"
+            "            - name: AUTH_MODE\n              value: oidc\n"
+            "            - name: OAUTH_ISSUER\n              value: https://idp.example.com\n"
+            "            - name: KEY_PREFIX\n              value: pfx_\n"
+            "            - name: PUBLIC_KEY\n              value: ssh-ed25519 AAAA\n"
+        )
+        sec2 = [f for f in data["findings"] if f["rule"] == "SEC002"]
+        self.assertEqual(len(sec2), 2, sec2)
+        self.assertTrue(all(f["severity"] == "medium" for f in sec2))
+        msgs = " ".join(f["message"] for f in sec2)
+        self.assertIn("DB_PASSWORD", msgs)
+        self.assertIn("API_KEY", msgs)
+        for ok_name in ("AUTH_URL", "TOKEN_TTL", "PLACEHOLDER_KEY", "AUTH_MODE", "OAUTH_ISSUER", "KEY_PREFIX", "PUBLIC_KEY"):
+            self.assertNotIn(ok_name, msgs)
+
+    def test_sec003_envfrom_is_low_and_sec004_immutable(self):
+        _, data = self.review(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: mut-cm, namespace: app}\ndata: {LOG_LEVEL: info}\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      automountServiceAccountToken: false\n"
+            "      containers:\n        - name: web\n          image: nginx:1.25\n"
+            "          envFrom:\n            - configMapRef: {name: mut-cm}\n"
+        )
+        sec3 = [f for f in data["findings"] if f["rule"] == "SEC003"]
+        sec4 = [f for f in data["findings"] if f["rule"] == "SEC004"]
+        self.assertEqual(len(sec3), 1)
+        self.assertEqual(sec3[0]["severity"], "low")
+        self.assertEqual(len(sec4), 1)
+        self.assertIn(sec4[0]["severity"], ("info", "low"))
+
+    def test_sec005_sa_automount_inheritance(self):
+        _, data = self.review(
+            "apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: locked-sa, namespace: app}\n"
+            "automountServiceAccountToken: false\n"
+            "---\napiVersion: v1\nkind: ServiceAccount\nmetadata: {name: open-sa, namespace: app}\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: inherits-safe, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      serviceAccountName: locked-sa\n"
+            "      containers: [{name: c, image: app:1.0}]\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: overrides-true, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      serviceAccountName: locked-sa\n      automountServiceAccountToken: true\n"
+            "      containers: [{name: c, image: app:1.0}]\n"
+            "---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: default-open, namespace: app}\n"
+            "spec:\n  template:\n    spec:\n      serviceAccountName: open-sa\n"
+            "      containers: [{name: c, image: app:1.0}]\n"
+        )
+        sec5 = [f for f in data["findings"] if f["rule"] == "SEC005"]
+        objs = [f["object"] for f in sec5]
+        self.assertNotIn("Deployment/inherits-safe", objs)
+        self.assertNotIn("ServiceAccount/locked-sa", objs)
+        self.assertIn("Deployment/overrides-true", objs)
+        self.assertIn("Deployment/default-open", objs)
+        self.assertIn("ServiceAccount/open-sa", objs)
+
+    def test_non_regression_existing_eval_fixtures(self):
+        repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        for rel, extra in (
+            ("evals/fixtures/k8s-builds/manifests", ["--build"]),
+            ("evals/fixtures/k8s-guardrails/manifests/unit-tests-job.yaml", []),
+            ("skills/code-graph/tests/fixture/k8s", []),
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = kr.main([os.path.join(repo, rel), *extra, "--json", "--no-tools"])
+            data = json.loads(buf.getvalue())
+            bad_sec = [f for f in data["findings"] if f["rule"] in ("SEC001", "SEC002")]
+            self.assertEqual(bad_sec, [], f"unexpected SEC001/SEC002 on {rel}: {bad_sec}")
+            if rel == "evals/fixtures/k8s-guardrails/manifests/unit-tests-job.yaml":
+                self.assertEqual(rc, 0, f"{rel} failed gate: {data['findings']}")
+        # helm-api rendered DB_PASSWORD placeholder must not trigger SEC001/SEC002
+        _, helm_data = self.review(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: test-api}\n"
+            "spec:\n  replicas: 2\n  template:\n    spec:\n      containers:\n"
+            "        - name: api\n          image: europe-docker.pkg.dev/acme/api/api:latest\n"
+            "          env:\n            - name: DB_PASSWORD\n              value: \"not-a-real-secret-placeholder\"\n"
+        )
+        self.assertEqual([f for f in helm_data["findings"] if f["rule"] in ("SEC001", "SEC002")], [])
 
 
 if __name__ == "__main__":

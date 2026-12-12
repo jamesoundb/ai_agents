@@ -1760,6 +1760,7 @@ class Graph:
         self.now = self.meta.get("taken_at") or time.time()
         self._raw = {}
         self.manifests = None      # set by open_graph from --repo / the git checkout
+        self.repo_root = None
 
     def raw(self, i):
         if not i:
@@ -4784,6 +4785,50 @@ def _tls_host_covered(host, tls_hosts):
     return False
 
 
+_HYGIENE_BENIGN_EXACT = {
+    "ca.crt", "tls.crt", "corefile", "index.html", "mode", "config.conf",
+    "kubeconfig.conf", "clusterconfiguration", "kubelet",
+    "public_key", "public-key", "oauth_issuer", "oauth-issuer",
+}
+_HYGIENE_BENIGN_SUFFIX = re.compile(
+    r"(?:^|[_-])(url|uri|host|port|mode|ttl|prefix|suffix|path|dir|file|header|headers|"
+    r"enabled|enable|flag|format|timeout|endpoint|issuer|audience|scope|scopes|"
+    r"algo|algorithm|type|name|provider|domain|region|public[_-]key)$",
+    re.I,
+)
+_HYGIENE_CM_KEY = re.compile(
+    r"(password|passwd|pwd|secret|api[-_]?key|private[-_]?key|access[-_]?key|"
+    r"secret[-_]?key|client[-_]?secret|token|credential|creds|auth[-_]?key|"
+    r"signing[-_]?key|encryption[-_]?key|jwt[-_]?secret|db[-_]?pass)",
+    re.I,
+)
+
+
+def _hygiene_benign_name(name):
+    low = (name or "").strip().lower()
+    return low in _HYGIENE_BENIGN_EXACT or bool(_HYGIENE_BENIGN_SUFFIX.search(name or ""))
+
+
+def _hygiene_expected_secret_or_cm(kind, name, obj):
+    md = obj.get("metadata") or {}
+    labels = md.get("labels") or {}
+    ann = md.get("annotations") or {}
+    if (labels.get("owner") or "").lower() == "helm":
+        return True
+    if kind == "Secret":
+        stype = obj.get("type") or ""
+        if stype in ("helm.sh/release.v1", "bootstrap.kubernetes.io/token", "kubernetes.io/service-account-token"):
+            return True
+        if name.startswith(("sh.helm.release.v1.", "bootstrap-token-")):
+            return True
+        if ann.get("kubernetes.io/service-account.name"):
+            return True
+    elif kind == "ConfigMap":
+        if name in ("kube-root-ca.crt", "istio-ca-root-cert"):
+            return True
+    return False
+
+
 def q_ingress(g, a):
     """Audit Ingresses, Gateway API (Gateway, HTTPRoute, GRPCRoute, GatewayClass), backend Services and
     ports, TLS Secrets (metadata only, never tls.key), and cert-manager Certificates/Issuers."""
@@ -5197,6 +5242,207 @@ def q_ingress(g, a):
             print(f"  ... {len(findings) - a.max_rows} more (--max-rows N or --all)")
     print("next: inspect a specific object with `why Ingress/NS/NAME` or edit the manifests named above; "
           "never mutate the live cluster or dump tls.key")
+def _repo_secret_doc_info(repo_dir, rel, kline):
+    """Inspect a Secret YAML document in --repo to detect Helm templates or SOPS encryption without printing values."""
+    if not repo_dir or not kline:
+        return {"templated": False, "sops": False, "helm_release": False}
+    p = os.path.join(repo_dir, rel)
+    try:
+        with open(p, errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return {"templated": False, "sops": False, "helm_release": False}
+    start = max(0, kline - 1)
+    while start > 0 and not lines[start - 1].startswith("---"):
+        start -= 1
+    end = max(0, kline - 1)
+    while end < len(lines) and not lines[end].startswith("---"):
+        end += 1
+    doc_lines = lines[start:end]
+    text = "\n".join(doc_lines)
+    return {
+        "templated": "{{" in text,
+        "sops": any(l.startswith("sops:") for l in doc_lines),
+        "helm_release": "helm.sh/release.v1" in text,
+    }
+
+
+def q_hygiene(g, a):
+    """Secret and ConfigMap hygiene without reading or storing Secret values."""
+    header(g)
+    errs = g.meta.get("errors") or []
+    excl = set(g.meta.get("exclude") or [])
+    sec_errs = [e for e in errs if e.startswith("secrets:") or "secrets" in e.lower()]
+    has_secrets = any(n[1] == "Secret" and n[6] != "missing" for n in g.nodes.values())
+    if "secrets" in excl or sec_errs or not has_secrets:
+        why_skip = "; ".join(sec_errs[:2]) if sec_errs else (
+            "excluded (--exclude secrets)" if "secrets" in excl else "no Secret objects in snapshot"
+        )
+        print(f"not collected: secrets ({why_skip}); Secret checks are incomplete")
+
+    nss = set(a.namespace or [])
+    in_ns = (lambda ns: ns in nss) if nss else (lambda ns: bool(ns) and ns not in SYSTEM_NS)
+
+    # ServiceAccounts and their RBAC bindings (for SA automount checks & SA secret references)
+    sa_map = {}
+    sa_bindings = {}
+    sa_referenced_secrets = set()
+    for i, n in sorted(g.nodes.items()):
+        if n[1] != "ServiceAccount":
+            continue
+        o = g.raw(i)
+        sa_map[(n[3], n[4])] = (i, o)
+        binds = [s for s, t, _d in g.inn.get(i, []) if t == "binds"]
+        if binds:
+            sa_bindings[i] = binds
+        for ref_list in (o.get("secrets") or [], o.get("imagePullSecrets") or []):
+            for ref in ref_list:
+                if isinstance(ref, dict) and ref.get("name"):
+                    sa_referenced_secrets.add((n[3], ref["name"]))
+
+    # Representative workload pod specs: Pods first (grouped by top owner) to catch ephemeralContainers,
+    # then top workloads without Pods (e.g. scaled to 0).
+    workloads = {}
+    for i, n in sorted(g.nodes.items()):
+        if n[1] == "Pod" and in_ns(n[3]):
+            r = g.root(i)
+            if r not in workloads:
+                workloads[r] = (n[3], g.raw(i).get("spec") or {})
+    for i, n in sorted(g.nodes.items()):
+        if n[1] in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob") and in_ns(n[3]):
+            if i not in workloads:
+                sp = podspec_of(n[1], g.raw(i))
+                if sp:
+                    workloads[i] = (n[3], sp)
+
+    unused_rows = []
+    secret_key_rows = []
+    envfrom_rows = []
+    mutable_rows = []
+    repo_secret_rows = []
+    safe_secret_crs = []
+    automount_rows = []
+
+    # 1, 2 (ConfigMap dataKeys), 4 (missing immutable: true)
+    for i, n in sorted(g.nodes.items()):
+        kind, _grp, ns, name = n[1], n[2], n[3], n[4]
+        if kind not in ("Secret", "ConfigMap") or not in_ns(ns) or n[6] == "missing":
+            continue
+        o = g.raw(i)
+        if _hygiene_expected_secret_or_cm(kind, name, o):
+            continue
+        loc = where(g, i)
+        loc_s = f"  ({loc})" if loc else ""
+        users = [s for s, t, _d in g.inn.get(i, []) if t == "uses"]
+        if kind == "Secret" and (ns, name) in sa_referenced_secrets:
+            users.append("ServiceAccount")
+        if not users:
+            unused_rows.append(f"{i}  no incoming workload/Ingress references{loc_s}")
+        if kind == "ConfigMap":
+            suspicious = [k for k in (o.get("dataKeys") or []) if _HYGIENE_CM_KEY.search(k) and not _hygiene_benign_name(k)]
+            if suspicious:
+                secret_key_rows.append(
+                    f"{i}  ConfigMap dataKeys look secret-like: {', '.join(suspicious)}{loc_s}"
+                )
+        if o.get("immutable") is not True:
+            mutable_rows.append(f"{i}  missing immutable: true{loc_s}")
+
+    # 2 (Pod literal env == "<redacted>"), 3 (envFrom), 6 (automountServiceAccountToken)
+    for r, (ns, sp) in sorted(workloads.items()):
+        loc = where(g, r)
+        loc_s = f"  ({loc})" if loc else ""
+        containers = (sp.get("containers") or []) + (sp.get("initContainers") or []) + (sp.get("ephemeralContainers") or [])
+        for c in containers:
+            cname = c.get("name") or "?"
+            for e in c.get("env") or []:
+                ename = str(e.get("name") or "")
+                if "value" in e and not e.get("valueFrom") and e.get("value") == "<redacted>" and not _hygiene_benign_name(ename):
+                    secret_key_rows.append(
+                        f"{r}  container {cname} literal env {ename}=<redacted> (use secretKeyRef instead){loc_s}"
+                    )
+            for ef in c.get("envFrom") or []:
+                if ef.get("secretRef"):
+                    sname = ef["secretRef"].get("name") or "?"
+                    envfrom_rows.append(
+                        f"{r}  container {cname} envFrom secretRef {ns}/{sname} injects all keys into env (prefer explicit secretKeyRef){loc_s}"
+                    )
+                if ef.get("configMapRef"):
+                    cmname = ef["configMapRef"].get("name") or "?"
+                    envfrom_rows.append(
+                        f"{r}  container {cname} envFrom configMapRef {ns}/{cmname} injects all keys into env{loc_s}"
+                    )
+
+        sa_name = sp.get("serviceAccountName") or sp.get("serviceAccount") or "default"
+        pod_auto = sp.get("automountServiceAccountToken")
+        sa_id, sa_obj = sa_map.get((ns, sa_name), ("", {}))
+        sa_auto = sa_obj.get("automountServiceAccountToken")
+        if not (pod_auto is False or (pod_auto is None and sa_auto is False)):
+            binds = sa_bindings.get(sa_id, []) if sa_id else []
+            if binds:
+                note = f"SA {sa_name} has RBAC bindings ({', '.join(sorted(binds)[:3])}); verify API access needed"
+            else:
+                note = f"SA {sa_name} has no RBAC bindings — set automountServiceAccountToken: false"
+            automount_rows.append(f"{r}  automounts ServiceAccount token ({note}){loc_s}")
+
+    # Standalone ServiceAccounts lacking automountServiceAccountToken: false
+    for (ns, _name), (sa_id, sa_obj) in sorted(sa_map.items()):
+        if not in_ns(ns):
+            continue
+        if sa_obj.get("automountServiceAccountToken") is not False:
+            binds = sa_bindings.get(sa_id, [])
+            bnote = f" (RBAC bindings: {', '.join(sorted(binds)[:3])})" if binds else " (no RBAC bindings)"
+            loc = where(g, sa_id)
+            loc_s = f"  ({loc})" if loc else ""
+            automount_rows.append(f"{sa_id}  automountServiceAccountToken not false{bnote}{loc_s}")
+
+    # 5. Unencrypted Secret manifests in --repo vs ExternalSecret / SealedSecret
+    if g.manifests is None:
+        repo_note = "(no repository scanned: pass --repo DIR to check YAML for unencrypted Secret manifests)"
+    else:
+        repo_note = None
+        for key, docs in sorted((k, v) for k, v in g.manifests.items() if k[0] == "#doc"):
+            rel = key[1]
+            for kind, name, ns, kline in docs:
+                if nss and ns and ns not in nss:
+                    continue
+                if kind == "Secret":
+                    info = _repo_secret_doc_info(g.repo_root, rel, kline)
+                    if info["sops"] or info["helm_release"] or info["templated"]:
+                        continue
+                    repo_secret_rows.append(
+                        f"{rel}:{kline}  unencrypted Secret/{ns or '?'}/{name or '?'} in repo YAML "
+                        f"(use ExternalSecret, SealedSecret, or Secret Manager)"
+                    )
+                elif kind in ("ExternalSecret", "SealedSecret"):
+                    safe_secret_crs.append(f"{rel}:{kline} {kind}/{ns or '?'}/{name or '?'}")
+
+    sections = [
+        ("unused Secrets and ConfigMaps", unused_rows),
+        ("secret-like keys in ConfigMaps or literal Pod env", secret_key_rows),
+        ("envFrom over-exposure", envfrom_rows),
+        ("missing immutable: true on ConfigMaps/Secrets", mutable_rows),
+        ("unencrypted Secret manifests in repo", repo_secret_rows),
+        ("automounted ServiceAccount tokens", automount_rows),
+    ]
+    total = sum(len(r) for _, r in sections)
+    scope_desc = f" in {', '.join(sorted(nss))}" if nss else " (non-system namespaces)"
+    print(f"hygiene: {total} finding(s){scope_desc}")
+    for title, rows in sections:
+        if title == "unencrypted Secret manifests in repo" and repo_note:
+            print(f"\n{title}: {repo_note}")
+            continue
+        print(f"\n{title}: {len(rows)}" if rows else f"\n{title}: none")
+        for r in rows[:a.max_rows]:
+            print("  " + r)
+        if len(rows) > a.max_rows:
+            print(f"  ... {len(rows) - a.max_rows} more (--max-rows N)")
+        if title == "unencrypted Secret manifests in repo" and safe_secret_crs:
+            print(f"  safe secret CRs in repo ({len(safe_secret_crs)}): {', '.join(safe_secret_crs[:a.max_rows])}")
+    print("\nLimits: snapshot retains Secret and ConfigMap key names (dataKeys) only, never values; "
+          "value-level scanning of ConfigMap data and literal manifests requires k8s-manifest-review on --repo YAML.")
+    print("next: replace unencrypted Secret manifests with ExternalSecret/SealedSecret, move secret-like env/ConfigMap "
+          "keys to secretKeyRef, replace envFrom with explicit keys, and set immutable: true / automountServiceAccountToken: false "
+          "in the manifests named above")
 
 
 # --------------------------------------------------------------------------- CLI
@@ -5301,7 +5547,9 @@ def main(argv=None):
 
                           ("scaling", q_scaling, "autoscaling and PDB audit: HPAs, VPAs, PDBs, multi-replica resilience"),
 
-                          ("ingress", q_ingress, "audit Ingress, Gateway API, backend Services/ports, TLS Secrets and Certificates")):
+                          ("ingress", q_ingress, "audit Ingress, Gateway API, backend Services/ports, TLS Secrets and Certificates"),
+
+                          ("hygiene", q_hygiene, "Secret and ConfigMap hygiene: unused objects, secret-like keys, envFrom, immutability, repo Secrets, SA automount")):
         sp = sub.add_parser(name, parents=[q], help=hlp)
         sp.set_defaults(fn=fn)
         if name in ("why", "show", "used-by"):
@@ -5348,14 +5596,15 @@ def main(argv=None):
         cmd_snapshot(a)
         return 0
     defaults = {"health": CAP_GROUPS, "find": CAP_FIND, "events": 30, "tree": 30, "used-by": 25, "overview": 30, "waste": 25,
-                "rbac": 25, "pss": 25, "netpol": 25, "scaling": 25, "ingress": 25}
+                "rbac": 25, "pss": 25, "netpol": 25, "scaling": 25, "ingress": 25, "hygiene": 25}
     a.max_rows = a.max_rows or (10 ** 6 if a.all else defaults.get(a.cmd, CAP_GROUPS))
     a.cap = 10 ** 6 if a.all else CAP_LIST
     a.events = 10 ** 6 if a.all else CAP_EVENTS
     a.scope = None
     g = open_graph(a)
-    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss", "scaling", "ingress") and not a.no_repo:
+    if a.cmd in ("why", "show", "reach", "netpol", "upgrade", "rbac", "pss", "scaling", "ingress", "hygiene") and not a.no_repo:
         root = repo_root(a.repo)
+        g.repo_root = root
         g.manifests = scan_manifests(root) if root else None
     try:
         a.fn(g, a)

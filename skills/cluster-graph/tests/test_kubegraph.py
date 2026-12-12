@@ -2129,5 +2129,182 @@ class IngressTls(unittest.TestCase):
         self.assertIn("shop-frontend", out)
 
 
+
+class Hygiene(unittest.TestCase):
+    """`hygiene`: Secret and ConfigMap hygiene without reading or storing Secret values."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="kubegraph-hygiene-")
+        cls.snap = os.path.join(cls.tmp, "snap")
+        shutil.copytree(FIXTURE, cls.snap)
+
+        def write(name, items, append=False):
+            p = os.path.join(cls.snap, name)
+            data = {"kind": "List", "items": []}
+            if append and os.path.exists(p):
+                with open(p) as f:
+                    data = json.load(f)
+            data["items"] += items
+            with open(p, "w") as f:
+                json.dump(data, f)
+
+        write("secrets.json", [
+            {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+             "metadata": {"name": "unused-secret", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "data": {"token": "c3VwZXJfc2VjcmV0X3B3"}},
+            {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "immutable": True,
+             "metadata": {"name": "used-secret", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "data": {"api_key": "bGl2ZV9zZWNyZXQ="}},
+            {"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/service-account-token",
+             "metadata": {"name": "sa-tok-abc", "namespace": "app",
+                          "annotations": {"kubernetes.io/service-account.name": "api-sa"},
+                          "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "data": {"token": "dG9r"}},
+        ], append=True)
+        write("configmaps.json", [
+            {"apiVersion": "v1", "kind": "ConfigMap",
+             "metadata": {"name": "unused-cm", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "data": {"DB_PASSWORD": "super_secret_pw", "AUTH_URL": "https://auth.example.com", "TOKEN_TTL": "3600"}},
+            {"apiVersion": "v1", "kind": "ConfigMap", "immutable": True,
+             "metadata": {"name": "benign-cm", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "data": {"AUTH_URL": "https://auth.example.com", "AUTH_MODE": "oidc", "TOKEN_TTL": "60",
+                      "KEY_PREFIX": "v1", "PUBLIC_KEY": "ssh-ed25519 AAAA", "OAUTH_ISSUER": "https://idp.example.com",
+                      "ca.crt": "PEM", "Corefile": ".:53", "index.html": "ok", "mode": "prod", "config.conf": "a=1"}},
+        ], append=True)
+        write("serviceaccounts.json", [
+            {"apiVersion": "v1", "kind": "ServiceAccount", "automountServiceAccountToken": False,
+             "metadata": {"name": "hardened-sa", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"}},
+            {"apiVersion": "v1", "kind": "ServiceAccount",
+             "metadata": {"name": "api-sa", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"}},
+        ], append=True)
+        write("roles.rbac.authorization.k8s.io.json", [
+            rbac_obj("Role", "pod-reader", "app", rules=[{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]),
+        ], append=True)
+        write("rolebindings.rbac.authorization.k8s.io.json", [
+            binding("RoleBinding", "api-sa-read", "Role", "pod-reader", ["sa:app/api-sa"], ns="app"),
+        ], append=True)
+        write("deployments.apps.json", [
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "api", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "api"}},
+                      "template": {"metadata": {"labels": {"app": "api"}},
+                                   "spec": {"serviceAccountName": "api-sa",
+                                            "containers": [{"name": "api", "image": "app:1.0",
+                                                            "envFrom": [{"secretRef": {"name": "used-secret"}},
+                                                                        {"configMapRef": {"name": "benign-cm"}}],
+                                                            "env": [{"name": "API_TOKEN", "value": "live_secret"},
+                                                                    {"name": "AUTH_URL", "value": "https://auth.example.com"},
+                                                                    {"name": "AUTH_MODE", "value": "oidc"},
+                                                                    {"name": "TOKEN_TTL", "value": "300"},
+                                                                    {"name": "KEY_PREFIX", "value": "k_"},
+                                                                    {"name": "PUBLIC_KEY", "value": "pub"},
+                                                                    {"name": "OAUTH_ISSUER", "value": "https://idp"}]}]}}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "worker", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "worker"}},
+                      "template": {"metadata": {"labels": {"app": "worker"}},
+                                   "spec": {"serviceAccountName": "hardened-sa",
+                                            "containers": [{"name": "worker", "image": "worker:1.0"}]}}}},
+            {"apiVersion": "apps/v1", "kind": "Deployment",
+             "metadata": {"name": "override-pod", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z"},
+             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "override-pod"}},
+                      "template": {"metadata": {"labels": {"app": "override-pod"}},
+                                   "spec": {"serviceAccountName": "hardened-sa", "automountServiceAccountToken": True,
+                                            "containers": [{"name": "c", "image": "worker:1.0"}]}}}},
+        ], append=True)
+        write("pods.json", [
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "api-1", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z",
+                          "ownerReferences": [{"kind": "Deployment", "name": "api", "uid": ""}]},
+             "spec": {"serviceAccountName": "api-sa",
+                      "containers": [{"name": "api", "image": "app:1.0",
+                                      "envFrom": [{"secretRef": {"name": "used-secret"}},
+                                                  {"configMapRef": {"name": "benign-cm"}}],
+                                      "env": [{"name": "API_TOKEN", "value": "live_secret"},
+                                              {"name": "AUTH_URL", "value": "https://auth.example.com"},
+                                              {"name": "AUTH_MODE", "value": "oidc"},
+                                              {"name": "TOKEN_TTL", "value": "300"},
+                                              {"name": "KEY_PREFIX", "value": "k_"},
+                                              {"name": "PUBLIC_KEY", "value": "pub"},
+                                              {"name": "OAUTH_ISSUER", "value": "https://idp"}]}]}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "worker-1", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z",
+                          "ownerReferences": [{"kind": "Deployment", "name": "worker", "uid": ""}]},
+             "spec": {"serviceAccountName": "hardened-sa",
+                      "containers": [{"name": "worker", "image": "worker:1.0"}]}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "override-pod-1", "namespace": "app", "creationTimestamp": "2026-10-01T00:00:00Z",
+                          "ownerReferences": [{"kind": "Deployment", "name": "override-pod", "uid": ""}]},
+             "spec": {"serviceAccountName": "hardened-sa", "automountServiceAccountToken": True,
+                      "containers": [{"name": "c", "image": "worker:1.0"}]}},
+        ], append=True)
+
+        cls.db = os.path.join(cls.tmp, "h.db")
+        rc, out = run("snapshot", "--from", cls.snap, "--db", cls.db)
+        assert rc == 0, out
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(cls.repo)
+        with open(os.path.join(cls.repo, "secrets.yaml"), "w") as f:
+            f.write("apiVersion: v1\nkind: Secret\nmetadata:\n  name: unused-secret\n  namespace: app\n"
+                    "data:\n  token: dG9r\n"
+                    "---\napiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\n"
+                    "metadata:\n  name: used-secret\n  namespace: app\n"
+                    "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  namespace: app\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_hygiene_findings_and_benign_exclusions(self):
+        rc, out = run("hygiene", "-n", "app", "--db", self.db, "--no-refresh", "--repo", self.repo)
+        self.assertEqual(rc, 0, out)
+        # Unused Secret & ConfigMap, excluding SA token secret
+        self.assertIn("Secret/app/unused-secret", out)
+        self.assertIn("ConfigMap/app/unused-cm", out)
+        self.assertNotIn("Secret/app/sa-tok-abc", out)
+        self.assertNotIn("ConfigMap/app/benign-cm", out.split("unused")[1].split("\n\n")[0])
+        # Secret-like key in ConfigMap & literal Pod env, excluding benign names
+        self.assertIn("DB_PASSWORD", out)
+        self.assertIn("API_TOKEN", out)
+        for benign in ("AUTH_URL", "AUTH_MODE", "TOKEN_TTL", "KEY_PREFIX", "PUBLIC_KEY", "OAUTH_ISSUER",
+                       "ca.crt", "Corefile", "index.html", "config.conf"):
+            self.assertNotIn(benign, out)
+        # envFrom over-exposure
+        self.assertIn("envFrom", out)
+        self.assertIn("used-secret", out)
+        # Missing immutable: true on unused-secret & unused-cm, not on immutable benign-cm/used-secret
+        imm_sec = out.split("immutable")[1]
+        self.assertIn("ConfigMap/app/unused-cm", imm_sec)
+        self.assertNotIn("ConfigMap/app/benign-cm", imm_sec.split("\n\n")[0])
+        # Unencrypted repo Secret manifest vs ExternalSecret
+        self.assertIn("secrets.yaml:2", out)
+        self.assertIn("ExternalSecret", out)
+        # SA automount inheritance: api (api-sa with RBAC) & override-pod flagged; worker (hardened-sa) NOT flagged
+        sa_sec = out.split("\nautomounted ServiceAccount tokens:")[1]
+        self.assertIn("Deployment/app/api", sa_sec)
+        self.assertIn("Deployment/app/override-pod", sa_sec)
+        self.assertNotIn("Deployment/app/worker", sa_sec.split("Limits:")[0])
+        # Limits note & secret values never stored/printed
+        self.assertIn("Limits:", out)
+        self.assertIn("dataKeys", out)
+        self.assertIn("k8s-manifest-review", out)
+        dump = "\n".join(r[0] or "" for r in sqlite3.connect(self.db).execute("SELECT raw FROM nodes"))
+        for secret_val in ("live_secret", "super_secret_pw", "c3VwZXJfc2VjcmV0X3B3", "bGl2ZV9zZWNyZXQ"):
+            self.assertNotIn(secret_val, dump)
+            self.assertNotIn(secret_val, out)
+
+    def test_hygiene_from_dir_offline_and_not_collected(self):
+        nosnap = os.path.join(self.tmp, "nosec")
+        shutil.copytree(FIXTURE, nosnap)
+        os.remove(os.path.join(nosnap, "secrets.json"))
+        rc, out = run("hygiene", "--from", nosnap, "--no-repo")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("not collected: secrets", out)
+        rc2, out2 = run("hygiene", "--from", FIXTURE, "--no-repo")
+        self.assertEqual(rc2, 0, out2)
+        self.assertIn("Limits:", out2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

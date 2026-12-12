@@ -1,0 +1,239 @@
+{
+  "append": {
+    "namespaces.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+          "name": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "status": {"phase": "Active"}
+      }
+    ],
+    "secrets.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "dataKeys": ["token"],
+        "metadata": {
+          "name": "legacy-unused-secret",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "immutable": true,
+        "dataKeys": ["password"],
+        "metadata": {
+          "name": "api-db-secret",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      }
+    ],
+    "configmaps.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "dataKeys": ["AUTH_URL", "DB_PASSWORD"],
+        "metadata": {
+          "name": "unused-app-config",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "immutable": true,
+        "dataKeys": ["LOG_LEVEL", "TOKEN_TTL"],
+        "metadata": {
+          "name": "api-settings",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      }
+    ],
+    "serviceaccounts.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "ServiceAccount",
+        "metadata": {
+          "name": "api-sa",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "ServiceAccount",
+        "automountServiceAccountToken": false,
+        "metadata": {
+          "name": "worker-sa",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        }
+      }
+    ],
+    "roles.rbac.authorization.k8s.io.json": [
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "Role",
+        "metadata": {
+          "name": "pod-reader",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "rules": [
+          {
+            "apiGroups": [""],
+            "resources": ["pods"],
+            "verbs": ["get", "list"]
+          }
+        ]
+      }
+    ],
+    "rolebindings.rbac.authorization.k8s.io.json": [
+      {
+        "apiVersion": "rbac.authorization.k8s.io/v1",
+        "kind": "RoleBinding",
+        "metadata": {
+          "name": "api-read-pods",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "roleRef": {
+          "apiGroup": "rbac.authorization.k8s.io",
+          "kind": "Role",
+          "name": "pod-reader"
+        },
+        "subjects": [
+          {
+            "kind": "ServiceAccount",
+            "namespace": "app-prod",
+            "name": "api-sa"
+          }
+        ]
+      }
+    ],
+    "deployments.apps.json": [
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "name": "billing-api",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "spec": {
+          "replicas": 2,
+          "selector": {"matchLabels": {"app": "billing-api"}},
+          "template": {
+            "metadata": {"labels": {"app": "billing-api"}},
+            "spec": {
+              "serviceAccountName": "api-sa",
+              "containers": [
+                {
+                  "name": "api",
+                  "image": "europe-docker.pkg.dev/acme/billing/api:1.4.2",
+                  "envFrom": [
+                    {"secretRef": {"name": "api-db-secret"}},
+                    {"configMapRef": {"name": "api-settings"}}
+                  ],
+                  "env": [
+                    {"name": "STRIPE_API_KEY", "value": "<redacted>"},
+                    {"name": "OAUTH_ISSUER", "value": "<redacted>"}
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "status": {"replicas": 2, "readyReplicas": 2, "availableReplicas": 2}
+      },
+      {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {
+          "name": "batch-worker",
+          "namespace": "app-prod",
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "spec": {
+          "replicas": 1,
+          "selector": {"matchLabels": {"app": "batch-worker"}},
+          "template": {
+            "metadata": {"labels": {"app": "batch-worker"}},
+            "spec": {
+              "serviceAccountName": "worker-sa",
+              "containers": [
+                {
+                  "name": "worker",
+                  "image": "europe-docker.pkg.dev/acme/billing/worker:1.4.2"
+                }
+              ]
+            }
+          }
+        },
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+      }
+    ],
+    "pods.json": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "name": "billing-api-7f8b-xyz",
+          "namespace": "app-prod",
+          "labels": {"app": "billing-api"},
+          "ownerReferences": [{"kind": "Deployment", "name": "billing-api", "uid": ""}],
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "spec": {
+          "serviceAccountName": "api-sa",
+          "containers": [
+            {
+              "name": "api",
+              "image": "europe-docker.pkg.dev/acme/billing/api:1.4.2",
+              "envFrom": [
+                {"secretRef": {"name": "api-db-secret"}},
+                {"configMapRef": {"name": "api-settings"}}
+              ],
+              "env": [
+                {"name": "STRIPE_API_KEY", "value": "<redacted>"},
+                {"name": "OAUTH_ISSUER", "value": "<redacted>"}
+              ]
+            }
+          ]
+        },
+        "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}
+      },
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "name": "batch-worker-6d4c-abc",
+          "namespace": "app-prod",
+          "labels": {"app": "batch-worker"},
+          "ownerReferences": [{"kind": "Deployment", "name": "batch-worker", "uid": ""}],
+          "creationTimestamp": "2026-10-08T15:56:28Z"
+        },
+        "spec": {
+          "serviceAccountName": "worker-sa",
+          "containers": [
+            {
+              "name": "worker",
+              "image": "europe-docker.pkg.dev/acme/billing/worker:1.4.2"
+            }
+          ]
+        },
+        "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}
+      }
+    ]
+  }
+}
