@@ -2531,5 +2531,167 @@ class HealthRuleAdditions(unittest.TestCase):
         self.assertEqual(b.health["StatefulSet/app/db"][:2], ("warn", "RolloutStuck"))
 
 
+class DiscoveryFields(unittest.TestCase):
+    """Tests for ConfigMap redacted data, pod annotations/timestamps, and node pool/machine bulk views."""
+
+    def _run_cmd(self, items, argv, now=1_797_256_800.0):
+        res = [
+            {"kind": "ConfigMap", "group": "", "name": "configmaps", "namespaced": True, "short": ["cm"]},
+            {"kind": "Secret", "group": "", "name": "secrets", "namespaced": True, "short": []},
+            {"kind": "Pod", "group": "", "name": "pods", "namespaced": True, "short": ["po"]},
+            {"kind": "Node", "group": "", "name": "nodes", "namespaced": False, "short": ["no"]},
+        ]
+        b = kg.Builder(res, now)
+        b.add_items([kg.sanitize(json.loads(json.dumps(it))) for it in items])
+        b.link()
+        b.node_requests()
+        with tempfile.TemporaryDirectory() as td:
+            db = os.path.join(td, "test.db")
+            b.write(db, {"context": "test", "taken_at": now, "kube_version": "v1.31.0", "errors": []})
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = kg.main(argv + ["--db", db, "--no-refresh", "--no-repo"])
+            return rc, buf.getvalue(), db
+
+    def test_configmap_data_retained_redacted_and_shown(self):
+        ca_status = (
+            "Cluster-autoscaler status at 2026-12-14 09:00:00:\n"
+            "Cluster-wide:\n"
+            "  Health:      Healthy (ready=5 unready=0)\n"
+            "  ScaleUp:     NoActivity\n"
+            "  ScaleDown:   NoCandidates\n"
+        )
+        items = [
+            {"apiVersion": "v1", "kind": "ConfigMap",
+             "metadata": {"name": "cluster-autoscaler-status", "namespace": "kube-system",
+                          "creationTimestamp": "2026-12-14T08:00:00Z"},
+             "data": {"status": ca_status}},
+            {"apiVersion": "v1", "kind": "ConfigMap",
+             "metadata": {"name": "app-cfg", "namespace": "app",
+                          "creationTimestamp": "2026-12-14T08:00:00Z"},
+             "data": {
+                 "LOG_LEVEL": "debug",
+                 "TOKEN_TTL": "3600",
+                 "DB_PASSWORD": "hunter2_cm_secret",
+                 "app.yaml": (
+                     "mode: prod\n"
+                     "token_ttl: 60\n"
+                     "password: inline_secret_val\n"
+                     "gh: ghp_123456789012345678901234567890\n"
+                 ),
+                 "key.txt": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n",
+                 "huge.txt": "x" * 12000,
+             }},
+            {"apiVersion": "v1", "kind": "ConfigMap",
+             "metadata": {"name": "kube-root-ca.crt", "namespace": "app"},
+             "data": {"ca.crt": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}},
+            {"apiVersion": "v1", "kind": "Secret",
+             "metadata": {"name": "db-sec", "namespace": "app"},
+             "data": {"password": "c2VjcmV0X3ZhbA=="}},
+        ]
+        rc, out, db = self._run_cmd(items, ["show", "cm/cluster-autoscaler-status", "-n", "kube-system"])
+        self.assertEqual(rc, 0)
+        self.assertIn("Health:      Healthy", out)
+        self.assertIn("ScaleDown:   NoCandidates", out)
+
+        rc2, out2, _ = self._run_cmd(items, ["show", "cm/app-cfg", "-n", "app"])
+        self.assertEqual(rc2, 0)
+        self.assertIn("LOG_LEVEL: debug", out2)
+        self.assertIn("TOKEN_TTL: 3600", out2)
+        self.assertIn("DB_PASSWORD: <redacted>", out2)
+        self.assertIn("mode: prod", out2)
+        self.assertIn("token_ttl: 60", out2)
+        self.assertNotIn("hunter2_cm_secret", out2)
+        self.assertNotIn("inline_secret_val", out2)
+        self.assertNotIn("ghp_123456789012345678901234567890", out2)
+        self.assertNotIn("MIIEowIBAAKCAQEA", out2)
+        self.assertIn("<truncated", out2)
+
+        # Verify raw DB never stores Secret values or leaked ConfigMap secrets, and skips kube-root-ca.crt
+        cm_ca = kg.sanitize({"apiVersion": "v1", "kind": "ConfigMap",
+                             "metadata": {"name": "kube-root-ca.crt", "namespace": "app"},
+                             "data": {"ca.crt": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}})
+        self.assertEqual(cm_ca["dataKeys"], ["ca.crt"])
+        self.assertNotIn("cmData", cm_ca)
+        sec = kg.sanitize({"apiVersion": "v1", "kind": "Secret",
+                           "metadata": {"name": "db-sec", "namespace": "app"},
+                           "data": {"password": "c2VjcmV0X3ZhbA=="}})
+        self.assertNotIn("cmData", sec)
+        self.assertNotIn("data", sec)
+
+    def test_show_and_find_wide_pod_annotations_and_timestamps(self):
+        items = [
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "run-1", "namespace": "platinum-tests",
+                          "creationTimestamp": "2026-12-14T08:00:00Z",
+                          "annotations": {
+                              "janitor/ttl": "6h",
+                              kg.LAST_APPLIED: '{"kind":"Pod"}',
+                          }},
+             "spec": {"nodeName": "sqa-sst-platinum-a", "containers": [{"name": "c", "image": "busybox"}]},
+             "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}},
+            {"apiVersion": "v1", "kind": "Pod",
+             "metadata": {"name": "run-2", "namespace": "sqa-sst",
+                          "creationTimestamp": "2026-12-14T02:00:00Z",
+                          "annotations": {"janitor/ttl": "12h"}},
+             "spec": {"nodeName": "sqa-sst-platinum-b", "containers": [{"name": "c", "image": "busybox"}]},
+             "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}},
+        ]
+        rc, out, _ = self._run_cmd(items, ["show", "pod/run-1", "-n", "platinum-tests"])
+        self.assertEqual(rc, 0)
+        self.assertIn("2026-12-14T08:00:00Z", out)
+        self.assertIn("janitor/ttl=6h", out)
+        self.assertNotIn("<dropped>", out)
+
+        rc2, out2, _ = self._run_cmd(items, ["find", "--kind", "pod", "-n", "platinum-tests", "-n", "sqa-sst", "--wide"])
+        self.assertEqual(rc2, 0)
+        self.assertIn("Pod/platinum-tests/run-1", out2)
+        self.assertIn("2026-12-14T08:00:00Z", out2)
+        self.assertIn("janitor/ttl=6h", out2)
+        self.assertIn("Pod/sqa-sst/run-2", out2)
+        self.assertIn("2026-12-14T02:00:00Z", out2)
+        self.assertIn("janitor/ttl=12h", out2)
+
+    def test_node_pool_and_machine_in_waste_find_wide_and_show_glob(self):
+        def mk_node(name, pool, machine):
+            return {
+                "apiVersion": "v1", "kind": "Node",
+                "metadata": {"name": name, "creationTimestamp": "2026-12-10T00:00:00Z",
+                             "labels": {
+                                 "cloud.google.com/gke-nodepool": pool,
+                                 "node.kubernetes.io/instance-type": machine,
+                                 "topology.kubernetes.io/zone": "us-central1-a",
+                             }},
+                "spec": {},
+                "status": {
+                    "allocatable": {"cpu": "8", "memory": "32Gi"},
+                    "conditions": [{"type": "Ready", "status": "True"}],
+                },
+            }
+        items = [
+            mk_node("sqa-sst-platinum-a", "platinum-pool", "n2-standard-8"),
+            mk_node("sqa-sst-platinum-b", "platinum-pool", "n2-standard-8"),
+        ]
+        rc, out, _ = self._run_cmd(items, ["waste"])
+        self.assertEqual(rc, 0)
+        self.assertIn("sqa-sst-platinum-a", out)
+        self.assertIn("pool=platinum-pool", out)
+        self.assertIn("machine=n2-standard-8", out)
+
+        rc2, out2, _ = self._run_cmd(items, ["find", "sqa-sst-platinum-*", "--kind", "node", "--wide"])
+        self.assertEqual(rc2, 0)
+        self.assertIn("Node/sqa-sst-platinum-a", out2)
+        self.assertIn("Node/sqa-sst-platinum-b", out2)
+        self.assertIn("pool=platinum-pool", out2)
+        self.assertIn("machine=n2-standard-8", out2)
+
+        rc3, out3, _ = self._run_cmd(items, ["show", "node/sqa-sst-platinum-*"])
+        self.assertEqual(rc3, 0)
+        self.assertIn("Node/sqa-sst-platinum-a", out3)
+        self.assertIn("Node/sqa-sst-platinum-b", out3)
+        self.assertIn("pool platinum-pool", out3)
+        self.assertIn("machine n2-standard-8", out3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

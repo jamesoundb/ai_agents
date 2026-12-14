@@ -33,9 +33,11 @@ scripts/run.sh why OBJ --from DIR                     # any query on a saved sna
 - `--save DIR` writes the sanitized lists, `api-resources.json` and `meta.json`: the input for `--from`,
   for sharing a cluster's state with someone who has no access, and for test fixtures.
 
-What is stored: objects without `metadata.managedFields` and the last-applied annotation; Secrets and
-ConfigMaps as key names (`dataKeys`) only (for `kubernetes.io/tls` Secrets, `tls.crt` expiry metadata
-`tlsMeta` is parsed in memory via pure-Python ASN.1 DER without ever reading or storing `tls.key`);
+What is stored: objects without `metadata.managedFields` and the last-applied annotation; Secrets as key names
+(`dataKeys`) only (for `kubernetes.io/tls` Secrets, `tls.crt` expiry metadata `tlsMeta` is parsed in memory via
+pure-Python ASN.1 DER without ever reading or storing `tls.key`); ConfigMaps keep `dataKeys` plus redacted,
+size-capped text values (`cmData`, 8 KB/key, 32 KB/ConfigMap, skipping Helm releases, `kube-root-ca.crt`,
+`istio-ca-root-cert`, `binaryData`, PEM certs, secret-like key names, and inline credential lines/tokens);
 env values whose name looks like a credential (`pass|secret|token|key|cred|auth`) and string values
 under credential keys (`password`, `token`, `apiKey`, ...) replaced by `<redacted>`; webhook/APIService
 `caBundle` and CRD schemas dropped.
@@ -118,12 +120,14 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   pool / zone / machine type / spot labels; pods on a node that stopped reporting are `NodeLost` (their status
   is the kubelet's last report). `why` adds `also:` lines for other distinct failures under the object, and
   picks a blocking cause (Helm lock, NotReady node, webhook, quota, ReplicaFailure) before failing pods.
-- `show OBJ...`: labels, containers with images and requests/limits, requests x replicas, current usage,
-  owner, children, uses, used by, warning events.
+- `show OBJ...`: accepts exact specs or glob patterns (`node/sqa-sst-platinum-*`); shows creation timestamp
+  and age, labels, non-dropped annotations, ConfigMap `dataKeys` and redacted `cmData` values, containers with
+  images and requests/limits, requests x replicas, current usage, owner, children, uses, used by, warning events.
 - `used-by OBJ...`: reverse dependencies by depth (`--depth`, default 4): users of a ConfigMap, Secret,
   PVC, Service, StorageClass or Node, folded to their top owner, plus Services/PDBs that select the pods.
 - `tree OBJ | -n NS`: ownership trees with health; old ReplicaSets hidden (`--all`).
-- `find [PATTERN]`: substring, or a glob with `*?[`; `--kind`, `-n`, `--unhealthy`.
+- `find [PATTERN]`: substring, or a glob with `*?[`; `--kind`, `-n`, `--unhealthy`, `--wide` (adds creation
+  timestamp/age, annotations, pod node, and node `pool`/`machine`/`zone` labels).
 - `events [OBJ] [-n NS]`: grouped events, newest first; warnings only unless `--all`.
 - `crds`: every CRD with its instance count and unhealthy instances.
 - `overview`: per namespace running/total pods, workloads, requests vs usage (cpu, memory), unhealthy.
@@ -135,7 +139,7 @@ All take `--context`, `--db`, `-n NS`, `--refresh`, `--no-refresh`, `--max-age S
   (`--env-ns`, default `*preview*,*review*,*test*,pr-*,*-pr-*,*ephemeral*,*sandbox*`) older than
   `--min-age` hours (4) without `janitor/ttl`/`janitor/expires` on them or their namespace; scale-down
   blockers (safe-to-evict=false, bare pods, local storage, PDBs allowing 0 disruptions); nodes under 40%
-  requested. Caps at 25 rows per section (`--max-rows`).
+  requested (with `pool` and `machine` labels). Caps at 25 rows per section (`--max-rows`).
 - `reach A B [--port N] [--protocol P]`: NetworkPolicy evaluation for traffic from A (pod, workload) to B
   (pod, workload or Service; a Service's targetPort, named ports resolved, is the default port): egress
   policies selecting A, ingress policies selecting B, each with the rule that allows it or the rules that

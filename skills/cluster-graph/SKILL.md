@@ -21,8 +21,8 @@ allowed-tools: Bash(*/cluster-graph/scripts/run.sh *), Bash(python3 */cluster-gr
    |---|---|
    | health sweep (cluster/kube-system first) | `health [-n NS]` |
    | cause chain, events, logs, `defined at`, next step | `why X... [--repo DIR]` |
-   | requests/limits/usage/refs / live dependents | `show X` / `used-by X` |
-   | namespace tree / find / events / CRDs | `tree -n NS` / `find NAME [--kind -n --unhealthy]` / `events X\|-n NS [--all]` / `crds` |
+   | requests/limits/usage/refs / live dependents | `show X` (globs ok; includes ConfigMap data, timestamps, annotations) / `used-by X` |
+   | namespace tree / find / events / CRDs | `tree -n NS` / `find NAME [--kind -n --unhealthy --wide]` / `events X\|-n NS [--all]` / `crds` |
    | namespace usage / monthly waste | `overview` / `waste` |
    | connectivity (NetworkPolicy, DNS) | `reach A B [--port N]` |
    | NetworkPolicies audit or author YAML | `netpol [-n NS]` / `netpol WORKLOAD --author` |
