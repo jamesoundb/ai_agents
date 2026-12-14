@@ -227,6 +227,22 @@ class TestTfImport(unittest.TestCase):
         self.assertTrue((checked_out / "website" / "docs" / "r" / "compute_address.html.markdown").is_file())
         self.assertFalse((checked_out / "google" / "ignored.go").exists())
 
+    def test_extract_notes_strips_callout_prefixes(self) -> None:
+        section = (
+            "-> **Note:** Only works with project ID.\n"
+            "~> **Warning:** Importing may force replacement.\n"
+            "**Note:** Plain note line.\n"
+            "-> -flag preserves leading dash.\n"
+        )
+        got = tfimport._extract_notes(section)
+        self.assertEqual(
+            got,
+            "**Note:** Only works with project ID. | "
+            "**Warning:** Importing may force replacement. | "
+            "**Note:** Plain note line. | "
+            "-flag preserves leading dash.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
