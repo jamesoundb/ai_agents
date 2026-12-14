@@ -474,6 +474,55 @@ def _tls_cert_meta(crt_value):
         return {"parseError": str(e)[:120]}
 
 
+CM_SKIP_NAMES = {"kube-root-ca.crt", "istio-ca-root-cert"}
+CM_VAL_CAP = 8192           # max chars kept per ConfigMap key
+CM_TOTAL_CAP = 32768        # max chars kept across all keys of one ConfigMap
+_CM_PEM_PRIV_RE = re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----")
+_CM_PEM_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----")
+_CM_INLINE_CRED_RE = re.compile(
+    r"""(?mi)^([ \t\-]*(?:export[ \t]+)?["']?([A-Za-z0-9_.\-]*?(?:password|passwd|pwd|secret|api[_-]?key|private[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|token|credential|creds|auth[_-]?key|signing[_-]?key|encryption[_-]?key|jwt[_-]?secret|db[_-]?pass)[A-Za-z0-9_.\-]*)["']?[ \t]*[:=][ \t]*)(.+?)$"""
+)
+_CM_TOKEN_RE = re.compile(
+    r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|"
+    r"AIza[0-9A-Za-z_\-]{30,}|xox[bpas]-[0-9A-Za-z\-]{10,}|sk-[A-Za-z0-9]{20,})\b"
+)
+
+
+def _sanitize_cm_data(name, owner, raw_data):
+    """Retain ConfigMap text values with credential redaction and size caps; skip Helm/CA CMs."""
+    if owner == "helm" or name in CM_SKIP_NAMES or not isinstance(raw_data, dict):
+        return {}
+    out, total = {}, 0
+
+    def _redact_line(m):
+        if _hygiene_benign_name(m.group(2)):
+            return m.group(0)
+        return m.group(1) + "<redacted>"
+
+    for k in sorted(raw_data):
+        v = raw_data[k]
+        if not isinstance(v, str):
+            continue
+        if _HYGIENE_CM_KEY.search(k) and not _hygiene_benign_name(k):
+            sv = "<redacted>"
+        else:
+            sv = _CM_PEM_PRIV_RE.sub("<redacted>", v)
+            if k.lower().endswith((".crt", ".pem", ".der", ".p12", ".jks")) and "<redacted>" not in sv:
+                sv = "<cert dropped>"
+            else:
+                sv = _CM_PEM_CERT_RE.sub("<cert dropped>", sv)
+                sv = _CM_INLINE_CRED_RE.sub(_redact_line, sv)
+                sv = _CM_TOKEN_RE.sub("<redacted>", sv)
+        if len(sv) > CM_VAL_CAP:
+            sv = sv[:CM_VAL_CAP] + f"\n... <truncated {len(sv) - CM_VAL_CAP} chars>"
+        if total + len(sv) > CM_TOTAL_CAP and out:
+            out[k] = f"<truncated: ConfigMap data cap ({CM_TOTAL_CAP} chars) reached>"
+            continue
+        out[k] = sv
+        total += len(sv)
+    return out
+
+
 def sanitize(obj):
     """Strip what must not be stored (secret values) and what only costs space."""
     md = obj.get("metadata") or {}
@@ -492,6 +541,10 @@ def sanitize(obj):
             raw_data = obj.get("data")
             if isinstance(raw_data, dict) and "tls.crt" in raw_data:
                 obj["tlsMeta"] = _tls_cert_meta(raw_data["tls.crt"])
+        if kind == "ConfigMap":
+            cm_data = _sanitize_cm_data(md.get("name") or "", owner, obj.get("data"))
+            if cm_data:
+                obj["cmData"] = cm_data
         keys = sorted(set((obj.get("data") or {}).keys()) | set((obj.get("stringData") or {}).keys())
                       | set((obj.get("binaryData") or {}).keys()))
         for k in ("data", "stringData", "binaryData"):
@@ -1968,6 +2021,27 @@ class Graph:
             return top[0]
         raise QueryError(f"{spec} is ambiguous: {', '.join(sorted(cands)[:10])}")
 
+    def resolve_many(self, spec, namespaces=None):
+        """Resolve one spec or a glob pattern (*?[) to a sorted list of object ids."""
+        if not any(ch in spec for ch in "*?["):
+            return [self.resolve(spec, namespaces[0] if namespaces else None)]
+        parts = spec.split("/")
+        al = self.kind_aliases()
+        kinds, pat, ns_list = None, spec, namespaces
+        if len(parts) == 3:
+            kinds, ns_list, pat = al.get(parts[0].lower()), [parts[1]], parts[2]
+        elif len(parts) == 2:
+            kinds, pat = al.get(parts[0].lower()), parts[1]
+        if len(parts) > 1 and not kinds:
+            raise QueryError(f"unknown kind '{parts[0]}' in {spec}")
+        hits = sorted(i for i, n in self.nodes.items()
+                      if (not kinds or n[1] in kinds)
+                      and (not ns_list or n[3] in ns_list)
+                      and fnmatch.fnmatch(n[4], pat))
+        if not hits:
+            raise QueryError(f"no object matching {spec}")
+        return hits
+
 
 WORKLOAD_ORDER = ["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job", "ReplicaSet", "Pod"]
 
@@ -2798,14 +2872,50 @@ def next_steps(g, i):
     return [f"{k} describe {kind.lower()} {name}"]
 
 
+def _node_pool_info(o):
+    lb = (o.get("metadata") or {}).get("labels") or {}
+    pool = lb.get("cloud.google.com/gke-nodepool") or lb.get("eks.amazonaws.com/nodegroup") or lb.get("agentpool")
+    zone = lb.get("topology.kubernetes.io/zone")
+    machine = lb.get("node.kubernetes.io/instance-type")
+    spot = lb.get("cloud.google.com/gke-spot") == "true" or lb.get("cloud.google.com/gke-preemptible") == "true"
+    return pool, zone, machine, spot
+
+
+def _fmt_annotations(md, cap=12, full=False):
+    ann = {k: v for k, v in (md.get("annotations") or {}).items() if v != "<dropped>"}
+    if not ann:
+        return ""
+    def _rank(k):
+        if k.startswith(("janitor/", "cluster-autoscaler.")):
+            return (0, k)
+        return (1, k)
+    keys = sorted(ann, key=_rank)
+    shown = keys if full else keys[:cap]
+    parts = []
+    for k in shown:
+        v = str(ann[k]).replace("\n", " ")
+        if not full and len(v) > 120:
+            v = v[:120] + "..."
+        parts.append(f"{k}={v}")
+    more = f" (+{len(keys) - len(shown)} more)" if len(keys) > len(shown) else ""
+    return ", ".join(parts) + more
+
+
 def q_show(g, a):
     header(g)
+    targets = []
     for spec in a.objects:
         try:
-            i = g.resolve(spec, a.namespace[0] if a.namespace else None)
+            hits = g.resolve_many(spec, a.namespace)
         except QueryError as e:
             print(f"! {e}")
             continue
+        if len(hits) > a.max_rows:
+            targets.extend(hits[:a.max_rows])
+            print(f"... {len(hits) - a.max_rows} more matching {spec} (--max-rows N)")
+        else:
+            targets.extend(hits)
+    for i in targets:
         o = g.raw(i)
         md = o.get("metadata") or {}
         print("\n" + line(g, i))
@@ -2819,7 +2929,36 @@ def q_show(g, a):
             for r in node_lines(g, i):
                 print(r)
         if md.get("creationTimestamp"):
-            print(f"age {ago(g.now - ts(md['creationTimestamp']))}" + (f", labels {json.dumps(md.get('labels'), sort_keys=True)[:200]}" if md.get("labels") else ""))
+            print(f"created {md['creationTimestamp']} (age {ago(g.now - ts(md['creationTimestamp']))})")
+        if md.get("labels"):
+            ltxt = json.dumps(md.get("labels"), sort_keys=True)
+            if not a.all and len(ltxt) > 400:
+                ltxt = ltxt[:400] + "..."
+            print(f"labels: {ltxt}")
+        atxt = _fmt_annotations(md, cap=a.cap, full=a.all)
+        if atxt:
+            print(f"annotations: {atxt}")
+        if g.nodes[i][1] in ("ConfigMap", "Secret") and o.get("dataKeys"):
+            ks = o["dataKeys"]
+            shown_k = ks if a.all else ks[:a.cap]
+            more_k = f" ... {len(ks) - len(shown_k)} more (--all)" if len(ks) > len(shown_k) else ""
+            print(f"keys: {', '.join(shown_k)}{more_k}")
+        if g.nodes[i][1] == "ConfigMap" and o.get("cmData"):
+            print("data:")
+            cm_items = sorted(o["cmData"].items())
+            for k, v in (cm_items if a.all else cm_items[:a.cap]):
+                lines = v.splitlines()
+                if len(lines) <= 1:
+                    print(f"  {k}: {v}")
+                else:
+                    print(f"  {k}:")
+                    lcap = len(lines) if a.all else 100
+                    for ln in lines[:lcap]:
+                        print(f"    {ln}")
+                    if len(lines) > lcap:
+                        print(f"    ... {len(lines) - lcap} more lines (--all)")
+            if not a.all and len(cm_items) > a.cap:
+                print(f"  ... {len(cm_items) - a.cap} more keys (--all)")
         pod_spec = podspec_of(g.nodes[i][1], o)
         if pod_spec:
             for c in (pod_spec.get("initContainers") or []) + (pod_spec.get("containers") or []):
@@ -2949,7 +3088,33 @@ def q_find(g, a):
             continue
         rows.append(i)
     for i in rows[:a.max_rows]:
-        print(line(g, i))
+        if not a.wide:
+            print(line(g, i))
+            continue
+        o = g.raw(i)
+        md = o.get("metadata") or {}
+        extra = []
+        if g.nodes[i][1] == "Node":
+            pool, zone, machine, spot = _node_pool_info(o)
+            if pool:
+                extra.append(f"pool={pool}")
+            if machine:
+                extra.append(f"machine={machine}")
+            if zone:
+                extra.append(f"zone={zone}")
+            if spot:
+                extra.append("spot")
+        cts = md.get("creationTimestamp")
+        if cts:
+            extra.append(f"created={cts} (age {ago(g.now - ts(cts))})")
+        if g.nodes[i][1] == "Pod":
+            nn = (o.get("spec") or {}).get("nodeName")
+            if nn:
+                extra.append(f"node={nn}")
+        atxt = _fmt_annotations(md, cap=6, full=a.all)
+        if atxt:
+            extra.append(f"ann: {atxt}")
+        print(line(g, i) + ("  |  " + "  ".join(extra) if extra else ""))
     if len(rows) > a.max_rows:
         print(f"... {len(rows) - a.max_rows} more (--max-rows N, --kind, -n)")
     if not rows:
@@ -3203,7 +3368,11 @@ def q_waste(g, a):
         fc, fm = r[0] / max(cpu(al.get("cpu")), 1e-9), r[1] / max(mem(al.get("memory")), 1)
         if fc < 0.4 and fm < 0.4:
             free_c, free_m = cpu(al.get("cpu")) - r[0], mem(al.get("memory")) - r[1]
-            rows.append(f"{i}  requested cpu {fc:.0%} mem {fm:.0%}: ~${month(price, free_c, free_m):.0f}/month unallocated; consolidation candidate")
+            pool, _zone, machine, spot = _node_pool_info(o)
+            info = ", ".join(x for x in (f"pool={pool}" if pool else "", f"machine={machine}" if machine else "",
+                                         "spot" if spot else "") if x)
+            info_str = f"  [{info}]" if info else ""
+            rows.append(f"{i}{info_str}  requested cpu {fc:.0%} mem {fm:.0%}: ~${month(price, free_c, free_m):.0f}/month unallocated; consolidation candidate")
     sections.append(("underfilled nodes", rows))
 
     for title, rows in sections:
@@ -5746,6 +5915,7 @@ def main(argv=None):
             sp.add_argument("pattern", nargs="?", default="")
             sp.add_argument("--kind")
             sp.add_argument("--unhealthy", action="store_true")
+            sp.add_argument("--wide", action="store_true", help="include creation timestamp, annotations, and node pool/machine details")
         if name == "why":
             sp.add_argument("--no-logs", action="store_true", help="do not fetch logs of the failing container")
             sp.add_argument("--tail", type=int, default=LOG_TAIL)
