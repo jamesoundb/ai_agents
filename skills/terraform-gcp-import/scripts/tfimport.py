@@ -201,7 +201,7 @@ def _extract_notes(section: str) -> str:
     for line in section.splitlines():
         s = line.strip()
         if s.startswith("->") or s.startswith("~>") or s.startswith("**Note"):
-            notes.append(s.lstrip("->~> ").strip())
+            notes.append(s.removeprefix("->").removeprefix("~>").strip())
     return " | ".join(_dedupe_preserve(notes))[:500]
 
 
