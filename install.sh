@@ -9,6 +9,7 @@
 #   ./install.sh --harness antigravity,claude --scope user --plugin   # as one plugin per harness
 #   git pull && ./install.sh --update                 # refresh every install this clone made
 #   ./install.sh --status                             # what is installed, from which clone
+#   ./install.sh --dashboard                          # install the ai-task-dashboard desktop/web app
 #
 # Options:
 #   --harness LIST   claude, codex, gemini, antigravity, copilot, pi (comma list) or all
@@ -39,6 +40,13 @@
 #                    grammars, so sandboxed sessions (no writes outside the project, no network)
 #                    only read them. Needs network once; a failure is reported, not fatal.
 #                    INSTALL_NO_SETUP=1 in the environment does the same (CI).
+#   --dashboard      also install (or with --uninstall, remove) the ai-task-dashboard Go app via
+#                    skills/ai-task/scripts/install-dashboard.sh. May be used alone (without
+#                    --harness) or alongside a harness install.
+#   --dashboard-from DIR
+#                    install ai-task-dashboard from a local checkout instead of downloading/cloning
+#                    (implies --dashboard)
+#   --no-desktop     with --dashboard, install the binary only (skip desktop icon and launcher)
 #   -h, --help       show this help
 #
 # Harness layouts (project scope | user scope):
@@ -75,7 +83,8 @@ AGENTS_SRC="$REPO/agents"
 PI_EXT_SRC="$REPO/extensions/pi"
 RENDER="$REPO/tools/render.py"
 
-HARNESSES=""; SCOPE="project"; TARGET="$PWD"; MODE="link"; UNINSTALL=0; ONLY_AGENTS=""; ONLY_SKILLS=""; FORCE=0; PLUGIN=0; ALL=0; AGENT_SKILLS=0; UPDATE=0; STATUS=0; SCOPE_SET=0; TARGET_SET=0; NO_SETUP="${INSTALL_NO_SETUP:-0}"
+HARNESSES=""; SCOPE="project"; TARGET="$PWD"; MODE="link"; UNINSTALL=0; ONLY_AGENTS=""; ONLY_SKILLS=""; FORCE=0; PLUGIN=0; ALL=0; AGENT_SKILLS=0; UPDATE=0; STATUS=0; SCOPE_SET=0; TARGET_SET=0; NO_SETUP="${INSTALL_NO_SETUP:-0}"; DASHBOARD=0; DASHBOARD_FROM=""; NO_DESKTOP=0
+DASHBOARD_SCRIPT="$SKILLS_SRC/ai-task/scripts/install-dashboard.sh"
 
 # Print the comment header (line 2 up to the first line that is not a comment) as the help text.
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit "${1:-0}"; }
@@ -94,6 +103,10 @@ while [ $# -gt 0 ]; do
     --uninstall) UNINSTALL=1; shift ;;
     --force) FORCE=1; shift ;;
     --no-setup) NO_SETUP=1; shift ;;
+    --dashboard) DASHBOARD=1; shift ;;
+    --dashboard-from) [ $# -ge 2 ] || { echo "--dashboard-from requires a directory" >&2; exit 1; }
+                      DASHBOARD=1; DASHBOARD_FROM="$2"; shift 2 ;;
+    --no-desktop) NO_DESKTOP=1; shift ;;
     --agents) ONLY_AGENTS="$2"; shift 2 ;;
     --skills) ONLY_SKILLS="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -103,7 +116,7 @@ done
 if [ "$UPDATE" = 1 ]; then
   # Everything else is read back from what is installed; an option here would contradict it.
   if [ "$UNINSTALL" = 1 ] || [ "$PLUGIN" = 1 ] || [ "$MODE" = copy ] || [ "$AGENT_SKILLS" = 1 ] \
-     || [ -n "$ONLY_AGENTS" ] || [ -n "$ONLY_SKILLS" ]; then
+     || [ -n "$ONLY_AGENTS" ] || [ -n "$ONLY_SKILLS" ] || [ "$DASHBOARD" = 1 ] || [ "$NO_DESKTOP" = 1 ]; then
     echo "--update takes only --harness, --scope, --target, --force and --no-setup; the rest is read from what is installed" >&2; exit 1
   fi
   [ -n "$HARNESSES" ] || HARNESSES="all"
@@ -112,11 +125,26 @@ if [ "$UPDATE" = 1 ]; then
 fi
 if [ "$STATUS" = 1 ]; then
   if [ "$UPDATE" = 1 ] || [ "$UNINSTALL" = 1 ] || [ "$PLUGIN" = 1 ] || [ "$MODE" = copy ] || [ "$AGENT_SKILLS" = 1 ] \
-     || [ -n "$ONLY_AGENTS" ] || [ -n "$ONLY_SKILLS" ] || [ "$FORCE" = 1 ]; then
+     || [ -n "$ONLY_AGENTS" ] || [ -n "$ONLY_SKILLS" ] || [ "$FORCE" = 1 ] || [ "$DASHBOARD" = 1 ] || [ "$NO_DESKTOP" = 1 ]; then
     echo "--status takes only --harness, --scope and --target" >&2; exit 1
   fi
   [ -n "$HARNESSES" ] || HARNESSES="all"
   [ "$SCOPE_SET" = 1 ] || { [ "$TARGET_SET" = 1 ] && SCOPE=project || SCOPE=user; }
+fi
+
+run_dashboard() {
+  [ "$DASHBOARD" = 1 ] || return 0
+  local args=()
+  [ "$UNINSTALL" = 1 ] && args+=(--uninstall)
+  [ -n "$DASHBOARD_FROM" ] && args+=(--from "$DASHBOARD_FROM")
+  [ "$NO_DESKTOP" = 1 ] && args+=(--no-desktop)
+  [ "$FORCE" = 1 ] && args+=(--force)
+  "$DASHBOARD_SCRIPT" ${args[@]+"${args[@]}"}
+}
+
+if [ "$DASHBOARD" = 1 ] && [ -z "$HARNESSES" ] && [ "$UPDATE" = 0 ] && [ "$STATUS" = 0 ]; then
+  run_dashboard
+  exit 0
 fi
 [ -n "$HARNESSES" ] || { echo "--harness is required (claude, codex, gemini, antigravity, copilot, pi, all)" >&2; exit 1; }
 case "$SCOPE" in
@@ -965,9 +993,18 @@ status_line() {  # status_line <harness> <plugin|loose>: print where that instal
 if [ "$STATUS" = 1 ]; then
   echo "status: scope=$SCOPE$( [ "$SCOPE" = project ] && echo " target=$TARGET")"
   for h in ${HARNESSES//,/ }; do for kind in plugin loose; do status_line "$h" "$kind"; done; done
-  [ -n "$STATUS_CLONES" ] || { echo "status: nothing installed at scope=$SCOPE (from any clone)"; exit 0; }
+  if [ -z "$STATUS_CLONES" ]; then
+    if [ "$SCOPE" = user ] && [ -x "$BIN_DIR/ai-task-dashboard" ]; then
+      printf '  ai-task-dashboard: %s\n' "$(tilde "$BIN_DIR/ai-task-dashboard")"
+      exit 0
+    fi
+    echo "status: nothing installed at scope=$SCOPE (from any clone)"; exit 0
+  fi
   if [ "$SCOPE" = user ] && [ -L "$AI_TASK_CMD" ]; then
     printf '  ai-task command: %s -> %s\n' "$(tilde "$AI_TASK_CMD")" "$(tilde "$(resolve_link "$AI_TASK_CMD")")"
+  fi
+  if [ "$SCOPE" = user ] && [ -x "$BIN_DIR/ai-task-dashboard" ]; then
+    printf '  ai-task-dashboard: %s\n' "$(tilde "$BIN_DIR/ai-task-dashboard")"
   fi
   while IFS= read -r c; do echo "update: $(update_cmd "$c")"; done <<< "$STATUS_CLONES"
   exit 0
@@ -1049,5 +1086,6 @@ if [ "$SCOPE" = project ]; then
   if [ $UNINSTALL = 1 ]; then remove_agents_md_block; else update_agents_md; fi
 fi
 setup_engines "$SKILLS"
+run_dashboard
 if [ $UNINSTALL = 1 ]; then echo "done (uninstall)"
 else echo "done"; echo "update later: $(update_cmd "$REPO")"; fi

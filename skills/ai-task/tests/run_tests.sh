@@ -251,5 +251,38 @@ no "explain errors on ambiguous slug across multiple workspaces when outside bot
 no "explain errors on missing task" "cd '$W_UP' && .ai/bin/ai-task explain does-not-exist"
 no "explain errors with no arguments" "cd '$W_UP' && .ai/bin/ai-task explain"
 
+# ---- install-dashboard.sh -------------------------------------------------------------------------
+DASH_INST="$HERE/../scripts/install-dashboard.sh"
+no "install-dashboard.sh uses no GNU-only commands" "grep -v '^[[:space:]]*#' '$DASH_INST' | grep -E 'sed -i|readlink -f|mapfile|readarray|\\\\\\+'"
+no "install-dashboard.sh array expansions survive bash 3.2" "grep -v '^[[:space:]]*#' '$DASH_INST' | grep -E '[^+]\"\\\$\\{[A-Za-z_]+\\[@\\]\\}\"'"
+ok "install-dashboard.sh --help prints usage" "'$DASH_INST' --help | grep -q -- '--from DIR'"
+no "install-dashboard.sh rejects unknown option" "'$DASH_INST' --bogus-flag"
+no "install-dashboard.sh rejects missing --from dir" "'$DASH_INST' --from '$T/no-such-dir'"
+
+# Build a mock local checkout (prebuilt executable + launcher + icons) so tests work without Go/network.
+MOCK_DASH="$T/mock-dashboard"
+mkdir -p "$MOCK_DASH/assets"
+printf '#!/usr/bin/env sh\necho "mock ai-task-dashboard"\n' > "$MOCK_DASH/ai-task-dashboard"
+chmod +x "$MOCK_DASH/ai-task-dashboard"
+printf '#!/usr/bin/env sh\necho "mock launcher"\n' > "$MOCK_DASH/ai-task-dashboard-launch.sh"
+chmod +x "$MOCK_DASH/ai-task-dashboard-launch.sh"
+printf '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n' > "$MOCK_DASH/assets/ai-task-dashboard.svg"
+printf 'PNG256' > "$MOCK_DASH/assets/ai-task-dashboard-256.png"
+
+DH_LINUX="$T/dash-home-linux"; mkdir -p "$DH_LINUX/.local/bin"
+echo keep > "$DH_LINUX/.local/bin/other-cmd"
+ok "install-dashboard.sh installs binary, launcher, icon and .desktop on Linux" \
+  "HOME='$DH_LINUX' XDG_DATA_HOME='$DH_LINUX/.local/share' AI_TASK_DASHBOARD_OS=linux '$DASH_INST' --from '$MOCK_DASH' && test -x '$DH_LINUX/.local/bin/ai-task-dashboard' && test -x '$DH_LINUX/.local/bin/ai-task-dashboard-launch.sh' && test -f '$DH_LINUX/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg' && test -f '$DH_LINUX/.local/share/icons/hicolor/256x256/apps/ai-task-dashboard.png' && grep -q 'Name=AI Task Dashboard' '$DH_LINUX/.local/share/applications/ai-task-dashboard.desktop' && grep -q 'Exec=$DH_LINUX/.local/bin/ai-task-dashboard-launch.sh' '$DH_LINUX/.local/share/applications/ai-task-dashboard.desktop'"
+ok "install-dashboard.sh --uninstall removes Linux files and keeps unrelated binaries" \
+  "HOME='$DH_LINUX' XDG_DATA_HOME='$DH_LINUX/.local/share' AI_TASK_DASHBOARD_OS=linux '$DASH_INST' --uninstall && test ! -e '$DH_LINUX/.local/bin/ai-task-dashboard' && test ! -e '$DH_LINUX/.local/bin/ai-task-dashboard-launch.sh' && test ! -e '$DH_LINUX/.local/share/applications/ai-task-dashboard.desktop' && test ! -e '$DH_LINUX/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg' && test ! -e '$DH_LINUX/.local/share/icons/hicolor/256x256/apps/ai-task-dashboard.png' && grep -qx keep '$DH_LINUX/.local/bin/other-cmd'"
+
+DH_NODESK="$T/dash-home-nodesk"; mkdir -p "$DH_NODESK"
+ok "install-dashboard.sh --no-desktop installs binary only" \
+  "HOME='$DH_NODESK' XDG_DATA_HOME='$DH_NODESK/.local/share' AI_TASK_DASHBOARD_OS=linux '$DASH_INST' --from '$MOCK_DASH' --no-desktop && test -x '$DH_NODESK/.local/bin/ai-task-dashboard' && test ! -e '$DH_NODESK/.local/bin/ai-task-dashboard-launch.sh' && test ! -e '$DH_NODESK/.local/share/applications/ai-task-dashboard.desktop'"
+
+DH_MAC="$T/dash-home-mac"; mkdir -p "$DH_MAC"
+ok "install-dashboard.sh creates macOS .app bundle and uninstalls it" \
+  "HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -x '$DH_MAC/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard' && grep -q 'local.ai-task-dashboard' '$DH_MAC/Applications/AI Task Dashboard.app/Contents/Info.plist' && HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --uninstall && test ! -e '$DH_MAC/Applications/AI Task Dashboard.app' && test ! -e '$DH_MAC/.local/bin/ai-task-dashboard'"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

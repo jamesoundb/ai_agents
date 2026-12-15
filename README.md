@@ -67,7 +67,8 @@ The code-graph skill's graph directory `.ast-graph/` ignores itself, so it needs
 
 Other options: `--copy` to copy instead of symlink (Windows, CI images), `--target DIR` to install
 somewhere other than the current directory (the directory must already exist), `--plugin` to
-install as a plugin bundle (see below), `--uninstall` to remove.
+install as a plugin bundle (see below), `--dashboard` to also install the optional
+`ai-task-dashboard` Go app (or standalone with `./install.sh --dashboard`), `--uninstall` to remove.
 
 The installer never destroys work it did not create. If a skill or agent of yours already sits
 where one of ours would go, it stops and names the path instead of overwriting it; `--force`
