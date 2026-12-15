@@ -174,5 +174,82 @@ no "pi-review rejects directory as PI_BIN" "cd '$W' && PI_BIN='$T' .ai/bin/pi-re
 no "pi-review fails outside a workspace" "cd '$T/outside' && PI_BIN='$T/mock-pi' '$HERE/../scripts/pi-review' rev"
 ok "pi-review uses no GNU-only commands" "! grep -v '^[[:space:]]*#' '$HERE/../scripts/pi-review' | grep -E 'sed -i|readlink -f|mapfile|readarray|\\\\\\+'"
 
+# ---- status all open / closed & explain -----------------------------------------------------------
+# Create a nested tree of workspaces under HOME (up/down/sibling) plus a closed-only workspace.
+S="$HOME/scan"
+W_UP="$S/ws-up"
+W_CHILD="$S/parent/child-ws"
+W_SIB="$S/ws-sib"
+W_EMPTY="$T/empty-search"
+mkdir -p "$W_UP/sub/deep" "$S/parent" "$W_CHILD" "$W_SIB" "$W_EMPTY"
+ok "init ws-up" "cd '$W_UP' && '$TOOL' init"
+ok "init child-ws" "cd '$W_CHILD' && '$TOOL' init"
+ok "init ws-sib" "cd '$W_SIB' && '$TOOL' init"
+
+# Populate ws-up with one open task (with long instructions and 6 notes) and one closed task.
+printf '# Up open task\n\nLine 1 of problem.\nLine 2 of problem.\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9\nLine 10\nLine 11\nLine 12\nLine 13 should truncate\n' > "$W_UP/.ai/instructions/up-open.md"
+ok "start up-open in ws-up" "cd '$W_UP' && .ai/bin/ai-task start up-open"
+ok "add 6 notes to up-open" "cd '$W_UP' && .ai/bin/ai-task note up-open 'plan: first entry' && .ai/bin/ai-task note up-open 'step 2' && .ai/bin/ai-task note up-open 'step 3' && .ai/bin/ai-task note up-open 'step 4' && .ai/bin/ai-task note up-open 'step 5' && .ai/bin/ai-task note up-open 'final entry 6'"
+
+printf '# Up closed task\n\nClosed problem summary.\n' > "$W_UP/.ai/instructions/up-closed.md"
+ok "start and close up-closed in ws-up" "cd '$W_UP' && .ai/bin/ai-task start up-closed && .ai/bin/ai-task note up-closed 'finished work' && .ai/bin/ai-task close up-closed"
+
+# Populate child-ws with one open task and one draft.
+printf '# Child open task\n\nChild task details.\n' > "$W_CHILD/.ai/instructions/child-open.md"
+ok "start child-open in child-ws" "cd '$W_CHILD' && .ai/bin/ai-task start child-open && .ai/bin/ai-task note child-open 'started child'"
+printf '# Unstarted draft\n\nDraft problem details.\n' > "$W_CHILD/.ai/instructions/draft-only.md"
+
+# Populate ws-sib with a closed task and a duplicate-slug open task (shared with ws-up).
+printf '# Sib closed task\n\nSibling closed details.\n' > "$W_SIB/.ai/instructions/sib-closed.md"
+ok "start and close sib-closed in ws-sib" "cd '$W_SIB' && .ai/bin/ai-task start sib-closed && .ai/bin/ai-task note sib-closed 'done sib' && .ai/bin/ai-task close sib-closed"
+printf '# Shared slug\n\nIn ws-sib.\n' > "$W_SIB/.ai/instructions/shared-slug.md"
+printf '# Shared slug\n\nIn ws-up.\n' > "$W_UP/.ai/instructions/shared-slug.md"
+ok "start shared-slug in both ws-up and ws-sib" "cd '$W_UP' && .ai/bin/ai-task start shared-slug && cd '$W_SIB' && .ai/bin/ai-task start shared-slug"
+
+# status all open: run from outside a workspace ($S/parent) — finds ws-up (sibling/HOME), child-ws (down), and ws-sib (HOME).
+ok "status all open works outside a workspace and finds open tasks" \
+  "cd '$S/parent' && out=\$('$TOOL' status all open) && printf '%s\n' \"\$out\" | grep -q '$W_UP' && printf '%s\n' \"\$out\" | grep -q '$D-up-open' && printf '%s\n' \"\$out\" | grep -q '$W_CHILD' && printf '%s\n' \"\$out\" | grep -q '$D-child-open'"
+no "status all open excludes closed tasks" \
+  "cd '$S/parent' && '$TOOL' status all open | grep -q '$D-up-closed'"
+# Walking UP from deep inside ws-up (outside HOME via T/outside-tree)
+W_OUT="$T/outside-tree"
+mkdir -p "$W_OUT/a/b/c"
+ok "init outside-tree workspace" "cd '$W_OUT' && '$TOOL' init && .ai/bin/ai-task start out-task --title 'Outside open'"
+ok "status all open walks upward from nested subdirectory outside HOME" \
+  "cd '$W_OUT/a/b/c' && '$TOOL' status all open | grep -q '$D-out-task'"
+ok "status all open reports none when search root has no open tasks" \
+  "AI_TASK_SEARCH_ROOT='$W_EMPTY' '$TOOL' status all open | grep -q 'no open tasks found'"
+
+# status all closed: finds closed tasks across workspaces and excludes open tasks.
+ok "status all closed finds closed tasks across workspaces" \
+  "cd '$T/outside' && out=\$('$TOOL' status all closed) && printf '%s\n' \"\$out\" | grep -q '$D-up-closed' && printf '%s\n' \"\$out\" | grep -q 'Up closed task' && printf '%s\n' \"\$out\" | grep -q '$D-sib-closed'"
+no "status all closed excludes open tasks" \
+  "cd '$T/outside' && '$TOOL' status all closed | grep -q '$D-up-open'"
+ok "status all closed reports none when search root has no closed tasks" \
+  "AI_TASK_SEARCH_ROOT='$W_EMPTY' '$TOOL' status all closed | grep -q 'no closed tasks found'"
+
+# status all (both) and invalid status args
+ok "status all shows both open and closed sections" \
+  "cd '$T/outside' && out=\$('$TOOL' status all) && printf '%s\n' \"\$out\" | grep -q 'Open tasks:' && printf '%s\n' \"\$out\" | grep -q 'Closed tasks:' && printf '%s\n' \"\$out\" | grep -q '$D-up-open' && printf '%s\n' \"\$out\" | grep -q '$D-up-closed'"
+no "status rejects unknown subcommand" "cd '$W' && $A status bogus"
+no "status all rejects unknown filter" "cd '$W' && $A status all bogus"
+no "status all rejects extra arguments" "cd '$W' && $A status all open extra"
+
+# explain: open task (with truncation and >5 worklog entries), closed task by id & slug, draft, cross-workspace, ambiguous, missing.
+ok "explain summarizes open task with instructions truncation and condensed worklog" \
+  "cd '$W_UP' && out=\$(.ai/bin/ai-task explain up-open) && printf '%s\n' \"\$out\" | grep -q 'Task:      $D-up-open' && printf '%s\n' \"\$out\" | grep -q 'Title:     Up open task' && printf '%s\n' \"\$out\" | grep -q 'Line 1 of problem.' && printf '%s\n' \"\$out\" | grep -q 'truncated' && printf '%s\n' \"\$out\" | grep -q 'plan: first entry' && printf '%s\n' \"\$out\" | grep -q '2 earlier entries omitted' && printf '%s\n' \"\$out\" | grep -q 'final entry 6'"
+ok "explain summarizes closed task by id from archive" \
+  "cd '$W_UP' && out=\$(.ai/bin/ai-task explain $D-up-closed) && printf '%s\n' \"\$out\" | grep -q 'Status:    done' && printf '%s\n' \"\$out\" | grep -q 'Closed problem summary.' && printf '%s\n' \"\$out\" | grep -q 'finished work'"
+ok "explain summarizes closed task by slug" \
+  "cd '$W_UP' && out=\$(.ai/bin/ai-task explain up-closed) && printf '%s\n' \"\$out\" | grep -q 'Task:      $D-up-closed' && printf '%s\n' \"\$out\" | grep -q 'Closed problem summary.'"
+ok "explain summarizes unstarted draft" \
+  "cd '$W_CHILD' && out=\$(.ai/bin/ai-task explain draft-only) && printf '%s\n' \"\$out\" | grep -q 'Status:    not started' && printf '%s\n' \"\$out\" | grep -q 'Draft problem details.'"
+ok "explain resolves unique task across workspaces when run outside a workspace" \
+  "cd '$T/outside' && out=\$('$TOOL' explain child-open) && printf '%s\n' \"\$out\" | grep -q 'Workspace: $W_CHILD' && printf '%s\n' \"\$out\" | grep -q 'Child task details.' && printf '%s\n' \"\$out\" | grep -q 'started child'"
+no "explain errors on ambiguous slug across multiple workspaces when outside both" \
+  "cd '$T/outside' && '$TOOL' explain shared-slug"
+no "explain errors on missing task" "cd '$W_UP' && .ai/bin/ai-task explain does-not-exist"
+no "explain errors with no arguments" "cd '$W_UP' && .ai/bin/ai-task explain"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

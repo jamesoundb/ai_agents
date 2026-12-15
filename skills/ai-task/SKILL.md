@@ -30,7 +30,7 @@ Start sessions at the workspace root (sandboxes only reach CWD, and worktrees ne
 5. Commit and push only when asked.
 6. Add a final `note` with the result, then `.ai/bin/ai-task close <slug>` (refuses if uncommitted/unpushed/empty log; only use `--force` if asked). Closed slugs cannot be reused the same day.
 
-Other commands: `status` (open tasks & unstarted instructions), `list [repo]` (history), `sync` (fast-forward clones; `sync`/`start` work offline, `clone` needs network).
+Other commands: `status` (open tasks & unstarted instructions), `status all [open|closed]` (scan up/down directories for all open or closed tasks across workspaces), `explain <slug|id>` (concise summary from instructions & worklog), `list [repo]` (history), `sync` (fast-forward clones; `sync`/`start` work offline, `clone` needs network).
 
 **Pi harness:** Pi ignores `allowed-tools` frontmatter; restrict tools via `--tools` / `--exclude-tools` (e.g. `--tools read,bash` for read-only review). For fresh-context requirements review in Pi, call `spawn_reviewer` (when the Pi extension is loaded) or run `.ai/bin/pi-review <slug>`.
 

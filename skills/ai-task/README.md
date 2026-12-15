@@ -156,6 +156,8 @@ Everything the agent does is a plain command, so you can run any of them yoursel
 | `ai-task start <slug> [repo...] [--title "text"]` | Use `.ai/instructions/<slug>.md` (a stub if there is none), sync the repositories, create worktrees on `feature/<slug>`, the worklog and `.ai/docs/<id>/`. Rerun with another repository to add it to the task. |
 | `ai-task note <slug> "text"` | Add a worklog entry stamped with the real time. |
 | `ai-task status` | Open tasks with uncommitted and unpushed counts, and problem files not started yet. |
+| `ai-task status all [open\|closed]` | Scan recursively up and down directories (plus `$HOME`) for all workspaces and list open tasks, closed tasks, or both. Works from outside a workspace. |
+| `ai-task explain <slug\|id>` | Print a concise summary of an open, closed, or unstarted task from its instructions and worklog (also resolves unique tasks across discovered workspaces). |
 | `ai-task list [repo]` | Every task, newest first; optionally only those touching a repository. |
 | `ai-task close <slug> [--force]` | Remove the worktrees and `.tasks/<id>/`, delete each local branch whose commits are all pushed, archive the problem file, mark the worklog done. `.ai/docs/<id>/` is kept, and so is any file you put in `.tasks/<id>/` yourself (`close` names it). |
 
