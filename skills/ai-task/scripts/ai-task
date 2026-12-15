@@ -465,7 +465,7 @@ cmd_note() {
 }
 
 print_workspace_open() {  # returns 0 if at least one open task was printed
-  local ws="$1" trees="$1/.tasks" logs="$1/.ai/ai_work_logs" d wt id log title printed=0
+  local ws="$1" trees="$1/.tasks" logs_dir="$1/.ai/ai_work_logs" d wt id log title printed=0
   for d in "$trees"/*/; do
     [ -f "${d}CLAUDE.md" ] || continue
     if [ "$printed" = 0 ]; then
@@ -473,7 +473,7 @@ print_workspace_open() {  # returns 0 if at least one open task was printed
       printed=1
     fi
     id="$(basename "$d")"
-    log="$logs/$id.md"
+    log="$logs_dir/$id.md"
     title=""
     [ -f "$log" ] && title="$(field "$log" title)"
     if [ -n "$title" ]; then
@@ -587,24 +587,24 @@ cmd_status() {
 
 # Resolve a task <slug|id> inside a specific workspace. Prints "<kind>|<id>|<log>|<brief>" or nothing.
 resolve_task_in_workspace() {
-  local ws="$1" key="$2" trees="$1/.tasks" logs="$1/.ai/ai_work_logs" instr="$1/.ai/instructions" archive="$1/.ai/instructions/archive"
+  local ws="$1" key="$2" trees="$1/.tasks" logs_dir="$1/.ai/ai_work_logs" instr="$1/.ai/instructions" archive="$1/.ai/instructions/archive"
   local d id="" log="" brief="" f
   # 1. Open task by id or slug
   for d in "$trees/$key" "$trees"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key"; do
     if [ -f "$d/CLAUDE.md" ]; then
       id="$(basename "$d")"
-      log="$logs/$id.md"
+      log="$logs_dir/$id.md"
       break
     fi
   done
   # 2. Any worklog (open or closed) by exact id
-  if [ -z "$id" ] && [ -f "$logs/$key.md" ]; then
+  if [ -z "$id" ] && [ -f "$logs_dir/$key.md" ]; then
     id="$key"
-    log="$logs/$key.md"
+    log="$logs_dir/$key.md"
   fi
   # 3. Any worklog by slug (pick newest date if multiple exist)
   if [ -z "$id" ]; then
-    for f in "$logs"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key.md"; do
+    for f in "$logs_dir"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key.md"; do
       [ -f "$f" ] && { id="$(basename "$f" .md)"; log="$f"; }
     done
   fi
