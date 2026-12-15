@@ -32,7 +32,8 @@ run_install() {  # run_install LOG args...: a failing install.sh prints its outp
 N_AGENTS="$(count "$REPO/agents")"
 N_SKILLS="$(count "$REPO/skills")"
 N_SKILLS_NO_BOOT=$((N_SKILLS - 1))  # install-agents is excluded from targets (committed bootstrap)
-echo "repo: $N_AGENTS agents, $N_SKILLS skills"
+N_PI_EXTS="$(find "$REPO/extensions/pi" -maxdepth 1 -name '*.ts' | wc -l | tr -d ' ')"
+echo "repo: $N_AGENTS agents, $N_SKILLS skills, $N_PI_EXTS pi extensions"
 BEFORE="$(git -C "$REPO" status --porcelain)"   # compared at the end: installs must not touch the checkout
 
 echo "== command line =="
@@ -54,6 +55,8 @@ check "claude agents = $N_AGENTS"            test "$(count "$PROJ/.claude/agents
 check "claude skills = $N_SKILLS_NO_BOOT"    test "$(count "$PROJ/.claude/skills")" -eq "$N_SKILLS_NO_BOOT"
 check "copilot agents = $N_AGENTS"           test "$(count "$PROJ/.github/agents")" -eq "$N_AGENTS"
 check "antigravity agents = $N_AGENTS"       test "$(count "$PROJ/.agents/agents")" -eq "$N_AGENTS"
+check "pi extensions = $N_PI_EXTS"           test "$(count "$PROJ/.pi/extensions")" -eq "$N_PI_EXTS"
+check "pi extension symlinks resolve"        test -f "$PROJ/.pi/extensions/ollama-models.ts"
 check "AGENTS.md has the managed block"      grep -q 'BEGIN managed by install.sh' "$PROJ/AGENTS.md"
 check "CLAUDE.md imports AGENTS.md"          grep -qx '@AGENTS.md' "$PROJ/CLAUDE.md"
 check "skill symlinks resolve"               test -f "$PROJ/.claude/skills/code-graph/SKILL.md"
@@ -78,6 +81,7 @@ check "HOME/.claude/agents = $N_AGENTS"          test "$(count "$FAKE_HOME/.clau
 check "HOME/.claude/skills = $N_SKILLS_NO_BOOT"  test "$(count "$FAKE_HOME/.claude/skills")" -eq "$N_SKILLS_NO_BOOT"
 check "HOME/.copilot/agents = $N_AGENTS"         test "$(count "$FAKE_HOME/.copilot/agents")" -eq "$N_AGENTS"
 check "HOME/.gemini/config/agents = $N_AGENTS"   test "$(count "$FAKE_HOME/.gemini/config/agents")" -eq "$N_AGENTS"
+check "HOME/.pi/agent/extensions = $N_PI_EXTS"   test "$(count "$FAKE_HOME/.pi/agent/extensions")" -eq "$N_PI_EXTS"
 check "no AGENTS.md written into HOME"        test ! -e "$FAKE_HOME/AGENTS.md"
 check "rendered agents are non-empty"         test -s "$FAKE_HOME/.claude/agents/terraform.md"
 check "user: graph hook in ~/.claude/settings.json" grep -q "code-graph/scripts/autobuild.sh" "$FAKE_HOME/.claude/settings.json"
@@ -131,6 +135,7 @@ check "plugin manifests are valid JSON"         python3 -c 'import json,sys; [js
 check "codex marketplace keeps their entry"     grep -q '"theirs"' "$PH/.agents/plugins/marketplace.json"
 check "codex marketplace lists ai-agents"       grep -q '"ai-agents"' "$PH/.agents/plugins/marketplace.json"
 check "no loose skills next to the plugins"     test ! -e "$PH/.claude/skills/code-graph"
+check "user: pi skipped with --plugin"          grep -q 'skip   pi' "$WORK/plugin-user.log"
 HOME="$PH" run_install "$WORK/plugin-unin.log" "$REPO/install.sh" --harness all --scope user --plugin --uninstall
 check "plugin uninstall keeps their marketplace entry" grep -q '"theirs"' "$PH/.agents/plugins/marketplace.json"
 check "plugin uninstall removes our entry"      test -z "$(grep '"ai-agents"' "$PH/.agents/plugins/marketplace.json")"
@@ -140,6 +145,7 @@ PP="$WORK/plugin-project"
 mkdir -p "$PP" && git -C "$PP" init -q
 run_install "$WORK/plugin-proj.log" "$REPO/install.sh" --harness all --target "$PP" --plugin
 check "project: gemini skipped, not failed"     grep -q 'skip   gemini' "$WORK/plugin-proj.log"
+check "project: pi skipped, not failed"         grep -q 'skip   pi' "$WORK/plugin-proj.log"
 check "project: antigravity plugin"             test -f "$PP/.agents/plugins/ai-agents/plugin.json"
 run_install "$WORK/plugin-proj-unin.log" "$REPO/install.sh" --harness all --target "$PP" --plugin --uninstall
 check "project: plugin uninstall leaves it clean" test -z "$(git -C "$PP" status --porcelain)"
@@ -147,6 +153,10 @@ mkdir -p "$WORK/gem-proj"
 # shellcheck disable=SC2016  # single quotes are intended: $0/$1 expand inside bash -c
 check "gemini --plugin at project scope is rejected" bash -c '! "$0" --harness gemini --plugin --target "$1" >/dev/null 2>&1' "$REPO/install.sh" "$WORK/gem-proj"
 check "the rejected gemini install wrote nothing"    test -z "$(ls -A "$WORK/gem-proj")"
+mkdir -p "$WORK/pi-plug"
+# shellcheck disable=SC2016  # single quotes are intended: $0/$1 expand inside bash -c
+check "pi --plugin explicitly is rejected"           bash -c '! HOME="$1" "$0" --harness pi --scope user --plugin >/dev/null 2>&1' "$REPO/install.sh" "$WORK/pi-plug"
+check "the rejected pi --plugin wrote nothing"       test -z "$(ls -A "$WORK/pi-plug")"
 
 PO="$WORK/plugin-own"
 mkdir -p "$PO/.gemini/config/plugins/ai-agents"
@@ -480,6 +490,63 @@ HOME="$CU" run_install "$WORK/cmd-u4.log" "$REPO/install.sh" --harness antigravi
 rm "$CU/.local/bin/ai-task"
 HOME="$CU" run_install "$WORK/cmd-u5.log" "$REPO/install.sh" --update
 check "--update adds the command to an older install" links_to_src "$CU/.local/bin/ai-task"
+
+echo "== pi harness (skills, extensions, copy, force, status, update, uninstall) =="
+PIH="$WORK/pi-home"; mkdir -p "$PIH"
+HOME="$PIH" run_install "$WORK/pi-u1.log" "$REPO/install.sh" --harness pi --scope user
+check "pi user: skills in ~/.agents/skills"          test -L "$PIH/.agents/skills/code-graph" -a -f "$PIH/.agents/skills/terraform/SKILL.md"
+check "pi user: recorded in .ai-agents-harnesses"    grep -qx pi "$PIH/.agents/skills/.ai-agents-harnesses"
+check "pi user: extensions linked"                   test -L "$PIH/.pi/agent/extensions/ollama-models.ts" -a -L "$PIH/.pi/agent/extensions/ai-task-bridge.ts"
+check "pi user: ai-task command linked"              links_to_src "$PIH/.local/bin/ai-task"
+HOME="$PIH" run_install "$WORK/pi-st.log" "$REPO/install.sh" --status
+check "pi user: --status reports pi alone"           grep -qxF "  pi (regular, links): ~/.agents/skills -> $REPO (this clone)" "$WORK/pi-st.log"
+check "pi user: --status does not claim codex"       test -z "$(grep '^  codex' "$WORK/pi-st.log")"
+HOME="$PIH" run_install "$WORK/pi-upd.log" "$REPO/install.sh" --update
+check "pi user: --update refreshes pi alone"         test "$(done_line "$WORK/pi-upd.log")" = "done (update: pi:loose)"
+HOME="$PIH" run_install "$WORK/pi-un.log" "$REPO/install.sh" --harness pi --scope user --uninstall
+check "pi user: uninstall removes extensions"        test ! -e "$PIH/.pi/agent/extensions"
+check "pi user: uninstall removes ai-task command"   test ! -e "$PIH/.local/bin/ai-task" -a ! -L "$PIH/.local/bin/ai-task"
+# Foreign extension file safety (--force and --uninstall)
+PIF="$WORK/pi-foreign"; mkdir -p "$PIF/.pi/agent/extensions"
+echo "// THEIRS" > "$PIF/.pi/agent/extensions/ollama-models.ts"
+HOME="$PIF" "$REPO/install.sh" --harness pi --scope user > "$WORK/pi-f1.log" 2>&1 && pfrc=0 || pfrc=$?
+check "pi: install refuses foreign extension"        test "$pfrc" -ne 0
+check "pi: foreign extension untouched"              grep -qx '// THEIRS' "$PIF/.pi/agent/extensions/ollama-models.ts"
+check "pi: pre-flight wrote no skills on refusal"    test ! -e "$PIF/.agents/skills/code-graph"
+HOME="$PIF" run_install "$WORK/pi-f2.log" "$REPO/install.sh" --harness pi --scope user --force
+check "pi: --force replaces foreign extension"       test -L "$PIF/.pi/agent/extensions/ollama-models.ts"
+rm "$PIF/.pi/agent/extensions/ollama-models.ts"; echo "// THEIRS" > "$PIF/.pi/agent/extensions/ollama-models.ts"
+HOME="$PIF" run_install "$WORK/pi-f3.log" "$REPO/install.sh" --harness pi --scope user --uninstall
+check "pi: uninstall keeps foreign extension"        grep -qx '// THEIRS' "$PIF/.pi/agent/extensions/ollama-models.ts"
+check "pi: uninstall removes our other extension"    test ! -e "$PIF/.pi/agent/extensions/ai-task-bridge.ts"
+# --copy mode, marker, --update (with upstream add/delete), and --uninstall
+PIR="$WORK/pi-upd-repo"; copy_repo "$PIR"
+PIC="$WORK/pi-copy-home"; mkdir -p "$PIC"
+HOME="$PIC" run_install "$WORK/pi-c1.log" "$PIR/install.sh" --harness pi --scope user --copy
+check "pi --copy: extension is a regular file"       test -f "$PIC/.pi/agent/extensions/ai-task-bridge.ts" -a ! -L "$PIC/.pi/agent/extensions/ai-task-bridge.ts"
+check "pi --copy: extension carries marker"          grep -qF "// installed by ai_agents install.sh: $PIR" "$PIC/.pi/agent/extensions/ai-task-bridge.ts"
+check "pi --copy: no ai-task command"                test ! -e "$PIC/.local/bin/ai-task"
+HOME="$PIC" run_install "$WORK/pi-c-st.log" "$PIR/install.sh" --status
+check "pi --copy: --status shows copies"             grep -qxF "  pi (regular, copies): ~/.agents/skills -> $PIR (this clone)" "$WORK/pi-c-st.log"
+echo "export default function zzNew() {}" > "$PIR/extensions/pi/zz-new-ext.ts"
+HOME="$PIC" run_install "$WORK/pi-c-u1.log" "$PIR/install.sh" --update
+check "pi --copy --update: new extension copied"     test -f "$PIC/.pi/agent/extensions/zz-new-ext.ts" -a ! -L "$PIC/.pi/agent/extensions/zz-new-ext.ts"
+rm -f "$PIR/extensions/pi/zz-new-ext.ts"
+HOME="$PIC" run_install "$WORK/pi-c-u2.log" "$PIR/install.sh" --update
+check "pi --copy --update: deleted extension pruned" test ! -e "$PIC/.pi/agent/extensions/zz-new-ext.ts"
+HOME="$PIC" run_install "$WORK/pi-c-un.log" "$PIR/install.sh" --harness pi --scope user --copy --uninstall
+check "pi --copy: uninstall removes extensions"      test ! -e "$PIC/.pi/agent/extensions"
+# Project scope install, status, update, uninstall
+PIP="$WORK/pi-proj"; mkdir -p "$PIP" && git -C "$PIP" init -q
+run_install "$WORK/pi-p1.log" "$REPO/install.sh" --harness pi --target "$PIP"
+check "pi project: skills in .agents/skills"         test -L "$PIP/.agents/skills/code-graph"
+check "pi project: extensions in .pi/extensions"     test -L "$PIP/.pi/extensions/ollama-models.ts"
+run_install "$WORK/pi-p-st.log" "$REPO/install.sh" --status --target "$PIP"
+check "pi project: --status reports pi"              grep -qxF "  pi (regular, links): $PIP/.agents/skills -> $REPO_SHOWN (this clone)" "$WORK/pi-p-st.log"
+run_install "$WORK/pi-p-u.log" "$REPO/install.sh" --update --target "$PIP"
+check "pi project: --update refreshes pi alone"      test "$(done_line "$WORK/pi-p-u.log")" = "done (update: pi:loose)"
+run_install "$WORK/pi-p-un.log" "$REPO/install.sh" --harness pi --target "$PIP" --uninstall
+check "pi project: uninstall leaves repo clean"      test -z "$(git -C "$PIP" status --porcelain)"
 
 check "this checkout was not modified"        test "$(git -C "$REPO" status --porcelain)" = "$BEFORE"
 

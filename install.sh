@@ -11,7 +11,7 @@
 #   ./install.sh --status                             # what is installed, from which clone
 #
 # Options:
-#   --harness LIST   claude, codex, gemini, antigravity, copilot (comma list) or all
+#   --harness LIST   claude, codex, gemini, antigravity, copilot, pi (comma list) or all
 #                    (required, except with --update)
 #   --scope S        project (default: files in --target) or user (your home directory)
 #   --target DIR     project to install into (default: current directory; must already exist)
@@ -48,6 +48,7 @@
 #   gemini      .gemini/skills/<s>, .gemini/skills/<a>/SKILL.md, GEMINI.md (@AGENTS.md) | ~/.agents/skills
 #               (shared with Codex; Gemini CLI reads it besides ~/.gemini/skills, and ~/.agents wins)
 #   copilot     .github/skills/<s>, .github/agents/<a>.agent.md      | ~/.copilot/skills, ~/.copilot/agents
+#   pi          .agents/skills/<s>, .agents/skills/<a>/SKILL.md, .pi/extensions/<e>.ts | ~/.agents/skills, ~/.pi/agent/extensions
 # With code-graph, claude, gemini and antigravity also get a SessionStart hook that builds code graphs
 # in the background (our entry only): claude .claude/settings.local.json | ~/.claude/settings.json;
 # gemini ~/.gemini/settings.json; antigravity ~/.gemini/config/hooks.json (gemini and antigravity: user
@@ -71,6 +72,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_SRC="$REPO/skills"
 AGENTS_SRC="$REPO/agents"
+PI_EXT_SRC="$REPO/extensions/pi"
 RENDER="$REPO/tools/render.py"
 
 HARNESSES=""; SCOPE="project"; TARGET="$PWD"; MODE="link"; UNINSTALL=0; ONLY_AGENTS=""; ONLY_SKILLS=""; FORCE=0; PLUGIN=0; ALL=0; AGENT_SKILLS=0; UPDATE=0; STATUS=0; SCOPE_SET=0; TARGET_SET=0; NO_SETUP="${INSTALL_NO_SETUP:-0}"
@@ -116,12 +118,12 @@ if [ "$STATUS" = 1 ]; then
   [ -n "$HARNESSES" ] || HARNESSES="all"
   [ "$SCOPE_SET" = 1 ] || { [ "$TARGET_SET" = 1 ] && SCOPE=project || SCOPE=user; }
 fi
-[ -n "$HARNESSES" ] || { echo "--harness is required (claude, codex, gemini, antigravity, copilot, all)" >&2; exit 1; }
+[ -n "$HARNESSES" ] || { echo "--harness is required (claude, codex, gemini, antigravity, copilot, pi, all)" >&2; exit 1; }
 case "$SCOPE" in
   project|user) ;;
   *) echo "--scope must be project or user (got: $SCOPE); for a global install use --scope user" >&2; exit 1 ;;
 esac
-[ "$HARNESSES" = "all" ] && { HARNESSES="claude,codex,gemini,antigravity,copilot"; ALL=1; }
+[ "$HARNESSES" = "all" ] && { HARNESSES="claude,codex,gemini,antigravity,copilot,pi"; ALL=1; }
 # IntelliJ, the reason for --agents-as-skills, loads no plugins: the combination would do nothing.
 if [ "$AGENT_SKILLS" = 1 ] && [ "$PLUGIN" = 1 ]; then
   echo "--agents-as-skills applies to the regular install; IntelliJ's Antigravity agent does not load plugins" >&2; exit 1
@@ -139,6 +141,7 @@ for a in $AGENTS; do
     case " $SKILLS " in *" $s "*) ;; *) SKILLS="$SKILLS $s" ;; esac
   done
 done
+PI_EXTS="$(for f in "$PI_EXT_SRC"/*.ts; do [ -f "$f" ] && basename "$f"; done | tr "\n" " ")"
 
 log() { printf '  %s\n' "$*"; }
 
@@ -150,6 +153,7 @@ log() { printf '  %s\n' "$*"; }
 # before markers existed, when its content is exactly what we render now). --force overrides.
 MARKER="<!-- installed by ai_agents install.sh; edit the repo and re-run the installer instead -->"
 MARKER_FILE=".installed-by-ai-agents"
+EXT_MARKER_PREFIX="// installed by ai_agents install.sh: "
 # A second line in every agent file says how the install chose its agents and skills. Made without
 # --agents/--skills it had everything, so --update gives it the agents and skills added upstream;
 # narrowed with either, --update keeps its lists. Nothing else can tell a new agent from one left
@@ -169,6 +173,9 @@ marked_dir() {  # a copied skill directory we wrote
 marked_file() {  # a rendered file we wrote
   [ -f "$1" ] && grep -qxF "$MARKER" "$1" 2>/dev/null
 }
+marked_ext() {  # a copied Pi extension file we wrote
+  [ -f "$1" ] && grep -qF "$EXT_MARKER_PREFIX" "$1" 2>/dev/null
+}
 resolve_link() {  # portable `readlink -f`: macOS readlink has no -f. Plain readlink only.
   local target="$1" dir
   while [ -L "$target" ]; do
@@ -186,6 +193,13 @@ symlink_into_repo() {
 }
 ours_skill() {  # <path> to an installed skill (symlink, or copied directory)
   symlink_into_repo "$1" || marked_dir "$1"
+}
+ours_ext() {  # <path> to an installed Pi extension (symlink, or copied .ts file)
+  symlink_into_repo "$1" || marked_ext "$1"
+}
+ours_ext_here() {  # a Pi extension this clone installed
+  symlink_into_repo "$1" && return 0
+  marked_ext "$1" && grep -qxF "${EXT_MARKER_PREFIX}${REPO}" "$1" 2>/dev/null
 }
 ours_agent() {  # <renderer> <agent> <file> [prefix]
   marked_file "$3" && return 0
@@ -206,6 +220,12 @@ refuse() {
 guard_skill() {  # stop before replacing a skill path we did not create
   { [ -e "$1" ] || [ -L "$1" ]; } || return 0
   ours_skill "$1" && return 0
+  [ "$FORCE" = 1 ] && { log "force  replacing $1 (not installed by this tool)"; return 0; }
+  refuse "$1"
+}
+guard_ext() {  # stop before replacing a Pi extension file we did not create
+  { [ -e "$1" ] || [ -L "$1" ]; } || return 0
+  ours_ext "$1" && return 0
   [ "$FORCE" = 1 ] && { log "force  replacing $1 (not installed by this tool)"; return 0; }
   refuse "$1"
 }
@@ -236,6 +256,26 @@ place_skill() {  # place_skill <skill> <dest_dir>
 remove_path() {  # remove an installed skill; anything we did not create is left alone
   [ -e "$1" ] || [ -L "$1" ] || return 0
   if ours_skill "$1" || [ "$FORCE" = 1 ]; then rm -rf "$1"; log "removed $1"
+  else log "kept   $1 (not installed by this tool)"; fi
+}
+
+place_ext() {  # place_ext <ext_file> <dest_dir>
+  local e="$1" dest="$2/$1"
+  guard_ext "$dest"
+  [ "$DRY" = 1 ] && return 0
+  mkdir -p "$2"
+  rm -rf "$dest"
+  if [ "$MODE" = "copy" ]; then
+    { cat "$PI_EXT_SRC/$e"; printf '\n%s%s\n' "$EXT_MARKER_PREFIX" "$REPO"; } > "$dest"
+  else
+    ln -s "$PI_EXT_SRC/$e" "$dest"
+  fi
+  log "ext    $dest  <- $( [ "$MODE" = copy ] && echo copy || echo symlink )"
+}
+
+remove_ext() {  # remove an installed Pi extension; anything we did not create is left alone
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  if ours_ext "$1" || [ "$FORCE" = 1 ]; then rm -rf "$1"; log "removed $1"
   else log "kept   $1 (not installed by this tool)"; fi
 }
 
@@ -457,8 +497,8 @@ remove_plugin() {  # remove_plugin <harness>: only a folder carrying our marker 
 }
 
 loose_layout() {  # loose_layout <harness>: sets SK (skills dir), AG (agents dir; empty when the
-  # harness has no agent files) and PREFIX (Antigravity's `skills:` path prefix) for $SCOPE
-  AG=""; PREFIX=""
+  # harness has no agent files), EXT (extensions dir, for Pi) and PREFIX (Antigravity's `skills:` path prefix) for $SCOPE
+  AG=""; PREFIX=""; EXT=""
   case "$1" in
     claude)
       if [ "$SCOPE" = user ]; then SK="$HOME/.claude/skills"; AG="$HOME/.claude/agents"; else SK="$TARGET/.claude/skills"; AG="$TARGET/.claude/agents"; fi ;;
@@ -475,6 +515,9 @@ loose_layout() {  # loose_layout <harness>: sets SK (skills dir), AG (agents dir
       if [ "$SCOPE" = user ]; then SK="$HOME/.agents/skills"; else SK="$TARGET/.gemini/skills"; fi ;;
     copilot)
       if [ "$SCOPE" = user ]; then SK="$HOME/.copilot/skills"; AG="$HOME/.copilot/agents"; else SK="$TARGET/.github/skills"; AG="$TARGET/.github/agents"; fi ;;
+    pi)
+      if [ "$SCOPE" = user ]; then SK="$HOME/.agents/skills"; EXT="$HOME/.pi/agent/extensions"
+      else SK="$TARGET/.agents/skills"; EXT="$TARGET/.pi/extensions"; fi ;;
     *) echo "unknown harness: $1" >&2; exit 1 ;;
   esac
 }
@@ -484,13 +527,13 @@ agent_file() {  # agent_file <harness> <agent>: where a loose install keeps that
     claude) printf '%s\n' "$AG/$2.md" ;;
     copilot) printf '%s\n' "$AG/$2.agent.md" ;;
     antigravity) printf '%s\n' "$AG/$2/agent.md" ;;
-    codex|gemini) printf '%s\n' "$SK/$2/SKILL.md" ;;   # persona skill
+    codex|gemini|pi) printf '%s\n' "$SK/$2/SKILL.md" ;;   # persona skill
   esac
 }
 
 record_harness() {  # record_harness add|remove <harness>: list or unlist the tool in $SK (after loose_layout)
   local f="$SK/$HARNESS_RECORD"
-  case "$2" in codex|gemini|antigravity) ;; *) return 0 ;; esac
+  case "$2" in codex|gemini|antigravity|pi) ;; *) return 0 ;; esac
   [ "$DRY" = 0 ] || return 0
   if [ "$1" = add ]; then
     [ -d "$SK" ] || return 0
@@ -512,24 +555,26 @@ harness_trace() {  # harness_trace <harness>: a file only that tool's install wr
     codex)
       [ "$SCOPE" = user ] && { [ -d "$HOME/.codex" ]; return; }
       for f in "$SK"/*/SKILL.md; do marked_file "$f" && return 0; done; return 1 ;;   # agent personas
+    pi)
+      for f in "$EXT"/*.ts; do ours_ext "$f" && return 0; done; return 1 ;;
     *) for f in "$AG"/* "$AG"/*/agent.md; do marked_file "$f" && return 0; done; return 1 ;;
   esac
 }
 
 installed_for() {  # installed_for <harness>: the loose install found in $SK belongs to that tool
-  local sk="$SK" ag="$AG" prefix="$PREFIX" here o mine=1 other=0
+  local sk="$SK" ag="$AG" prefix="$PREFIX" ext="$EXT" here o mine=1 other=0
   if [ -f "$sk/$HARNESS_RECORD" ]; then grep -qx "$1" "$sk/$HARNESS_RECORD"; return; fi
   # No record (an older install): another tool using the same folder that left its trace, while
   # this one left none, means the files are that tool's. Without any trace, keep it.
   here="$(cd "$sk" 2>/dev/null && pwd -P)"
   harness_trace "$1" || mine=0
-  for o in claude codex gemini antigravity copilot; do
+  for o in claude codex gemini antigravity copilot pi; do
     [ "$o" = "$1" ] && continue
     loose_layout "$o"
     [ "$(cd "$SK" 2>/dev/null && pwd -P)" = "$here" ] || continue
     harness_trace "$o" && other=1
   done
-  SK="$sk"; AG="$ag"; PREFIX="$prefix"
+  SK="$sk"; AG="$ag"; PREFIX="$prefix"; EXT="$ext"
   [ "$mine" = 1 ] || [ "$other" = 0 ]
 }
 
@@ -582,6 +627,10 @@ run_harnesses() {
   for h in ${HARNESSES//,/ }; do
     echo "[$h] scope=$SCOPE target=$TARGET$( [ "$PLUGIN" = 1 ] && echo ' (plugin)')"
     if [ "$PLUGIN" = 1 ]; then
+      if [ "$h" = pi ]; then
+        [ "$ALL" = 1 ] && { log "skip   pi has no plugin bundle layout (install without --plugin)"; continue; }
+        echo "pi: Pi has no plugin bundle layout; install without --plugin" >&2; exit 1
+      fi
       if [ "$h" = gemini ] && [ "$SCOPE" = project ]; then
         # Gemini CLI reads extensions from ~/.gemini/extensions only; there is no project location.
         [ "$ALL" = 1 ] && { log "skip   gemini has no project-scope plugins (extensions are user scope only)"; continue; }
@@ -664,6 +713,19 @@ run_harnesses() {
           for s in $SKILLS; do place_skill "$s" "$SK"; done
           for a in $AGENTS; do write_rendered copilot "$a" "$AG/$a.agent.md"; done
         fi ;;
+      pi)
+        loose_layout pi
+        if [ $UNINSTALL = 1 ]; then
+          for s in $SKILLS; do remove_path "$SK/$s"; done
+          for a in $AGENTS; do remove_agent skill "$a" "$SK/$a/SKILL.md"; rmdir "$SK/$a" 2>/dev/null || true; done
+          for e in $PI_EXTS; do remove_ext "$EXT/$e"; done
+          if [ "$SCOPE" = user ]; then remove_empty_dirs "$EXT" "$(dirname "$EXT")" "$(dirname "$(dirname "$EXT")")" "$SK" "$(dirname "$SK")"
+          else remove_empty_dirs "$EXT" "$(dirname "$EXT")" "$SK" "$(dirname "$SK")"; fi
+        else
+          for s in $SKILLS; do place_skill "$s" "$SK"; done
+          for a in $AGENTS; do write_rendered skill "$a" "$SK/$a/SKILL.md"; done
+          for e in $PI_EXTS; do place_ext "$e" "$EXT"; done
+        fi ;;
       *) echo "unknown harness: $h" >&2; exit 1 ;;
     esac
     if [ $UNINSTALL = 0 ]; then loose_layout "$h"; record_harness add "$h"; fi
@@ -703,9 +765,9 @@ AI_TASK_SRC="$SKILLS_SRC/ai-task/scripts/ai-task"
 
 ai_task_linked() {  # some user-scope install still holds ai-task as a link into this clone
   local h
-  for h in claude codex antigravity gemini copilot; do
+  for h in claude codex antigravity gemini copilot pi; do
     loose_layout "$h";  symlink_into_repo "$SK/ai-task" && return 0
-    plugin_layout "$h"; symlink_into_repo "$PD/skills/ai-task" && return 0
+    [ "$h" = pi ] || { plugin_layout "$h"; symlink_into_repo "$PD/skills/ai-task" && return 0; }
   done
   return 1
 }
@@ -756,7 +818,7 @@ detect_install() {  # detect_install <harness> <plugin|loose>: sets D_PLUGIN D_M
   local h="$1" kind="$2" s a f
   D_PLUGIN=0; D_MODE="link"; D_AGENTS=""; D_SKILLS=""; D_AS=0; D_OTHER=""; D_OTHER_SKILLS=""; D_UNMARKED=""; D_UNMARKED_AGENTS=""; D_EVERY=0; D_CHOSEN=0
   if [ "$kind" = plugin ]; then
-    { [ "$h" = gemini ] && [ "$SCOPE" = project ]; } && return 0
+    { [ "$h" = pi ] || { [ "$h" = gemini ] && [ "$SCOPE" = project ]; }; } && return 0
     plugin_layout "$h"
     if marked_dir "$PD"; then
       if [ "$(cat "$PD/$MARKER_FILE")" != "$REPO" ]; then D_OTHER="$(cat "$PD/$MARKER_FILE")"; return 0; fi
@@ -811,8 +873,8 @@ detect_install() {  # detect_install <harness> <plugin|loose>: sets D_PLUGIN D_M
 }
 
 prune_stale() {  # prune_stale <harness>: remove our loose files for agents/skills deleted upstream
-  local h="$1" e n pd
-  plugin_layout "$h"; pd="$PD"   # Claude keeps its plugin folder inside the loose skills folder
+  local h="$1" e n pd=""
+  [ "$h" = pi ] || { plugin_layout "$h"; pd="$PD"; }   # Claude keeps its plugin folder inside the loose skills folder
   loose_layout "$h"
   for e in "$SK"/* "$SK"/.[!.]*; do
     { [ -e "$e" ] || [ -L "$e" ]; } || continue
@@ -824,13 +886,22 @@ prune_stale() {  # prune_stale <harness>: remove our loose files for agents/skil
       rm -rf "$e"; log "removed $e (no longer in the repo)"
     fi
   done
-  [ -n "$AG" ] && [ -d "$AG" ] || return 0
-  for e in "$AG"/*; do
-    [ -e "$e" ] || continue
-    n="$(basename "$e")"; n="${n%.agent.md}"; n="${n%.md}"
-    case " $ALL_AGENTS " in *" $n "*) continue ;; esac
-    if marked_file "$e" || marked_file "$e/agent.md"; then rm -rf "$e"; log "removed $e (no longer in the repo)"; fi
-  done
+  if [ -n "$AG" ] && [ -d "$AG" ]; then
+    for e in "$AG"/*; do
+      [ -e "$e" ] || continue
+      n="$(basename "$e")"; n="${n%.agent.md}"; n="${n%.md}"
+      case " $ALL_AGENTS " in *" $n "*) continue ;; esac
+      if marked_file "$e" || marked_file "$e/agent.md"; then rm -rf "$e"; log "removed $e (no longer in the repo)"; fi
+    done
+  fi
+  if [ -n "$EXT" ] && [ -d "$EXT" ]; then
+    for e in "$EXT"/*.ts; do
+      { [ -e "$e" ] || [ -L "$e" ]; } || continue
+      n="$(basename "$e")"
+      case " $PI_EXTS " in *" $n "*) continue ;; esac
+      if ours_ext_here "$e"; then rm -f "$e"; log "removed $e (no longer in the repo)"; fi
+    done
+  fi
 }
 
 with_declared_skills() {  # print skill list $2 plus every skill the agents in $1 declare
@@ -860,7 +931,7 @@ status_line() {  # status_line <harness> <plugin|loose>: print where that instal
   # copy or plugin carries its clone's path in the marker file.
   local h="$1" kind="$2" dir clones="" mode=links s e c d list=""
   if [ "$kind" = plugin ]; then
-    { [ "$h" = gemini ] && [ "$SCOPE" = project ]; } && return 0
+    { [ "$h" = pi ] || { [ "$h" = gemini ] && [ "$SCOPE" = project ]; }; } && return 0
     plugin_layout "$h"; marked_dir "$PD" || return 0
     dir="$PD"; clones="$(cat "$PD/$MARKER_FILE")"
     for s in $ALL_SKILLS; do [ -e "$PD/skills/$s" ] && [ ! -L "$PD/skills/$s" ] && mode=copies; done
