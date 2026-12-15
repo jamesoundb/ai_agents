@@ -548,6 +548,43 @@ check "pi project: --update refreshes pi alone"      test "$(done_line "$WORK/pi
 run_install "$WORK/pi-p-un.log" "$REPO/install.sh" --harness pi --target "$PIP" --uninstall
 check "pi project: uninstall leaves repo clean"      test -z "$(git -C "$PIP" status --porcelain)"
 
+echo "== --dashboard (ai-task-dashboard) =="
+check "--help documents --dashboard"                 grep -q '^  --dashboard ' "$WORK/help.txt"
+check "--help documents --dashboard-from"            grep -q '^  --dashboard-from DIR' "$WORK/help.txt"
+check "--help documents --no-desktop"                grep -q '^  --no-desktop ' "$WORK/help.txt"
+MOCK_DASH="$WORK/mock-dashboard"
+mkdir -p "$MOCK_DASH/assets"
+printf '#!/usr/bin/env sh\necho "mock ai-task-dashboard"\n' > "$MOCK_DASH/ai-task-dashboard"
+chmod +x "$MOCK_DASH/ai-task-dashboard"
+printf '#!/usr/bin/env sh\necho "mock launcher"\n' > "$MOCK_DASH/ai-task-dashboard-launch.sh"
+chmod +x "$MOCK_DASH/ai-task-dashboard-launch.sh"
+printf '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n' > "$MOCK_DASH/assets/ai-task-dashboard.svg"
+DDH="$WORK/dash-home"; mkdir -p "$DDH"
+HOME="$DDH" XDG_DATA_HOME="$DDH/.local/share" AI_TASK_DASHBOARD_OS=linux \
+  run_install "$WORK/dash1.log" "$REPO/install.sh" --dashboard-from "$MOCK_DASH"
+check "standalone --dashboard installs binary"       test -x "$DDH/.local/bin/ai-task-dashboard"
+check "standalone --dashboard installs launcher"     test -x "$DDH/.local/bin/ai-task-dashboard-launch.sh"
+check "standalone --dashboard installs .desktop"     test -f "$DDH/.local/share/applications/ai-task-dashboard.desktop"
+check "standalone --dashboard installs icon"         test -f "$DDH/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg"
+HOME="$DDH" run_install "$WORK/dash-st.log" "$REPO/install.sh" --status
+check "--status reports ai-task-dashboard"           grep -qxF "  ai-task-dashboard: ~/.local/bin/ai-task-dashboard" "$WORK/dash-st.log"
+HOME="$DDH" XDG_DATA_HOME="$DDH/.local/share" AI_TASK_DASHBOARD_OS=linux \
+  run_install "$WORK/dash-un.log" "$REPO/install.sh" --dashboard --uninstall
+check "standalone --dashboard --uninstall cleans up" test ! -e "$DDH/.local/bin/ai-task-dashboard" -a ! -e "$DDH/.local/share/applications/ai-task-dashboard.desktop"
+DDH2="$WORK/dash-combined"; mkdir -p "$DDH2"
+HOME="$DDH2" XDG_DATA_HOME="$DDH2/.local/share" AI_TASK_DASHBOARD_OS=linux \
+  run_install "$WORK/dash-c1.log" "$REPO/install.sh" --harness claude --scope user --dashboard-from "$MOCK_DASH" --no-desktop
+check "combined: claude skills installed"            test -L "$DDH2/.claude/skills/ai-task"
+check "combined: dashboard binary installed"         test -x "$DDH2/.local/bin/ai-task-dashboard"
+check "combined --no-desktop: no .desktop file"      test ! -e "$DDH2/.local/share/applications/ai-task-dashboard.desktop"
+HOME="$DDH2" XDG_DATA_HOME="$DDH2/.local/share" AI_TASK_DASHBOARD_OS=linux \
+  run_install "$WORK/dash-c2.log" "$REPO/install.sh" --harness claude --scope user --dashboard --uninstall
+check "combined uninstall: claude + dashboard gone"  test ! -e "$DDH2/.claude/skills/ai-task" -a ! -e "$DDH2/.local/bin/ai-task-dashboard"
+# shellcheck disable=SC2016  # single quotes are intended: $0 expands inside bash -c
+check "--update rejects --dashboard"                 bash -c '! "$0" --update --dashboard >/dev/null 2>&1' "$REPO/install.sh"
+# shellcheck disable=SC2016  # single quotes are intended: $0 expands inside bash -c
+check "--status rejects --dashboard"                 bash -c '! "$0" --status --dashboard >/dev/null 2>&1' "$REPO/install.sh"
+
 check "this checkout was not modified"        test "$(git -C "$REPO" status --porcelain)" = "$BEFORE"
 
 if [ "$fail" -ne 0 ]; then

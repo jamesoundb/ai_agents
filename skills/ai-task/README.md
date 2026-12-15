@@ -216,6 +216,36 @@ rules it follows:
   example, uninstalling Claude Code while Antigravity still has it keeps the link. The
   `~/.local/bin` folder itself is left in place.
 
+## The `ai-task-dashboard` app
+
+An optional lightweight Go desktop/web dashboard
+([`jamesoundb/ai-task-dashboard`](https://gitlab.com/jamesoundb/ai-task-dashboard)) displays open
+and closed tasks across all workspaces using `ai-task status all open`, `ai-task status all closed`,
+and `ai-task explain`.
+
+Install it alongside your harness or on its own:
+
+```bash
+# Alongside a harness install
+~/ai_agents/install.sh --harness antigravity --scope user --dashboard
+
+# Standalone (binary + desktop launcher and icon)
+~/ai_agents/install.sh --dashboard
+# Or invoke the helper directly:
+~/ai_agents/skills/ai-task/scripts/install-dashboard.sh
+```
+
+By default `install-dashboard.sh` downloads the latest GitLab release binary (verifying `SHA256SUMS`
+when present) or falls back to cloning and running `go build`, installs `~/.local/bin/ai-task-dashboard`,
+and sets up the desktop launcher and icon (`~/.local/share/applications/ai-task-dashboard.desktop`
+and `~/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg` on Linux;
+`~/Applications/AI Task Dashboard.app` on macOS).
+
+Useful flags:
+- `--from <dir>` (`--dashboard-from <dir>` in `install.sh`): install from a local checkout offline.
+- `--no-desktop`: install the binary only, skipping the desktop launcher and icon.
+- `--uninstall`: remove the binary, launcher, icon, and desktop entry / macOS `.app` bundle.
+
 ## Linux and macOS
 
 The script runs on both. On a Mac it uses the system's own bash 3.2 and BSD tools, so Homebrew
