@@ -49,7 +49,10 @@ ai-task start <slug> [repo...] [--title "text"]
                                    create worktrees on feature/<slug> and the worklog;
                                    repos are optional; rerun on an open task to add repos
 ai-task note <slug|id> <text>      add a worklog entry stamped with the real time
-ai-task status                     open tasks with live counts, and instructions not started yet
+ai-task status [all [open|closed]]
+                                   open tasks with live counts and unstarted drafts; with 'all',
+                                   scan up and down directories for all open/closed tasks
+ai-task explain <slug|id>          concise summary of a task from its instructions and worklog
 ai-task list [repo]                every task, newest first, optionally only those touching a repo
 ai-task close <slug|id> [--force]  remove worktrees, archive the instructions, mark the log done;
                                    refuses to lose work
@@ -85,6 +88,56 @@ use_workspace() {
   local r; r="$(discover_root)"
   [ -n "$r" ] || die "not inside a workspace (no directory here or above has .ai/ai_work_logs/); run 'ai-task init' in the directory that should be the workspace"
   set_paths "$r"
+}
+
+discover_all_workspaces() {  # prints unique canonical workspace roots, one per line
+  local here home_p d p
+  here="$(pwd -P)"
+  {
+    if [ -n "${AI_TASK_SEARCH_ROOT:-}" ]; then
+      if [ -d "$AI_TASK_SEARCH_ROOT" ]; then
+        local sr; sr="$(cd -P "$AI_TASK_SEARCH_ROOT" && pwd -P)"
+        find "$sr" \
+          \( -name .git -o -name .tasks -o -name node_modules -o -name .cache -o -name .venv -o -name venv -o -name .ast-graph -o -name .npm -o -name .cargo -o -name .rustup -o -name __pycache__ -o -name Library -o -name .Trash \) -prune \
+          -o -type d -name .ai -print -prune 2>/dev/null | while IFS= read -r p; do
+            [ -d "$p/ai_work_logs" ] && dirname "$p"
+          done || true
+      fi
+    else
+      # Walk upward from CWD to /
+      d="$here"
+      while :; do
+        [ -d "$d/.ai/ai_work_logs" ] && echo "$d"
+        [ "$d" = "/" ] && break
+        d="$(dirname "$d")"
+      done
+      # Walk downward from CWD (unless at /) and HOME (covering sibling directories under HOME)
+      home_p=""
+      if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+        home_p="$(cd -P "$HOME" && pwd -P)"
+      fi
+      local roots=()
+      if [ -n "$home_p" ]; then
+        case "$here/" in
+          "$home_p/"*) roots+=("$home_p") ;;
+          *)
+            [ "$here" != "/" ] && roots+=("$here")
+            roots+=("$home_p")
+            ;;
+        esac
+      elif [ "$here" != "/" ]; then
+        roots+=("$here")
+      fi
+      local r
+      for r in ${roots[@]+"${roots[@]}"}; do
+        find "$r" \
+          \( -name .git -o -name .tasks -o -name node_modules -o -name .cache -o -name .venv -o -name venv -o -name .ast-graph -o -name .npm -o -name .cargo -o -name .rustup -o -name __pycache__ -o -name Library -o -name .Trash \) -prune \
+          -o -type d -name .ai -print -prune 2>/dev/null | while IFS= read -r p; do
+            [ -d "$p/ai_work_logs" ] && dirname "$p"
+          done || true
+      done
+    fi
+  } | sort -u
 }
 
 # ---- helpers --------------------------------------------------------------------------------------
@@ -411,7 +464,105 @@ cmd_note() {
   note "added to $id"
 }
 
+print_workspace_open() {  # returns 0 if at least one open task was printed
+  local ws="$1" trees="$1/.tasks" logs="$1/.ai/ai_work_logs" d wt id log title printed=0
+  for d in "$trees"/*/; do
+    [ -f "${d}CLAUDE.md" ] || continue
+    if [ "$printed" = 0 ]; then
+      echo "$ws"
+      printed=1
+    fi
+    id="$(basename "$d")"
+    log="$logs/$id.md"
+    title=""
+    [ -f "$log" ] && title="$(field "$log" title)"
+    if [ -n "$title" ]; then
+      printf '  %s  %s\n' "$id" "$title"
+    else
+      printf '  %s\n' "$id"
+    fi
+    for wt in "$d"*/; do
+      [ -e "$wt.git" ] || continue
+      printf '    %-28s %-30s %s changed, %s unpushed\n' "$(basename "$wt")" "$(git -C "$wt" branch --show-current)" \
+        "$(count_changed "$wt")" "$(count_unpushed "$wt")"
+    done
+  done
+  [ "$printed" = 1 ]
+}
+
+print_workspace_closed() {  # returns 0 if at least one closed task was printed
+  local ws="$1" logs_dir="$1/.ai/ai_work_logs" f id st closed repos title printed=0
+  local logs=()
+  for f in "$logs_dir"/[0-9]*.md; do
+    [ -e "$f" ] && logs=("$f" ${logs[@]+"${logs[@]}"})
+  done
+  for f in ${logs[@]+"${logs[@]}"}; do
+    st="$(field "$f" status)"
+    [ "$st" = open ] && continue
+    if [ "$printed" = 0 ]; then
+      echo "$ws"
+      printed=1
+    fi
+    id="$(field "$f" id)"
+    [ -n "$id" ] || id="$(basename "$f" .md)"
+    closed="$(field "$f" closed)"
+    repos="$(field "$f" repos | sed 's/[][]//g')"
+    title="$(field "$f" title)"
+    if [ -n "$repos" ]; then
+      printf '  %s  [closed: %s]  (%s)  %s\n' "$id" "${closed:-unknown}" "$repos" "$title"
+    else
+      printf '  %s  [closed: %s]  %s\n' "$id" "${closed:-unknown}" "$title"
+    fi
+  done
+  [ "$printed" = 1 ]
+}
+
+cmd_status_all() {
+  local mode="${1:-both}" ws any=0
+  local workspaces=()
+  while IFS= read -r ws; do
+    [ -n "$ws" ] && workspaces+=("$ws")
+  done < <(discover_all_workspaces)
+
+  case "$mode" in
+    open)
+      for ws in ${workspaces[@]+"${workspaces[@]}"}; do
+        print_workspace_open "$ws" && any=1 || true
+      done
+      [ "$any" = 1 ] || note "no open tasks found"
+      ;;
+    closed)
+      for ws in ${workspaces[@]+"${workspaces[@]}"}; do
+        print_workspace_closed "$ws" && any=1 || true
+      done
+      [ "$any" = 1 ] || note "no closed tasks found"
+      ;;
+    both)
+      local any_open=0 any_closed=0
+      echo "Open tasks:"
+      for ws in ${workspaces[@]+"${workspaces[@]}"}; do
+        print_workspace_open "$ws" && any_open=1 || true
+      done
+      [ "$any_open" = 1 ] || note "no open tasks found"
+      echo
+      echo "Closed tasks:"
+      for ws in ${workspaces[@]+"${workspaces[@]}"}; do
+        print_workspace_closed "$ws" && any_closed=1 || true
+      done
+      [ "$any_closed" = 1 ] || note "no closed tasks found"
+      ;;
+    *) die "usage: ai-task status [all [open|closed]]" ;;
+  esac
+}
+
 cmd_status() {
+  if [ $# -gt 0 ]; then
+    [ "$1" = all ] || die "usage: ai-task status [all [open|closed]]"
+    shift
+    [ $# -le 1 ] || die "usage: ai-task status [all [open|closed]]"
+    cmd_status_all "${1:-both}"
+    return 0
+  fi
   use_workspace
   local d found=0 wt f slug waiting=""
   for d in "$TREES"/*/; do
@@ -432,6 +583,219 @@ cmd_status() {
     [ -n "$(find_task "$slug")" ] || waiting+="$slug "
   done
   [ -z "$waiting" ] || echo "not started: $waiting"
+}
+
+# Resolve a task <slug|id> inside a specific workspace. Prints "<kind>|<id>|<log>|<brief>" or nothing.
+resolve_task_in_workspace() {
+  local ws="$1" key="$2" trees="$1/.tasks" logs="$1/.ai/ai_work_logs" instr="$1/.ai/instructions" archive="$1/.ai/instructions/archive"
+  local d id="" log="" brief="" f
+  # 1. Open task by id or slug
+  for d in "$trees/$key" "$trees"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key"; do
+    if [ -f "$d/CLAUDE.md" ]; then
+      id="$(basename "$d")"
+      log="$logs/$id.md"
+      break
+    fi
+  done
+  # 2. Any worklog (open or closed) by exact id
+  if [ -z "$id" ] && [ -f "$logs/$key.md" ]; then
+    id="$key"
+    log="$logs/$key.md"
+  fi
+  # 3. Any worklog by slug (pick newest date if multiple exist)
+  if [ -z "$id" ]; then
+    for f in "$logs"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key.md"; do
+      [ -f "$f" ] && { id="$(basename "$f" .md)"; log="$f"; }
+    done
+  fi
+  if [ -n "$id" ]; then
+    local instr_rel=""
+    [ -f "$log" ] && instr_rel="$(field "$log" instructions)"
+    if [ -n "$instr_rel" ] && [ -f "$ws/$instr_rel" ]; then
+      brief="$ws/$instr_rel"
+    elif [ -f "$instr/${id:11}.md" ]; then
+      brief="$instr/${id:11}.md"
+    elif [ -f "$archive/$id.md" ]; then
+      brief="$archive/$id.md"
+    fi
+    printf 'task|%s|%s|%s\n' "$id" "$log" "$brief"
+    return 0
+  fi
+  # 4. Unstarted draft instructions
+  if [ -f "$instr/$key.md" ]; then
+    printf 'draft|%s||%s\n' "$key" "$instr/$key.md"
+    return 0
+  fi
+  return 0
+}
+
+summarize_instructions() {  # concise excerpt from problem definition (skips top heading, caps length)
+  local file="$1"
+  awk -v path="$file" '
+    BEGIN { started = 0; lines = 0; chars = 0; truncated = 0; prev_blank = 0 }
+    !started && /^[[:space:]]*$/ { next }
+    !started && /^# / { started = 1; next }
+    { started = 1 }
+    /^[[:space:]]*$/ {
+      if (lines > 0 && !prev_blank) { prev_blank = 1 }
+      next
+    }
+    {
+      if (lines >= 12 || chars >= 800) { truncated = 1; next }
+      if (prev_blank) { print ""; prev_blank = 0 }
+      print "  " $0
+      lines++
+      chars += length($0)
+    }
+    END {
+      if (lines == 0) print "  (instructions file has no body text)"
+      else if (truncated) print "  ... (truncated; see " path ")"
+    }
+  ' "$file"
+}
+
+summarize_worklog() {  # concise summary of timestamped worklog entries
+  local file="$1"
+  awk -v path="$file" '
+    BEGIN { fm = 0; n = 0; in_entry = 0 }
+    /^---$/ { fm++; next }
+    fm < 2 { next }
+    /^# / && !in_entry { next }
+    /^## / {
+      n++
+      ts[n] = substr($0, 4)
+      body[n] = ""
+      in_entry = 1
+      next
+    }
+    in_entry && NF {
+      line = $0
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+      if (body[n] == "") body[n] = line
+      else if (length(body[n]) < 240) body[n] = body[n] " " line
+    }
+    END {
+      if (n == 0) {
+        print "  (no worklog entries yet)"
+        exit
+      }
+      for (i = 1; i <= n; i++) {
+        if (length(body[i]) > 220) body[i] = substr(body[i], 1, 217) "..."
+      }
+      if (n <= 5) {
+        for (i = 1; i <= n; i++) printf "  - [%s] %s\n", ts[i], body[i]
+      } else {
+        printf "  - [%s] %s\n", ts[1], body[1]
+        printf "  - ... (%d earlier entries omitted; see %s)\n", n - 4, path
+        for (i = n - 2; i <= n; i++) printf "  - [%s] %s\n", ts[i], body[i]
+      }
+    }
+  ' "$file"
+}
+
+cmd_explain() {
+  [ $# -eq 1 ] || die "explain needs one slug or id"
+  local key="$1" ws="" res="" cur_ws=""
+  cur_ws="$(discover_root)"
+  if [ -n "$cur_ws" ]; then
+    res="$(resolve_task_in_workspace "$cur_ws" "$key")"
+    [ -n "$res" ] && ws="$cur_ws"
+  fi
+  if [ -z "$res" ]; then
+    local matches=() match_ws=() cand r
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      [ "$cand" = "$cur_ws" ] && continue
+      r="$(resolve_task_in_workspace "$cand" "$key")"
+      if [ -n "$r" ]; then
+        matches+=("$r")
+        match_ws+=("$cand")
+      fi
+    done < <(discover_all_workspaces)
+    if [ "${#matches[@]}" -eq 1 ]; then
+      res="${matches[0]}"
+      ws="${match_ws[0]}"
+    elif [ "${#matches[@]}" -gt 1 ]; then
+      die "task '$key' exists in multiple workspaces: ${match_ws[*]}; run from one or set AI_WORKSPACE"
+    else
+      die "no task '$key' found"
+    fi
+  fi
+
+  local kind id log brief
+  IFS='|' read -r kind id log brief <<< "$res"
+
+  local title="" status="" created="" closed="" branch="" repos=""
+  if [ "$kind" = draft ]; then
+    status="not started"
+    title="$(sed -n 's/^#  *//p' "$brief" | head -1)"
+    title="${title:-$id}"
+  else
+    if [ -f "$log" ]; then
+      title="$(field "$log" title)"
+      status="$(field "$log" status)"
+      created="$(field "$log" created)"
+      closed="$(field "$log" closed)"
+      branch="$(field "$log" branch)"
+      repos="$(field "$log" repos | sed 's/[][]//g')"
+    fi
+    title="${title:-$id}"
+    status="${status:-open}"
+  fi
+
+  echo "Task:      $id"
+  echo "Title:     $title"
+  echo "Workspace: $ws"
+  if [ -n "$closed" ]; then
+    echo "Status:    $status (created: ${created:-unknown}, closed: $closed)"
+  elif [ -n "$created" ]; then
+    echo "Status:    $status (created: $created)"
+  else
+    echo "Status:    $status"
+  fi
+  if [ -n "$repos" ]; then
+    echo "Repos:     $repos${branch:+ (branch: $branch)}"
+  fi
+
+  # Live worktree status when open
+  if [ "$status" = open ] && [ -d "$ws/.tasks/$id" ]; then
+    local wt wt_header=0
+    for wt in "$ws/.tasks/$id"/*/; do
+      [ -e "$wt.git" ] || continue
+      if [ "$wt_header" = 0 ]; then
+        echo "Worktrees:"
+        wt_header=1
+      fi
+      printf '  %-28s %-30s %s changed, %s unpushed\n' "$(basename "$wt")" "$(git -C "$wt" branch --show-current)" \
+        "$(count_changed "$wt")" "$(count_unpushed "$wt")"
+    done
+  fi
+
+  echo
+  echo "Problem (from instructions):"
+  if [ -n "$brief" ] && [ -f "$brief" ]; then
+    summarize_instructions "$brief"
+  else
+    echo "  (no instructions file found)"
+  fi
+
+  echo
+  echo "Progress (from worklog):"
+  if [ "$kind" = draft ]; then
+    echo "  (not started yet; no worklog)"
+  elif [ -f "$log" ]; then
+    summarize_worklog "$log"
+  else
+    echo "  (no worklog file found)"
+  fi
+
+  echo
+  echo "Files:"
+  [ -n "$brief" ] && [ -f "$brief" ] && echo "  instructions: $brief"
+  [ -n "$log" ] && [ -f "$log" ] && echo "  worklog:      $log"
+  if [ -d "$ws/.ai/docs/$id" ] && [ -n "$(ls -A "$ws/.ai/docs/$id" 2>/dev/null)" ]; then
+    echo "  docs:         $ws/.ai/docs/$id/"
+  fi
 }
 
 cmd_list() {
@@ -511,8 +875,9 @@ case "${1:-}" in
   sync)   shift; cmd_sync "$@" ;;
   start)  shift; cmd_start "$@" ;;
   note)   shift; cmd_note "$@" ;;
-  status) shift; cmd_status "$@" ;;
-  list)   shift; cmd_list "$@" ;;
+  status)  shift; cmd_status "$@" ;;
+  explain) shift; cmd_explain "$@" ;;
+  list)    shift; cmd_list "$@" ;;
   close)  shift; cmd_close "$@" ;;
   *) usage; [ $# -eq 0 ] || exit 1 ;;
 esac
