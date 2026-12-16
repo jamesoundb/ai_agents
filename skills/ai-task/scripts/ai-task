@@ -49,9 +49,9 @@ ai-task start <slug> [repo...] [--title "text"]
                                    create worktrees on feature/<slug> and the worklog;
                                    repos are optional; rerun on an open task to add repos
 ai-task note <slug|id> <text>      add a worklog entry stamped with the real time
-ai-task status [all [open|closed]]
+ai-task status [all [open|closed] [--rescan]]
                                    open tasks with live counts and unstarted drafts; with 'all',
-                                   scan up and down directories for all open/closed tasks
+                                   list tasks across registered workspaces (or scan with --rescan)
 ai-task explain <slug|id>          concise summary of a task from its instructions and worklog
 ai-task list [repo]                every task, newest first, optionally only those touching a repo
 ai-task close <slug|id> [--force]  remove worktrees, archive the instructions, mark the log done;
@@ -88,56 +88,181 @@ use_workspace() {
   local r; r="$(discover_root)"
   [ -n "$r" ] || die "not inside a workspace (no directory here or above has .ai/ai_work_logs/); run 'ai-task init' in the directory that should be the workspace"
   set_paths "$r"
+  register_workspace "$ROOT"
 }
 
-discover_all_workspaces() {  # prints unique canonical workspace roots, one per line
-  local here home_p d p
+registry_file() {
+  if [ -n "${AI_TASK_REGISTRY:-}" ]; then
+    printf '%s\n' "$AI_TASK_REGISTRY"
+  else
+    printf '%s/ai-task/workspaces\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+  fi
+}
+
+register_workspace() {  # register_workspace <root>: record canonical workspace path in registry (best-effort)
+  local ws="$1" canon reg dir
+  [ -n "$ws" ] && [ -d "$ws/.ai/ai_work_logs" ] || return 0
+  canon="$(cd -P "$ws" 2>/dev/null && pwd -P)" || return 0
+  reg="$(registry_file)"
+  [ -n "$reg" ] || return 0
+  dir="$(dirname "$reg")"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  if [ -f "$reg" ] && grep -qxF "$canon" "$reg" 2>/dev/null; then
+    return 0
+  fi
+  printf '%s\n' "$canon" >> "$reg" 2>/dev/null || true
+}
+
+expand_tilde() {
+  case "$1" in
+    \~)   printf '%s\n' "${HOME:-~}" ;;
+    \~/*) printf '%s/%s\n' "${HOME:-~}" "${1#\~/}" ;;
+    *)    printf '%s\n' "$1" ;;
+  esac
+}
+
+load_config() {  # load AI_TASK_SEARCH_ROOT from ~/.config/ai-task/config if unset in env
+  [ -z "${AI_TASK_SEARCH_ROOT:-}" ] || return 0
+  local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/ai-task/config"
+  [ -f "$cfg" ] && [ -r "$cfg" ] || return 0
+  local line val=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      ""|\#*) continue ;;
+      "export AI_TASK_SEARCH_ROOT="*) val="${line#export AI_TASK_SEARCH_ROOT=}" ;;
+      AI_TASK_SEARCH_ROOT=*)          val="${line#AI_TASK_SEARCH_ROOT=}" ;;
+      *) continue ;;
+    esac
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    case "$val" in
+      \"*\") val="${val#\"}"; val="${val%\"}" ;;
+      \'*\') val="${val#\'}"; val="${val%\'}" ;;
+    esac
+  done < "$cfg"
+  [ -n "$val" ] && AI_TASK_SEARCH_ROOT="$val"
+  return 0
+}
+
+scan_root() {  # scan_root <dir>: print canonical workspace roots under <dir>
+  local p
+  find "$1" \
+    \( -name .git -o -name .tasks -o -name node_modules -o -name .cache -o -name .venv -o -name venv -o -name .ast-graph -o -name .npm -o -name .cargo -o -name .rustup -o -name __pycache__ -o -name Library -o -name .Trash \) -prune \
+    -o -type d -name .ai -print -prune 2>/dev/null | while IFS= read -r p; do
+      [ -d "$p/ai_work_logs" ] && dirname "$p"
+    done || true
+}
+
+write_registry_list() {  # write_registry_list <reg> <newline-separated-paths>: replace registry atomically (best-effort)
+  local reg="$1" list="$2" dir tmp
+  [ -n "$reg" ] || return 0
+  dir="$(dirname "$reg")"
+  mkdir -p "$dir" 2>/dev/null || return 0
+  tmp="$(mktemp "${TMPDIR:-/tmp}/ai-task-reg.XXXXXX" 2>/dev/null)" || return 0
+  if [ -n "$list" ]; then
+    printf '%s\n' "$list" | sort -u > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  else
+    : > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  fi
+  mv "$tmp" "$reg" 2>/dev/null || rm -f "$tmp"
+}
+
+discover_all_workspaces() {  # discover_all_workspaces [rescan=0|1]: prints unique canonical workspace roots, one per line
+  local rescan="${1:-${AI_TASK_RESCAN:-0}}"
+  load_config
+
+  # 1. Explicit AI_TASK_SEARCH_ROOT (from env or config): colon-separated directories; never scan $HOME.
+  if [ -n "${AI_TASK_SEARCH_ROOT:-}" ]; then
+    {
+      local rest="${AI_TASK_SEARCH_ROOT}:" entry exp sr
+      while [ -n "$rest" ]; do
+        entry="${rest%%:*}"
+        rest="${rest#*:}"
+        [ -n "$entry" ] || continue
+        exp="$(expand_tilde "$entry")"
+        if [ -d "$exp" ]; then
+          sr="$(cd -P "$exp" && pwd -P)"
+          scan_root "$sr"
+        fi
+      done
+    } | sort -u
+    return 0
+  fi
+
+  local here reg
   here="$(pwd -P)"
-  {
-    if [ -n "${AI_TASK_SEARCH_ROOT:-}" ]; then
-      if [ -d "$AI_TASK_SEARCH_ROOT" ]; then
-        local sr; sr="$(cd -P "$AI_TASK_SEARCH_ROOT" && pwd -P)"
-        find "$sr" \
-          \( -name .git -o -name .tasks -o -name node_modules -o -name .cache -o -name .venv -o -name venv -o -name .ast-graph -o -name .npm -o -name .cargo -o -name .rustup -o -name __pycache__ -o -name Library -o -name .Trash \) -prune \
-          -o -type d -name .ai -print -prune 2>/dev/null | while IFS= read -r p; do
-            [ -d "$p/ai_work_logs" ] && dirname "$p"
-          done || true
+  reg="$(registry_file)"
+
+  # 2. Fast path: use workspace registry when populated and not rescanning (zero `find $HOME`).
+  if [ "$rescan" != 1 ] && [ -f "$reg" ] && [ -r "$reg" ]; then
+    local line canon valid="" stale=0 found_reg=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      if [ -d "$line/.ai/ai_work_logs" ]; then
+        canon="$(cd -P "$line" 2>/dev/null && pwd -P)" || continue
+        valid="${valid:+$valid
+}$canon"
+        found_reg=1
+      else
+        stale=1
       fi
-    else
-      # Walk upward from CWD to /
-      d="$here"
+    done < "$reg"
+    if [ "$found_reg" = 1 ]; then
+      if [ "$stale" = 1 ]; then
+        write_registry_list "$reg" "$valid"
+      fi
+      # Also walk upward from CWD so a workspace we are currently inside is always included.
+      local d="$here"
       while :; do
-        [ -d "$d/.ai/ai_work_logs" ] && echo "$d"
+        if [ -d "$d/.ai/ai_work_logs" ]; then
+          valid="${valid:+$valid
+}$d"
+          register_workspace "$d"
+        fi
         [ "$d" = "/" ] && break
         d="$(dirname "$d")"
       done
-      # Walk downward from CWD (unless at /) and HOME (covering sibling directories under HOME)
-      home_p=""
-      if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
-        home_p="$(cd -P "$HOME" && pwd -P)"
-      fi
-      local roots=()
-      if [ -n "$home_p" ]; then
-        case "$here/" in
-          "$home_p/"*) roots+=("$home_p") ;;
-          *)
-            [ "$here" != "/" ] && roots+=("$here")
-            roots+=("$home_p")
-            ;;
-        esac
-      elif [ "$here" != "/" ]; then
-        roots+=("$here")
-      fi
-      local r
-      for r in ${roots[@]+"${roots[@]}"}; do
-        find "$r" \
-          \( -name .git -o -name .tasks -o -name node_modules -o -name .cache -o -name .venv -o -name venv -o -name .ast-graph -o -name .npm -o -name .cargo -o -name .rustup -o -name __pycache__ -o -name Library -o -name .Trash \) -prune \
-          -o -type d -name .ai -print -prune 2>/dev/null | while IFS= read -r p; do
-            [ -d "$p/ai_work_logs" ] && dirname "$p"
-          done || true
-      done
+      printf '%s\n' "$valid" | sort -u
+      return 0
     fi
-  } | sort -u
+  fi
+
+  # 3. Full scan (empty/missing registry or --rescan): walk up from CWD + down from CWD/HOME, then save registry.
+  local discovered
+  discovered="$({
+    local d="$here" home_p="" r
+    while :; do
+      [ -d "$d/.ai/ai_work_logs" ] && echo "$d"
+      [ "$d" = "/" ] && break
+      d="$(dirname "$d")"
+    done
+    if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+      home_p="$(cd -P "$HOME" && pwd -P)"
+    fi
+    local roots=()
+    if [ -n "$home_p" ]; then
+      case "$here/" in
+        "$home_p/"*) roots+=("$home_p") ;;
+        *)
+          [ "$here" != "/" ] && roots+=("$here")
+          roots+=("$home_p")
+          ;;
+      esac
+    elif [ "$here" != "/" ]; then
+      roots+=("$here")
+    fi
+    for r in ${roots[@]+"${roots[@]}"}; do
+      scan_root "$r"
+    done
+  } | sort -u)"
+
+  if [ -n "$discovered" ]; then
+    write_registry_list "$reg" "$discovered"
+    printf '%s\n' "$discovered"
+  elif [ "$rescan" = 1 ] && [ -f "$reg" ]; then
+    write_registry_list "$reg" ""
+  fi
 }
 
 # ---- helpers --------------------------------------------------------------------------------------
@@ -331,6 +456,7 @@ cmd_init() {
   write_root_rules
   write_index
   ai_commit "init"
+  register_workspace "$ROOT"
   note "workspace ready at $ROOT"
 }
 
@@ -518,11 +644,11 @@ print_workspace_closed() {  # returns 0 if at least one closed task was printed
 }
 
 cmd_status_all() {
-  local mode="${1:-both}" ws any=0
+  local mode="${1:-both}" rescan="${2:-${AI_TASK_RESCAN:-0}}" ws any=0
   local workspaces=()
   while IFS= read -r ws; do
     [ -n "$ws" ] && workspaces+=("$ws")
-  done < <(discover_all_workspaces)
+  done < <(discover_all_workspaces "$rescan")
 
   case "$mode" in
     open)
@@ -551,16 +677,25 @@ cmd_status_all() {
       done
       [ "$any_closed" = 1 ] || note "no closed tasks found"
       ;;
-    *) die "usage: ai-task status [all [open|closed]]" ;;
+    *) die "usage: ai-task status [all [open|closed] [--rescan]]" ;;
   esac
 }
 
 cmd_status() {
   if [ $# -gt 0 ]; then
-    [ "$1" = all ] || die "usage: ai-task status [all [open|closed]]"
+    [ "$1" = all ] || die "usage: ai-task status [all [open|closed] [--rescan]]"
     shift
-    [ $# -le 1 ] || die "usage: ai-task status [all [open|closed]]"
-    cmd_status_all "${1:-both}"
+    local mode="" rescan="${AI_TASK_RESCAN:-0}"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --rescan) rescan=1; shift ;;
+        open|closed)
+          [ -z "$mode" ] || die "usage: ai-task status [all [open|closed] [--rescan]]"
+          mode="$1"; shift ;;
+        *) die "usage: ai-task status [all [open|closed] [--rescan]]" ;;
+      esac
+    done
+    cmd_status_all "${mode:-both}" "$rescan"
     return 0
   fi
   use_workspace

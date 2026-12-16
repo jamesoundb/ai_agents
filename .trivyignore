@@ -16,11 +16,14 @@
 # - CVE-2026-53613: util-linux / mount / bsdutils / libblkid1 / libmount1 / libsmartcols1 /
 #   libuuid1 / util-linux-extra 2.38.1-5+deb12u3 (fixed in deb12u4), TOCTOU in mount. CI never runs
 #   mount.
+# - CVE-2026-150246: login / passwd 1:4.13+dfsg1-1+deb12u2 (fixed in 1:4.13.1+dfsg1-0+deb12u1),
+#   shadow-utils prefix symlink race via AccountsService.
 # Every job upgrades all of these packages at start (default.before_script, *git-install), so what
 # the jobs run on is fixed; the entries only cover the image as pulled. Decided by Jim on
-# 2026-12-12. Remove these entries when PYTHON_IMAGE moves to a rebuilt digest.
+# 2026-12-12 (updated 2026-12-16). Remove these entries when PYTHON_IMAGE moves to a rebuilt digest.
 CVE-2025-6020 exp:2026-12-26
 CVE-2026-124851 exp:2026-12-26
 CVE-2026-85091 exp:2026-12-26
 CVE-2026-136270 exp:2026-12-26
 CVE-2026-53613 exp:2026-12-26
+CVE-2026-150246 exp:2026-12-26

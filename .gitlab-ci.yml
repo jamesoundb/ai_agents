@@ -54,9 +54,9 @@ default:
   # before_script start it with *git-install.
   # Until PYTHON_IMAGE moves to a rebuilt digest: Debian's libpam 1.5.2-6+deb12u3 (CVE-2025-6020),
   # libzstd1 1.5.4+dfsg2-5+deb12u1 (CVE-2026-124851), zlib1g 1:1.2.13.dfsg-1+deb12u1
-  # (CVE-2026-85091), glibc 2.36-9+deb12u15 (CVE-2026-136270) and util-linux 2.38.1-5+deb12u4
-  # (CVE-2026-53613) fix the image's CVEs (all accepted in .trivyignore until 2026-12-26);
-  # --only-upgrade adds nothing the image lacks.
+  # (CVE-2026-85091), glibc 2.36-9+deb12u15 (CVE-2026-136270), util-linux 2.38.1-5+deb12u4
+  # (CVE-2026-53613) and shadow 1:4.13.1+dfsg1-0+deb12u1 (CVE-2026-150246) fix the image's CVEs
+  # (all accepted in .trivyignore until 2026-12-26); --only-upgrade adds nothing the image lacks.
   # Every Python package a job installs comes from tools/ci/requirements-ci.txt: exact versions, every
   # wheel's SHA-256. pip download verifies them into /tmp/wheels (wheels only, PIP_ONLY_BINARY); after
   # that pip may install only from there (PIP_NO_INDEX), so the jobs' own installs and the ones the
@@ -64,7 +64,7 @@ default:
   # /tmp/wheels is not cached: a cached wheel could be swapped between jobs; pip's download cache can
   # be, since pip download checks every file it takes from it.
   before_script:
-    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g libc-bin libc6 bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra >/dev/null
+    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g libc-bin libc6 bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra login passwd >/dev/null
     - &pip-lock pip download --quiet --require-hashes -r tools/ci/requirements-ci.txt -d /tmp/wheels && export PIP_NO_INDEX=1 PIP_FIND_LINKS=/tmp/wheels
 
 # tree-sitter for code-graph/terraform-review/k8s-manifest-review, installed into the image's python3,

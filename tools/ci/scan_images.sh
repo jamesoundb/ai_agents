@@ -43,8 +43,9 @@ scan() {
   done
 }
 
-# Download and verify Trivy outside the checkout, so the filesystem scan below does not see it twice.
+# Download and verify Trivy outside the checkout, and skip its temp dir in the rootfs scan below.
 # SCAN_TRIVY replaces the download with a given binary (tools/ci/test_scan_images.sh).
+skip_dirs="/proc,/sys,/dev,$root"
 if [ -n "${SCAN_TRIVY:-}" ]; then
   trivy=$SCAN_TRIVY
 else
@@ -59,6 +60,7 @@ fi
 echo "$TRIVY_SHA256  $bin/$tarball" | sha256sum -c - >/dev/null || { echo "scan_images: $tarball checksum mismatch" >&2; exit 2; }
 tar -xzf "$bin/$tarball" -C "$bin" trivy
 trivy="$bin/trivy"
+skip_dirs="$skip_dirs,$bin"
 fi
 
 images=$(grep -oE '[a-z0-9.-]+(/[a-z0-9._-]+)+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' .gitlab-ci.yml | sort -u)
@@ -73,9 +75,9 @@ for img in $images; do
   scan image --image-src remote --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
     --ignorefile "$ignore" --exit-code 1 "$img" || rc=1
 done
-echo "=== this job's filesystem (packages installed at job start, Trivy itself)"
+echo "=== this job's filesystem (packages installed at job start)"
 scan rootfs --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --ignorefile "$ignore" --exit-code 1 \
-  --skip-dirs /proc,/sys,/dev,"$root" / || rc=1
+  --skip-dirs "$skip_dirs" / || rc=1
 
 [ "$rc" = 0 ] && echo "scan_images: no fixable HIGH or CRITICAL vulnerabilities"
 exit "$rc"

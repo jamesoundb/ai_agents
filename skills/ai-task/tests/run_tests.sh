@@ -251,6 +251,53 @@ no "explain errors on ambiguous slug across multiple workspaces when outside bot
 no "explain errors on missing task" "cd '$W_UP' && .ai/bin/ai-task explain does-not-exist"
 no "explain errors with no arguments" "cd '$W_UP' && .ai/bin/ai-task explain"
 
+# ---- workspace registry, --rescan, multi-dir AI_TASK_SEARCH_ROOT, and config file -----------------
+REG_FILE="$HOME/.config/ai-task/workspaces"
+ok "init and use_workspace auto-register workspaces in registry" \
+  "test -f '$REG_FILE' && grep -qxF '$W_UP' '$REG_FILE' && grep -qxF '$W_CHILD' '$REG_FILE' && grep -qxF '$W_SIB' '$REG_FILE'"
+
+# Create a workspace under HOME WITHOUT running init/status through the real registry (manually via AI_TASK_REGISTRY=/dev/null),
+# so it exists on disk under HOME but is NOT in the registry.
+W_UNREG="$HOME/scan/ws-unreg"
+mkdir -p "$W_UNREG"
+ok "create unregistered workspace under HOME" \
+  "cd '$W_UNREG' && AI_TASK_REGISTRY='$T/throwaway-reg' '$TOOL' init && AI_TASK_REGISTRY='$T/throwaway-reg' .ai/bin/ai-task start hidden-task --title 'Hidden until rescan'"
+no "status all uses registry without scanning HOME (unregistered workspace not shown)" \
+  "cd '$T/outside' && '$TOOL' status all open | grep -q '$D-hidden-task'"
+ok "status all --rescan discovers unregistered workspace and updates registry" \
+  "cd '$T/outside' && out=\$('$TOOL' status all open --rescan) && printf '%s\n' \"\$out\" | grep -q '$D-hidden-task' && grep -qxF '$W_UNREG' '$REG_FILE'"
+ok "subsequent status all sees newly registered workspace without --rescan" \
+  "cd '$T/outside' && '$TOOL' status all open | grep -q '$D-hidden-task'"
+ok "AI_TASK_RESCAN=1 triggers rescan" \
+  "cd '$T/outside' && AI_TASK_RESCAN=1 '$TOOL' status all open | grep -q '$D-hidden-task'"
+ok "status all accepts --rescan before filter" \
+  "cd '$T/outside' && '$TOOL' status all --rescan closed | grep -q '$D-up-closed'"
+
+# Stale registry pruning: add a nonexistent path, run status all, verify it is pruned.
+printf '%s\n' "$T/deleted-workspace" >> "$REG_FILE"
+ok "stale registry entry is pruned on status all" \
+  "cd '$T/outside' && '$TOOL' status all open >/dev/null && ! grep -qxF '$T/deleted-workspace' '$REG_FILE' && grep -qxF '$W_UP' '$REG_FILE'"
+
+# Colon-separated multi-directory AI_TASK_SEARCH_ROOT
+W_MULTI_A="$T/multi-a/ws-a"
+W_MULTI_B="$T/multi-b/ws-b"
+mkdir -p "$W_MULTI_A" "$W_MULTI_B"
+ok "init two workspaces in separate search roots" \
+  "cd '$W_MULTI_A' && AI_TASK_REGISTRY='$T/throwaway-reg' '$TOOL' init && AI_TASK_REGISTRY='$T/throwaway-reg' .ai/bin/ai-task start task-a --title 'Task A' && cd '$W_MULTI_B' && AI_TASK_REGISTRY='$T/throwaway-reg' '$TOOL' init && AI_TASK_REGISTRY='$T/throwaway-reg' .ai/bin/ai-task start task-b --title 'Task B'"
+ok "colon-separated AI_TASK_SEARCH_ROOT scans all listed roots and skips HOME" \
+  "cd '$T/outside' && out=\$(AI_TASK_SEARCH_ROOT='$T/multi-a:$T/multi-b' '$TOOL' status all open) && printf '%s\n' \"\$out\" | grep -q '$D-task-a' && printf '%s\n' \"\$out\" | grep -q '$D-task-b' && ! printf '%s\n' \"\$out\" | grep -q '$D-up-open'"
+
+# Persistent ~/.config/ai-task/config with tilde expansion and quotes
+CFG_HOME="$T/cfg-home"
+mkdir -p "$CFG_HOME/.config/ai-task" "$CFG_HOME/work-a/ws1" "$CFG_HOME/work-b/ws2" "$CFG_HOME/ignored/ws3"
+ok "init workspaces for config file test" \
+  "HOME='$CFG_HOME' bash -c 'cd \"$CFG_HOME/work-a/ws1\" && \"$TOOL\" init && .ai/bin/ai-task start cfg-one --title \"Cfg One\" && cd \"$CFG_HOME/work-b/ws2\" && \"$TOOL\" init && .ai/bin/ai-task start cfg-two --title \"Cfg Two\" && cd \"$CFG_HOME/ignored/ws3\" && \"$TOOL\" init && .ai/bin/ai-task start cfg-three --title \"Cfg Three\"'"
+printf '# persistent config\nAI_TASK_SEARCH_ROOT="~/work-a:~/work-b"\n' > "$CFG_HOME/.config/ai-task/config"
+ok "config file AI_TASK_SEARCH_ROOT expands ~ and limits discovery" \
+  "cd '$T/outside' && out=\$(HOME='$CFG_HOME' '$TOOL' status all open) && printf '%s\n' \"\$out\" | grep -q '$D-cfg-one' && printf '%s\n' \"\$out\" | grep -q '$D-cfg-two' && ! printf '%s\n' \"\$out\" | grep -q '$D-cfg-three'"
+ok "explicit env AI_TASK_SEARCH_ROOT overrides config file" \
+  "cd '$T/outside' && out=\$(HOME='$CFG_HOME' AI_TASK_SEARCH_ROOT='$CFG_HOME/ignored' '$TOOL' status all open) && printf '%s\n' \"\$out\" | grep -q '$D-cfg-three' && ! printf '%s\n' \"\$out\" | grep -q '$D-cfg-one'"
+
 # ---- install-dashboard.sh -------------------------------------------------------------------------
 DASH_INST="$HERE/../scripts/install-dashboard.sh"
 no "install-dashboard.sh uses no GNU-only commands" "grep -v '^[[:space:]]*#' '$DASH_INST' | grep -E 'sed -i|readlink -f|mapfile|readarray|\\\\\\+'"
