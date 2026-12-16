@@ -156,7 +156,7 @@ Everything the agent does is a plain command, so you can run any of them yoursel
 | `ai-task start <slug> [repo...] [--title "text"]` | Use `.ai/instructions/<slug>.md` (a stub if there is none), sync the repositories, create worktrees on `feature/<slug>`, the worklog and `.ai/docs/<id>/`. Rerun with another repository to add it to the task. |
 | `ai-task note <slug> "text"` | Add a worklog entry stamped with the real time. |
 | `ai-task status` | Open tasks with uncommitted and unpushed counts, and problem files not started yet. |
-| `ai-task status all [open\|closed]` | Scan recursively up and down directories (plus `$HOME`) for all workspaces and list open tasks, closed tasks, or both. Works from outside a workspace. |
+| `ai-task status all [open\|closed] [--rescan]` | List open tasks, closed tasks, or both across all registered workspaces (instant; no `$HOME` scan once registered). Pass `--rescan` to re-discover workspaces across directories. Works from outside a workspace. |
 | `ai-task explain <slug\|id>` | Print a concise summary of an open, closed, or unstarted task from its instructions and worklog (also resolves unique tasks across discovered workspaces). |
 | `ai-task list [repo]` | Every task, newest first; optionally only those touching a repository. |
 | `ai-task close <slug> [--force]` | Remove the worktrees and `.tasks/<id>/`, delete each local branch whose commits are all pushed, archive the problem file, mark the worklog done. `.ai/docs/<id>/` is kept, and so is any file you put in `.tasks/<id>/` yourself (`close` names it). |
@@ -245,6 +245,32 @@ Useful flags:
 - `--from <dir>` (`--dashboard-from <dir>` in `install.sh`): install from a local checkout offline.
 - `--no-desktop`: install the binary only, skipping the desktop launcher and icon.
 - `--uninstall`: remove the binary, launcher, icon, and desktop entry / macOS `.app` bundle.
+
+## Fast discovery, workspace registry and troubleshooting
+
+`ai-task status all` and `ai-task explain` avoid slow `$HOME` filesystem scans by using a workspace
+registry and optional search-root config:
+
+- **Workspace registry (`~/.config/ai-task/workspaces`):** Every workspace you run `init`, `status`,
+  `start`, `note`, etc. in is automatically recorded in `${XDG_CONFIG_HOME:-$HOME/.config}/ai-task/workspaces`
+  (override with `AI_TASK_REGISTRY`). Once at least one valid workspace is registered, `ai-task status all`
+  reads the registry directly (plus walking up from CWD) with **zero `find $HOME` scan**, and
+  automatically prunes deleted workspaces.
+- **Rescanning (`--rescan` or `AI_TASK_RESCAN=1`):** Run `ai-task status all --rescan` whenever you
+  want to re-scan directories for workspaces you have not touched yet and refresh the registry.
+- **Scoping search roots (`AI_TASK_SEARCH_ROOT` & `~/.config/ai-task/config`):** To limit discovery
+  to specific folders (colon-separated, supporting `~/`), set `AI_TASK_SEARCH_ROOT` in your
+  environment or persist it in `${XDG_CONFIG_HOME:-$HOME/.config}/ai-task/config`:
+
+  ```bash
+  # ~/.config/ai-task/config
+  AI_TASK_SEARCH_ROOT="~/dev:~/work"
+  ```
+
+**Troubleshooting large home directories (macOS/Linux):** If `ai-task status all` is slow on first
+run because `$HOME` contains large folders (e.g. cloud drives, media, caches), either run
+`ai-task status` once inside each workspace to register it, or set `AI_TASK_SEARCH_ROOT` in
+`~/.config/ai-task/config` to the folder(s) holding your workspaces.
 
 ## Linux and macOS
 
