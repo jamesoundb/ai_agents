@@ -281,10 +281,24 @@ if [ "$(uname -s)" = "Darwin" ]; then
   else
     exec open "$URL"
   fi
-elif command -v google-chrome >/dev/null 2>&1; then
-  exec google-chrome --app="$URL"
-elif command -v chromium >/dev/null 2>&1; then
-  exec chromium --app="$URL"
+elif command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; then
+  CHROME_PROFILE="$LOG_DIR/chrome-profile"
+  mkdir -p "$CHROME_PROFILE"
+  chmod 0700 "$CHROME_PROFILE"
+  if command -v google-chrome >/dev/null 2>&1; then
+    CHROME_BIN="google-chrome"
+  elif command -v chromium >/dev/null 2>&1; then
+    CHROME_BIN="chromium"
+  else
+    CHROME_BIN="chromium-browser"
+  fi
+  exec "$CHROME_BIN" \
+    --user-data-dir="$CHROME_PROFILE" \
+    --profile-directory=ai-task-dashboard \
+    --class=ai-task-dashboard \
+    --no-first-run \
+    --no-default-browser-check \
+    --app="$URL"
 else
   exec xdg-open "$URL"
 fi
@@ -353,7 +367,7 @@ Icon=${ICON_SVG}
 Terminal=false
 Categories=Development;
 StartupNotify=true
-StartupWMClass=chrome-127.0.0.1__-Default
+StartupWMClass=chrome-127.0.0.1__-ai-task-dashboard
 EOF
     log "entry  $(tilde "$DESKTOP_FILE")"
     if command -v update-desktop-database >/dev/null 2>&1; then
