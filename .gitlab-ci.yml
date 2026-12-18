@@ -189,6 +189,7 @@ ai-task-portable:
   stage: test
   image: $BASH32_IMAGE
   before_script:
+    - apk upgrade --no-cache -q busybox busybox-binsh ssl_client
     - apk add --no-cache -q git
   script:
     - bash skills/ai-task/tests/run_tests.sh

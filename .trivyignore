@@ -27,3 +27,12 @@ CVE-2026-85091 exp:2026-12-26
 CVE-2026-136270 exp:2026-12-26
 CVE-2026-53613 exp:2026-12-26
 CVE-2026-150246 exp:2026-12-26
+
+# BASH32_IMAGE (mirror.gcr.io/library/bash:3.2@sha256:c96e207d53f6..., alpine 3.25.0) has no
+# rebuilt digest with this Alpine security fix as of 2026-12-18 (the latest tag,
+# sha256:cf0cad9724a4..., still ships busybox-1.38.0-r9):
+# - CVE-2026-124747: busybox / busybox-binsh / ssl_client 1.38.0-r9 (fixed in 1.38.0-r12), heap
+#   buffer overflow in wget FTP resume. CI never runs wget FTP, and ai-task-portable upgrades
+#   busybox, busybox-binsh and ssl_client at job start, so the job runs on the fixed packages.
+# Decided by Jim on 2026-12-18. Remove this entry when BASH32_IMAGE moves to a rebuilt digest.
+CVE-2026-124747 exp:2026-12-26
