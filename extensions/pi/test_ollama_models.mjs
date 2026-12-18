@@ -8,10 +8,15 @@ import ollamaModelsExtension, {
 	buildOllamaProviderConfig,
 	createOllamaModelsExtension,
 	discoverOllamaModels,
+	extractNativeContextLength,
 	inferInputModalities,
 	inferReasoning,
 	normalizeOllamaHost,
+	parseNumCtx,
+	resolveContextWindow,
 	resolveDiscoveryTimeoutMs,
+	resolveIncludeNoTools,
+	supportsTools,
 	toProviderModelConfig,
 } from "./ollama-models.ts";
 
@@ -167,18 +172,34 @@ test("discoverOllamaModels queries /api/tags and registers all discovered models
 			const res = await discoverOllamaModels({ host: url, timeoutMs: 1000 });
 			assert.equal(res.ok, true);
 			assert.equal(res.host, url);
-			assert.equal(res.models.length, 3);
+			// gemma3:12b-tuned explicitly omits "tools" in capabilities, so it is excluded by default.
+			assert.equal(res.models.length, 2);
 			assert.deepEqual(
 				res.models.map((m) => [m.id, m.reasoning, m.baseUrl, m.api]),
 				[
 					["gemma4:e4b-tuned", true, `${url}/v1`, "openai-completions"],
 					["gemma4:e2b-inst2", true, `${url}/v1`, "openai-completions"],
-					["gemma3:12b-tuned", false, `${url}/v1`, "openai-completions"],
 				],
 			);
 			for (const model of res.models) {
 				assert.deepEqual(model.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 			}
+
+			// With OLLAMA_INCLUDE_NO_TOOLS=1, gemma3:12b-tuned is included.
+			const allRes = await discoverOllamaModels({
+				host: url,
+				timeoutMs: 1000,
+				env: { OLLAMA_INCLUDE_NO_TOOLS: "1" },
+			});
+			assert.equal(allRes.ok, true);
+			assert.deepEqual(
+				allRes.models.map((m) => [m.id, m.reasoning]),
+				[
+					["gemma4:e4b-tuned", true],
+					["gemma4:e2b-inst2", true],
+					["gemma3:12b-tuned", false],
+				],
+			);
 
 			const { pi, providers, commands } = makeFakePi();
 			const ext = createOllamaModelsExtension({ env: { OLLAMA_HOST: url, OLLAMA_DISCOVERY_TIMEOUT_MS: "1000" } });
@@ -189,7 +210,7 @@ test("discoverOllamaModels queries /api/tags and registers all discovered models
 			assert.equal(providers[0].config.baseUrl, `${url}/v1`);
 			assert.equal(providers[0].config.api, "openai-completions");
 			assert.equal(providers[0].config.apiKey, "ollama");
-			assert.equal(providers[0].config.models.length, 3);
+			assert.equal(providers[0].config.models.length, 2);
 			assert.equal(commands.has("ollama-refresh"), true);
 		},
 	);
@@ -340,6 +361,174 @@ test("default export respects process.env.OLLAMA_HOST", async () => {
 				if (origTimeout === undefined) delete process.env.OLLAMA_DISCOVERY_TIMEOUT_MS;
 				else process.env.OLLAMA_DISCOVERY_TIMEOUT_MS = origTimeout;
 			}
+		},
+	);
+});
+
+test("parseNumCtx parses num_ctx from Ollama /api/show parameters", () => {
+	assert.equal(parseNumCtx(undefined), undefined);
+	assert.equal(parseNumCtx(""), undefined);
+	assert.equal(parseNumCtx("temperature 1\ntop_k 64"), undefined);
+	assert.equal(
+		parseNumCtx("num_ctx                        4096\nnum_thread                     4\ntemperature                    1"),
+		4096,
+	);
+	assert.equal(parseNumCtx("num_ctx 8192\r\nnum_ctx 32768\r\n"), 32768);
+	assert.equal(parseNumCtx("num_ctx 0\nnum_ctx -1024\nnum_ctx abc"), undefined);
+});
+
+test("resolveContextWindow clamps num_ctx against nativeContextLength", () => {
+	// Both present: min(native, num_ctx)
+	assert.equal(
+		resolveContextWindow(
+			{ name: "gemma4:12b-tuned" },
+			{ parameters: "num_ctx 16384", model_info: { "gemma4.context_length": 262144 } },
+		),
+		16384,
+	);
+	// num_ctx larger than native: clamped to native
+	assert.equal(
+		resolveContextWindow(
+			{ name: "gemma4:e4b-tuned", details: { context_length: 131072 } },
+			{ parameters: "num_ctx 524288" },
+		),
+		131072,
+	);
+	// num_ctx alone when native is absent
+	assert.equal(
+		resolveContextWindow({ name: "custom:latest" }, { parameters: "num_ctx 12288" }),
+		12288,
+	);
+	// native alone from model_info when num_ctx is absent
+	assert.equal(
+		extractNativeContextLength(
+			{ name: "gemma4:12b" },
+			{ model_info: { "gemma4.context_length": 262144 } },
+		),
+		262144,
+	);
+	assert.equal(
+		resolveContextWindow({ name: "gemma4:12b" }, { model_info: { "gemma4.context_length": 262144 } }),
+		262144,
+	);
+	// Neither present: fallback to DEFAULT_CONTEXT_WINDOW
+	assert.equal(resolveContextWindow({ name: "custom:latest" }, null), DEFAULT_CONTEXT_WINDOW);
+});
+
+test("supportsTools and resolveIncludeNoTools filter models explicitly omitting tools", () => {
+	assert.equal(resolveIncludeNoTools(undefined, undefined), false);
+	assert.equal(resolveIncludeNoTools(undefined, "0"), false);
+	assert.equal(resolveIncludeNoTools(undefined, "1"), true);
+	assert.equal(resolveIncludeNoTools(true, "0"), true);
+	assert.equal(resolveIncludeNoTools(false, "1"), false);
+
+	assert.equal(supportsTools({ name: "legacy:latest" }, null), true);
+	assert.equal(supportsTools({ name: "gemma4:12b" }, { capabilities: ["completion", "tools", "thinking"] }), true);
+	assert.equal(supportsTools({ name: "gemma3:12b" }, { capabilities: ["completion", "vision"] }), false);
+	assert.equal(supportsTools({ name: "gemma3:12b", capabilities: ["completion", "vision"] }, null), false);
+});
+
+test("discoverOllamaModels enriches via parallel /api/show with capabilities, num_ctx, and fallback", async () => {
+	const showRequests = [];
+	const showPayloads = {
+		"gemma4:12b-tuned": {
+			parameters: "num_ctx                        16384\nnum_batch                      256",
+			capabilities: ["completion", "vision", "tools", "thinking"],
+			model_info: { "gemma4.context_length": 262144 },
+		},
+		"gemma4:no-think": {
+			parameters: "num_ctx 8192",
+			capabilities: ["completion", "tools"],
+			model_info: { "gemma4.context_length": 131072 },
+		},
+		"gemma3:12b-tuned": {
+			parameters: "num_ctx 4096",
+			capabilities: ["completion", "vision"],
+			model_info: { "gemma3.context_length": 131072 },
+		},
+		"show-fails:latest": {
+			status: 500,
+		},
+		"show-slow:latest": {
+			hang: true,
+		},
+	};
+
+	await withMockServer(
+		async (req, res) => {
+			if (req.url === "/api/tags" && req.method === "GET") {
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({
+					models: [
+						{ name: "gemma4:12b-tuned" },
+						{ name: "gemma4:no-think" },
+						{ name: "gemma3:12b-tuned" },
+						{ name: "show-fails:latest", details: { context_length: 65536 } },
+						{ name: "show-slow:latest", details: { context_length: 49152 } },
+					],
+				}));
+				return;
+			}
+			if (req.url === "/api/show" && req.method === "POST") {
+				let body = "";
+				for await (const chunk of req) body += chunk;
+				const { model } = JSON.parse(body);
+				showRequests.push(model);
+				const cfg = showPayloads[model];
+				if (!cfg || cfg.status === 500) {
+					res.writeHead(500);
+					res.end("error");
+					return;
+				}
+				if (cfg.hang) {
+					// Intentionally never respond to verify showTimeoutMs fallback
+					return;
+				}
+				res.writeHead(200, { "Content-Type": "application/json" });
+				res.end(JSON.stringify(cfg));
+				return;
+			}
+			res.writeHead(404);
+			res.end();
+		},
+		async (url) => {
+			const started = Date.now();
+			const res = await discoverOllamaModels({ host: url, timeoutMs: 1000, showTimeoutMs: 100 });
+			const elapsed = Date.now() - started;
+
+			assert.equal(res.ok, true);
+			assert.ok(elapsed < 1000, `expected bounded parallel /api/show timeout, took ${elapsed}ms`);
+			assert.equal(showRequests.length, 5);
+
+			const byId = new Map(res.models.map((m) => [m.id, m]));
+			// gemma3:12b-tuned excluded by default (no "tools" capability)
+			assert.equal(byId.has("gemma3:12b-tuned"), false);
+
+			assert.equal(byId.get("gemma4:12b-tuned").contextWindow, 16384);
+			assert.equal(byId.get("gemma4:12b-tuned").reasoning, true);
+			assert.deepEqual(byId.get("gemma4:12b-tuned").input, ["text", "image"]);
+
+			// /api/show capabilities explicitly omit "thinking" and "vision"
+			assert.equal(byId.get("gemma4:no-think").contextWindow, 8192);
+			assert.equal(byId.get("gemma4:no-think").reasoning, false);
+			assert.deepEqual(byId.get("gemma4:no-think").input, ["text"]);
+
+			// /api/show failures and timeouts fall back to /api/tags metadata
+			assert.equal(byId.get("show-fails:latest").contextWindow, 65536);
+			assert.equal(byId.get("show-slow:latest").contextWindow, 49152);
+
+			// OLLAMA_INCLUDE_NO_TOOLS=1 includes gemma3:12b-tuned with its clamped num_ctx
+			const allRes = await discoverOllamaModels({
+				host: url,
+				timeoutMs: 1000,
+				showTimeoutMs: 100,
+				env: { OLLAMA_INCLUDE_NO_TOOLS: "1" },
+			});
+			const allById = new Map(allRes.models.map((m) => [m.id, m]));
+			assert.equal(allById.has("gemma3:12b-tuned"), true);
+			assert.equal(allById.get("gemma3:12b-tuned").contextWindow, 4096);
+			assert.equal(allById.get("gemma3:12b-tuned").reasoning, false);
+			assert.deepEqual(allById.get("gemma3:12b-tuned").input, ["text", "image"]);
 		},
 	);
 });

@@ -29,9 +29,18 @@ export interface OllamaTagsResponse {
 	models?: OllamaTagModel[];
 }
 
+export interface OllamaShowResponse {
+	parameters?: string;
+	capabilities?: string[];
+	details?: OllamaTagDetails;
+	model_info?: Record<string, unknown>;
+}
+
 export interface DiscoverOllamaOptions {
 	host?: string;
 	timeoutMs?: number;
+	showTimeoutMs?: number;
+	includeNoTools?: boolean;
 	env?: NodeJS.ProcessEnv;
 	fetchImpl?: typeof fetch;
 	signal?: AbortSignal;
@@ -67,14 +76,93 @@ export function resolveDiscoveryTimeoutMs(
 	return DEFAULT_DISCOVERY_TIMEOUT_MS;
 }
 
-export function inferReasoning(tag: OllamaTagModel): boolean {
-	if (Array.isArray(tag.capabilities)) {
-		for (const cap of tag.capabilities) {
-			const lower = String(cap).toLowerCase();
-			if (lower === "thinking" || lower === "reasoning") {
-				return true;
+export function resolveIncludeNoTools(explicit?: boolean, envValue?: string): boolean {
+	if (typeof explicit === "boolean") return explicit;
+	return envValue?.trim() === "1";
+}
+
+export function parseNumCtx(parameters?: string): number | undefined {
+	if (typeof parameters !== "string" || parameters.trim() === "") return undefined;
+	let result: number | undefined;
+	for (const line of parameters.split(/\r?\n/)) {
+		const match = /^\s*num_ctx\s+(\d+)\s*$/.exec(line);
+		if (!match) continue;
+		const parsed = Number(match[1]);
+		if (Number.isFinite(parsed) && parsed > 0) {
+			result = Math.floor(parsed);
+		}
+	}
+	return result;
+}
+
+function toPositiveInt(value: unknown): number | undefined {
+	if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+		return Math.floor(value);
+	}
+	return undefined;
+}
+
+export function extractNativeContextLength(
+	tag: OllamaTagModel,
+	show?: OllamaShowResponse | null,
+): number | undefined {
+	const fromShowDetails = toPositiveInt(show?.details?.context_length);
+	if (fromShowDetails !== undefined) return fromShowDetails;
+
+	if (show?.model_info && typeof show.model_info === "object") {
+		const direct = toPositiveInt(show.model_info.context_length);
+		if (direct !== undefined) return direct;
+		for (const [key, value] of Object.entries(show.model_info)) {
+			if (key.endsWith(".context_length")) {
+				const parsed = toPositiveInt(value);
+				if (parsed !== undefined) return parsed;
 			}
 		}
+	}
+
+	return toPositiveInt(tag.details?.context_length);
+}
+
+export function resolveContextWindow(
+	tag: OllamaTagModel,
+	show?: OllamaShowResponse | null,
+): number {
+	const nativeCtx = extractNativeContextLength(tag, show);
+	const numCtx = parseNumCtx(show?.parameters);
+	if (nativeCtx !== undefined && numCtx !== undefined) {
+		return Math.min(nativeCtx, numCtx);
+	}
+	if (numCtx !== undefined) return numCtx;
+	if (nativeCtx !== undefined) return nativeCtx;
+	return DEFAULT_CONTEXT_WINDOW;
+}
+
+function normalizeCapabilities(raw?: string[]): string[] | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	return raw.map((cap) => String(cap).trim().toLowerCase());
+}
+
+export function supportsTools(
+	tag: OllamaTagModel,
+	show?: OllamaShowResponse | null,
+): boolean {
+	const caps = normalizeCapabilities(show?.capabilities) ?? normalizeCapabilities(tag.capabilities);
+	if (caps === undefined) return true;
+	return caps.includes("tools");
+}
+
+export function inferReasoning(
+	tag: OllamaTagModel,
+	show?: OllamaShowResponse | null,
+): boolean {
+	const showCaps = normalizeCapabilities(show?.capabilities);
+	if (showCaps !== undefined) {
+		return showCaps.includes("thinking") || showCaps.includes("reasoning");
+	}
+
+	const tagCaps = normalizeCapabilities(tag.capabilities);
+	if (tagCaps !== undefined && (tagCaps.includes("thinking") || tagCaps.includes("reasoning"))) {
+		return true;
 	}
 
 	const candidates: string[] = [];
@@ -94,9 +182,17 @@ export function inferReasoning(tag: OllamaTagModel): boolean {
 	return false;
 }
 
-export function inferInputModalities(tag: OllamaTagModel): ("text" | "image")[] {
-	const hasVisionCap = Array.isArray(tag.capabilities)
-		&& tag.capabilities.some((cap) => String(cap).toLowerCase() === "vision");
+export function inferInputModalities(
+	tag: OllamaTagModel,
+	show?: OllamaShowResponse | null,
+): ("text" | "image")[] {
+	const showCaps = normalizeCapabilities(show?.capabilities);
+	if (showCaps !== undefined) {
+		return showCaps.includes("vision") ? ["text", "image"] : ["text"];
+	}
+
+	const tagCaps = normalizeCapabilities(tag.capabilities);
+	const hasVisionCap = tagCaps !== undefined && tagCaps.includes("vision");
 	const hasVisionFamily = Array.isArray(tag.details?.families)
 		&& tag.details.families.some((fam) => {
 			const lower = String(fam).toLowerCase();
@@ -105,14 +201,15 @@ export function inferInputModalities(tag: OllamaTagModel): ("text" | "image")[] 
 	return hasVisionCap || hasVisionFamily ? ["text", "image"] : ["text"];
 }
 
-export function toProviderModelConfig(tag: OllamaTagModel, host: string): ProviderModelConfig | null {
+export function toProviderModelConfig(
+	tag: OllamaTagModel,
+	host: string,
+	show?: OllamaShowResponse | null,
+): ProviderModelConfig | null {
 	const id = (tag.name ?? tag.model ?? "").trim();
 	if (!id) return null;
 
-	const rawContext = tag.details?.context_length;
-	const contextWindow = typeof rawContext === "number" && Number.isFinite(rawContext) && rawContext > 0
-		? Math.floor(rawContext)
-		: DEFAULT_CONTEXT_WINDOW;
+	const contextWindow = resolveContextWindow(tag, show);
 	const maxTokens = Math.min(contextWindow, Math.max(DEFAULT_MAX_TOKENS, Math.min(16_384, Math.floor(contextWindow / 4))));
 
 	return {
@@ -120,8 +217,8 @@ export function toProviderModelConfig(tag: OllamaTagModel, host: string): Provid
 		name: id,
 		api: "openai-completions",
 		baseUrl: `${host}/v1`,
-		reasoning: inferReasoning(tag),
-		input: inferInputModalities(tag),
+		reasoning: inferReasoning(tag, show),
+		input: inferInputModalities(tag, show),
 		cost: {
 			input: 0,
 			output: 0,
@@ -133,12 +230,43 @@ export function toProviderModelConfig(tag: OllamaTagModel, host: string): Provid
 	};
 }
 
+async function fetchOllamaShow(
+	host: string,
+	model: string,
+	timeoutMs: number,
+	fetchFn: typeof fetch,
+	parentSignal?: AbortSignal,
+): Promise<OllamaShowResponse | null> {
+	const timeoutSignal = AbortSignal.timeout(timeoutMs);
+	const signal = parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;
+	try {
+		const response = await fetchFn(`${host}/api/show`, {
+			method: "POST",
+			headers: {
+				Accept: "application/json",
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ model }),
+			signal,
+		});
+		if (!response.ok) return null;
+		const payload = (await response.json()) as OllamaShowResponse | null;
+		return payload && typeof payload === "object" ? payload : null;
+	} catch {
+		return null;
+	}
+}
+
 export async function discoverOllamaModels(
 	options: DiscoverOllamaOptions = {},
 ): Promise<DiscoverOllamaResult> {
 	const env = options.env ?? process.env;
 	const host = normalizeOllamaHost(options.host ?? env.OLLAMA_HOST);
 	const timeoutMs = resolveDiscoveryTimeoutMs(options.timeoutMs, env.OLLAMA_DISCOVERY_TIMEOUT_MS);
+	const showTimeoutMs = typeof options.showTimeoutMs === "number" && Number.isFinite(options.showTimeoutMs) && options.showTimeoutMs > 0
+		? Math.floor(options.showTimeoutMs)
+		: timeoutMs;
+	const includeNoTools = resolveIncludeNoTools(options.includeNoTools, env.OLLAMA_INCLUDE_NO_TOOLS);
 	const fetchFn = options.fetchImpl ?? globalThis.fetch;
 
 	const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -161,12 +289,25 @@ export async function discoverOllamaModels(
 		const payload = (await response.json()) as OllamaTagsResponse | null;
 		const rawModels = Array.isArray(payload?.models) ? payload.models : [];
 		const seen = new Set<string>();
-		const models: ProviderModelConfig[] = [];
+		const uniqueEntries: Array<{ id: string; tag: OllamaTagModel }> = [];
 		for (const entry of rawModels) {
-			const model = toProviderModelConfig(entry, host);
-			if (!model || seen.has(model.id)) continue;
-			seen.add(model.id);
-			models.push(model);
+			const id = (entry.name ?? entry.model ?? "").trim();
+			if (!id || seen.has(id)) continue;
+			seen.add(id);
+			uniqueEntries.push({ id, tag: entry });
+		}
+
+		const showResults = await Promise.all(
+			uniqueEntries.map(({ id }) => fetchOllamaShow(host, id, showTimeoutMs, fetchFn, options.signal)),
+		);
+
+		const models: ProviderModelConfig[] = [];
+		for (let i = 0; i < uniqueEntries.length; i += 1) {
+			const { tag } = uniqueEntries[i];
+			const show = showResults[i];
+			if (!includeNoTools && !supportsTools(tag, show)) continue;
+			const model = toProviderModelConfig(tag, host, show);
+			if (model) models.push(model);
 		}
 		return { ok: true, host, models };
 	} catch (error) {
