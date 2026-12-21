@@ -331,5 +331,96 @@ DH_MAC="$T/dash-home-mac"; mkdir -p "$DH_MAC"
 ok "install-dashboard.sh creates macOS .app bundle and uninstalls it" \
   "HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -x '$DH_MAC/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard' && grep -q 'local.ai-task-dashboard' '$DH_MAC/Applications/AI Task Dashboard.app/Contents/Info.plist' && HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --uninstall && test ! -e '$DH_MAC/Applications/AI Task Dashboard.app' && test ! -e '$DH_MAC/.local/bin/ai-task-dashboard'"
 
+# Sibling-repo auto-detection and authenticated private release download (mocked curl, no network).
+MOCK_BIN="$T/mock-bin"; mkdir -p "$MOCK_BIN"
+cat > "$MOCK_BIN/curl" <<'MOCKCURL'
+#!/usr/bin/env sh
+out=""
+url=""
+cfg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -K)
+      if [ "$2" = "-" ]; then cfg="$(cat)"; fi
+      shift 2 ;;
+    -o) out="$2"; shift 2 ;;
+    --connect-timeout|--max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+printf '%s\n' "$url" >> "$MOCK_CURL_LOG"
+[ -n "$cfg" ] && printf '%s\n' "$cfg" >> "$MOCK_CURL_HDR"
+case "$url" in
+  */releases/permalink/latest)
+    printf '{"tag_name":"v1.2.3"}\n' ;;
+  */packages/generic/ai-task-dashboard/v1.2.3/SHA256SUMS)
+    return 1 2>/dev/null || exit 1 ;;
+  */packages/generic/ai-task-dashboard/v1.2.3/ai-task-dashboard-*)
+    printf '#!/usr/bin/env sh\necho "mock release binary"\n' > "$out" ;;
+  *) exit 1 ;;
+esac
+MOCKCURL
+chmod +x "$MOCK_BIN/curl"
+
+# 1. HTTPS with nested subgroups derives sibling repo
+SIB_HTTPS="$T/sib-https"; mkdir -p "$SIB_HTTPS/skills/ai-task/scripts"
+git init -q "$SIB_HTTPS"
+git -C "$SIB_HTTPS" remote add origin "https://gitlab.example.com/acme/platform/ai_agents.git"
+cp "$DASH_INST" "$SIB_HTTPS/skills/ai-task/scripts/install-dashboard.sh"
+DH_SIB="$T/dash-sib"; mkdir -p "$DH_SIB"
+ok "install-dashboard.sh derives sibling repo from HTTPS origin (nested subgroups)" \
+  "rm -f '$T/curl1.log' '$T/hdr1.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl1.log' MOCK_CURL_HDR='$T/hdr1.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_HTTPS/skills/ai-task/scripts/install-dashboard.sh' --no-desktop && grep -qx 'https://gitlab.example.com/api/v4/projects/acme%2Fplatform%2Fai-task-dashboard/releases/permalink/latest' '$T/curl1.log'"
+
+# 2. SSH SCP-like origin derives sibling SSH repo and maps to HTTPS API with GITLAB_TOKEN via stdin (-K -)
+SIB_SSH="$T/sib-ssh"; mkdir -p "$SIB_SSH/skills/ai-task/scripts"
+git init -q "$SIB_SSH"
+git -C "$SIB_SSH" remote add origin "git@gitlab.corp.local:eng/ai_agents.git"
+cp "$DASH_INST" "$SIB_SSH/skills/ai-task/scripts/install-dashboard.sh"
+ok "install-dashboard.sh derives sibling SSH repo and sends GITLAB_TOKEN via curl stdin config" \
+  "rm -f '$T/curl2.log' '$T/hdr2.log' && out=\"\$(PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl2.log' MOCK_CURL_HDR='$T/hdr2.log' GITLAB_TOKEN='glpat-test-secret' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_SSH/skills/ai-task/scripts/install-dashboard.sh' --no-desktop --force)\" && grep -qx 'https://gitlab.corp.local/api/v4/projects/eng%2Fai-task-dashboard/releases/permalink/latest' '$T/curl2.log' && grep -qx 'header = \"PRIVATE-TOKEN: glpat-test-secret\"' '$T/hdr2.log' && ! printf '%s' \"\$out\" | grep -q 'glpat-test-secret'"
+
+# 3. Explicit --repo and AI_TASK_DASHBOARD_REPO override sibling derivation
+ok "install-dashboard.sh --repo overrides sibling derivation and maps ssh:// URLs" \
+  "rm -f '$T/curl3.log' '$T/hdr3.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl3.log' MOCK_CURL_HDR='$T/hdr3.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_HTTPS/skills/ai-task/scripts/install-dashboard.sh' --repo 'ssh://git@git.override.io:2222/team/ai-task-dashboard.git' --no-desktop --force && grep -qx 'https://git.override.io/api/v4/projects/team%2Fai-task-dashboard/releases/permalink/latest' '$T/curl3.log'"
+
+ok "install-dashboard.sh AI_TASK_DASHBOARD_REPO env var overrides sibling derivation" \
+  "rm -f '$T/curl3b.log' '$T/hdr3b.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl3b.log' MOCK_CURL_HDR='$T/hdr3b.log' AI_TASK_DASHBOARD_REPO='https://gitlab.override.example/custom/ai-task-dashboard.git' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_HTTPS/skills/ai-task/scripts/install-dashboard.sh' --no-desktop --force && grep -qx 'https://gitlab.override.example/api/v4/projects/custom%2Fai-task-dashboard/releases/permalink/latest' '$T/curl3b.log'"
+
+# 4. ssh:// origin remote derives sibling repo and maps to HTTPS API without SSH port
+SIB_SSH_URL="$T/sib-ssh-url"; mkdir -p "$SIB_SSH_URL/skills/ai-task/scripts"
+git init -q "$SIB_SSH_URL"
+git -C "$SIB_SSH_URL" remote add origin "ssh://git@gitlab.internal.corp:2222/infra/ai_agents.git"
+cp "$DASH_INST" "$SIB_SSH_URL/skills/ai-task/scripts/install-dashboard.sh"
+ok "install-dashboard.sh derives sibling repo from ssh:// origin remote" \
+  "rm -f '$T/curl4a.log' '$T/hdr4a.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl4a.log' MOCK_CURL_HDR='$T/hdr4a.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_SSH_URL/skills/ai-task/scripts/install-dashboard.sh' --no-desktop --force && grep -qx 'https://gitlab.internal.corp/api/v4/projects/infra%2Fai-task-dashboard/releases/permalink/latest' '$T/curl4a.log'"
+
+# 5. Private repo falls back to glab api when unauthenticated curl fails
+MOCK_GLAB_BIN="$T/mock-glab-bin"; mkdir -p "$MOCK_GLAB_BIN"
+printf '#!/usr/bin/env sh\nexit 22\n' > "$MOCK_GLAB_BIN/curl"
+chmod +x "$MOCK_GLAB_BIN/curl"
+cat > "$MOCK_GLAB_BIN/glab" <<'MOCKGLAB'
+#!/usr/bin/env sh
+printf '%s\n' "$*" >> "$MOCK_GLAB_LOG"
+case "$*" in
+  *"releases/permalink/latest")
+    printf '{"tag_name":"v2.0.0"}\n' ;;
+  *"SHA256SUMS")
+    exit 1 ;;
+  *"packages/generic/ai-task-dashboard/v2.0.0/ai-task-dashboard-"*)
+    printf '#!/usr/bin/env sh\necho "mock glab binary"\n' ;;
+  *) exit 1 ;;
+esac
+MOCKGLAB
+chmod +x "$MOCK_GLAB_BIN/glab"
+ok "install-dashboard.sh falls back to glab api for private release downloads" \
+  "rm -f '$T/glab.log' && PATH='$MOCK_GLAB_BIN:$PATH' MOCK_GLAB_LOG='$T/glab.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$SIB_HTTPS/skills/ai-task/scripts/install-dashboard.sh' --no-desktop --force && grep -qx 'api --hostname gitlab.example.com projects/acme%2Fplatform%2Fai-task-dashboard/releases/permalink/latest' '$T/glab.log'"
+
+# 6. Outside a git checkout falls back to DEFAULT_REPO (jamesoundb/ai-task-dashboard)
+NO_GIT="$T/no-git-dash"; mkdir -p "$NO_GIT"
+cp "$DASH_INST" "$NO_GIT/install-dashboard.sh"
+ok "install-dashboard.sh falls back to default repo outside a git checkout" \
+  "rm -f '$T/curl4.log' '$T/hdr4.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl4.log' MOCK_CURL_HDR='$T/hdr4.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$NO_GIT/install-dashboard.sh' --no-desktop --force && grep -qx 'https://gitlab.com/api/v4/projects/jamesoundb%2Fai-task-dashboard/releases/permalink/latest' '$T/curl4.log'"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

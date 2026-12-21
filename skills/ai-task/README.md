@@ -235,13 +235,17 @@ Install it alongside your harness or on its own:
 ~/ai_agents/skills/ai-task/scripts/install-dashboard.sh
 ```
 
-By default `install-dashboard.sh` downloads the latest GitLab release binary (verifying `SHA256SUMS`
-when present) or falls back to cloning and running `go build`, installs `~/.local/bin/ai-task-dashboard`,
-and sets up the desktop launcher and icon (`~/.local/share/applications/ai-task-dashboard.desktop`
-and `~/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg` on Linux;
+By default `install-dashboard.sh` derives the sibling `ai-task-dashboard` repository from the
+`ai_agents` checkout's `origin` remote (same host and GitLab group, falling back to
+`jamesoundb/ai-task-dashboard` outside a git checkout), downloads the latest GitLab release binary
+(verifying `SHA256SUMS` when present; using `GITLAB_TOKEN`/`GL_TOKEN` or `glab` for private repos)
+or falls back to cloning and running `go build`, installs `~/.local/bin/ai-task-dashboard`, and sets
+up the desktop launcher and icon (`~/.local/share/applications/ai-task-dashboard.desktop` and
+`~/.local/share/icons/hicolor/scalable/apps/ai-task-dashboard.svg` on Linux;
 `~/Applications/AI Task Dashboard.app` on macOS).
 
 Useful flags:
+- `--repo <url>` (or `AI_TASK_DASHBOARD_REPO`): override the auto-detected dashboard repository URL.
 - `--from <dir>` (`--dashboard-from <dir>` in `install.sh`): install from a local checkout offline.
 - `--no-desktop`: install the binary only, skipping the desktop launcher and icon.
 - `--uninstall`: remove the binary, launcher, icon, and desktop entry / macOS `.app` bundle.
