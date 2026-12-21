@@ -33,12 +33,11 @@ variables:
   PIP_ONLY_BINARY: ":all:"
   # Release tags: vMAJOR.MINOR.PATCH with an optional -suffix (v1.2.0, v1.3.0-rc.1)
   RELEASE_TAG_RE: '/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/'
-  # Which runner takes the jobs (docs/ci-runner.md). Our own runner (tools/ci/runner/setup_runner.py)
-  # takes only jobs tagged ai-agents-local. GitLab has no runner priority: untagged jobs would go to
-  # whichever runner asks first, shared runners included, and use the namespace's compute minutes.
-  # Fallback to gitlab.com's shared runners: set the project CI/CD variable RUNNER_TAG to
-  # saas-linux-small-amd64 (it overrides this default, MR pipelines included), then retry.
-  RUNNER_TAG: ai-agents-local
+  # Which runner takes the jobs (docs/ci-runner.md). Defaults to gitlab.com's shared SaaS runners so
+  # forks and mirrors work out of the box. To use a local project runner (tools/ci/runner/setup_runner.py)
+  # instead and avoid spending shared-runner compute minutes, set an unprotected project CI/CD variable
+  # RUNNER_TAG to ai-agents-local (it overrides this default, MR pipelines included).
+  RUNNER_TAG: saas-linux-small-amd64
 
 default:
   tags: [$RUNNER_TAG]

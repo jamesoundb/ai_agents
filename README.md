@@ -449,9 +449,9 @@ for fixes.
 ## Contributing
 
 Changes go through a merge request. The pipeline (`.gitlab-ci.yml`) runs on every MR and must pass
-before merging. Its jobs run on a project runner tagged `ai-agents-local`, not on gitlab.com's
-shared runners: see [docs/ci-runner.md](docs/ci-runner.md) to set one up and for the fallback to
-shared runners. Every job is a script, so you can run the same checks before you push:
+before merging. Its jobs default to gitlab.com's shared runners (`saas-linux-small-amd64`) and can
+opt in to a local project runner via the `RUNNER_TAG` CI/CD variable: see
+[docs/ci-runner.md](docs/ci-runner.md). Every job is a script, so you can run the same checks before you push:
 
 ```bash
 python3 tools/ci/check_repo.py          # frontmatter, agent->skill references, AGENTS.md in sync

@@ -1,9 +1,11 @@
 # Running the pipeline on your own GitLab runner
 
 Every job in `.gitlab-ci.yml` asks for a runner tagged `$RUNNER_TAG`, which defaults to
-`ai-agents-local`. Those jobs run on a project runner on a developer's machine, so pipelines don't
-use the namespace's shared-runner compute minutes. On gitlab.com's free plan there are 400 a month,
-and when they run out every job fails at once with `ci_quota_exceeded`.
+`saas-linux-small-amd64` (gitlab.com's shared SaaS runners) so mirrors and forks work out of the
+box. To run pipelines on a project runner on your own machine instead — avoiding the 400 monthly
+compute minutes on gitlab.com's free plan (where running out fails every job with
+`ci_quota_exceeded`) — set an **unprotected** project CI/CD variable `RUNNER_TAG` to
+`ai-agents-local`.
 
 ## What the runner is
 
@@ -44,17 +46,22 @@ the project (`glab auth login`, in the browser), and systemd.
    Running it again applies changed settings and keeps the same runner. To start over, delete the
    runner in GitLab (Settings -> CI/CD -> Runners) and remove `~/.gitlab-runner/config.toml`.
 
-3. Optional: `loginctl enable-linger` keeps the runner running after you log out.
+3. Point the project's pipelines at the runner: in GitLab, go to **Settings -> CI/CD -> Variables**
+   and add `RUNNER_TAG` = `ai-agents-local` with **Protect variable unchecked** (so feature-branch
+   and MR pipelines receive it, not just `main` and tags).
+
+4. Optional: `loginctl enable-linger` keeps the runner running after you log out.
 
 Check it: the runner shows as online under Settings -> CI/CD -> Runners, and a job log starts with
 `Running on runner-... via <your hostname>`. Logs: `journalctl --user -u gitlab-runner`.
 
 ## When the runner is offline
 
-Jobs wait in `pending` until a runner with the tag comes online; they don't switch over by
-themselves. To run on gitlab.com's shared runners instead (this uses compute minutes), set the
-project CI/CD variable `RUNNER_TAG` to `saas-linux-small-amd64` (Settings -> CI/CD -> Variables)
-and retry the pipeline. Delete the variable to go back.
+While `RUNNER_TAG` is set to `ai-agents-local`, jobs wait in `pending` until a runner with that tag
+comes online; they don't switch over by themselves. To fall back to gitlab.com's shared runners
+(this uses compute minutes), delete or override the project CI/CD variable `RUNNER_TAG`
+(Settings -> CI/CD -> Variables) and retry the pipeline. Re-add `RUNNER_TAG=ai-agents-local` to go
+back.
 
 ## Security notes
 
