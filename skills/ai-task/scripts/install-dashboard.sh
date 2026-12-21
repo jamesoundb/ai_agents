@@ -8,7 +8,8 @@
 #
 # Options:
 #   --from DIR       install from a local checkout (builds with `go build`, or uses prebuilt binary)
-#   --repo URL       git repository URL (default: https://gitlab.com/jamesoundb/ai-task-dashboard.git,
+#   --repo URL       git repository URL (default: sibling ai-task-dashboard repo derived from this
+#                    checkout's origin remote, or https://gitlab.com/jamesoundb/ai-task-dashboard.git;
 #                    env: AI_TASK_DASHBOARD_REPO)
 #   --version TAG    release tag or git ref to install (default: latest, env: AI_TASK_DASHBOARD_VERSION)
 #   --bin-dir DIR    target directory for the binary (default: ~/.local/bin,
@@ -17,13 +18,41 @@
 #   --uninstall      remove installed binary, launcher, icon, and desktop entry
 #   --force          overwrite existing files without prompting
 #   -h, --help       show this help
+#
+# Private GitLab repos: set GITLAB_TOKEN (or GL_TOKEN) or sign in with `glab` to download
+# release binaries; otherwise falls back to `git clone` + `go build`.
 set -euo pipefail
 
 BINARY="ai-task-dashboard"
 APP_NAME="AI Task Dashboard"
 DEFAULT_REPO="https://gitlab.com/jamesoundb/ai-task-dashboard.git"
 
-REPO_URL="${AI_TASK_DASHBOARD_REPO:-$DEFAULT_REPO}"
+# Derive the sibling ai-task-dashboard URL from this checkout's origin remote (same host and group)
+# so corporate mirrors/forks pull from their own GitLab group automatically.
+derive_sibling_repo() {
+  local script_dir origin prefix
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  command -v git >/dev/null 2>&1 || return 1
+  origin="$(git -C "$script_dir" remote get-url origin 2>/dev/null || true)"
+  [ -n "$origin" ] || return 1
+  origin="${origin%/}"
+  origin="${origin%.git}"
+  case "$origin" in
+    https://*/*/*|http://*/*/*|ssh://*/*/*)
+      prefix="${origin%/*}"
+      printf '%s/%s.git\n' "$prefix" "$BINARY"
+      return 0 ;;
+    *@*:*/*)
+      prefix="${origin%/*}"
+      printf '%s/%s.git\n' "$prefix" "$BINARY"
+      return 0 ;;
+  esac
+  return 1
+}
+
+REPO_URL="${AI_TASK_DASHBOARD_REPO:-}"
+REPO_EXPLICIT=0
+[ -n "$REPO_URL" ] && REPO_EXPLICIT=1
 VERSION="${AI_TASK_DASHBOARD_VERSION:-latest}"
 BIN_DIR="${AI_TASK_DASHBOARD_BIN_DIR:-$HOME/.local/bin}"
 FROM_DIR=""
@@ -52,7 +81,7 @@ while [ $# -gt 0 ]; do
       FROM_DIR="$2"; shift 2 ;;
     --repo)
       [ $# -ge 2 ] || die "--repo requires a URL"
-      REPO_URL="$2"; shift 2 ;;
+      REPO_URL="$2"; REPO_EXPLICIT=1; shift 2 ;;
     --version)
       [ $# -ge 2 ] || die "--version requires a tag or ref"
       VERSION="$2"; shift 2 ;;
@@ -66,6 +95,10 @@ while [ $# -gt 0 ]; do
     *) printf 'unknown option: %s\n' "$1" >&2; usage 1 ;;
   esac
 done
+
+if [ "$REPO_EXPLICIT" = 0 ]; then
+  REPO_URL="$(derive_sibling_repo || printf '%s\n' "$DEFAULT_REPO")"
+fi
 
 detect_os() {
   local raw
@@ -148,45 +181,99 @@ verify_sha256() {
   fi
 }
 
+# Fetch a GitLab API path (relative to /api/v4/) to stdout or a file.
+# Uses GITLAB_TOKEN/GL_TOKEN via curl stdin config (-K -, never in argv), else unauthenticated
+# curl with a fallback to `glab api` for private repos when glab is signed in.
+gitlab_api_get() {
+  local base_url="$1" api_host="$2" api_path="$3" timeout="$4" out_file="${5:-}"
+  local url="${base_url}/api/v4/${api_path}"
+  local token="${GITLAB_TOKEN:-${GL_TOKEN:-}}"
+  local curl_args=(-fsSL --connect-timeout 5 --max-time "$timeout")
+  [ -n "$out_file" ] && curl_args+=(-o "$out_file")
+
+  if [ -n "$token" ]; then
+    command -v curl >/dev/null 2>&1 || return 1
+    printf 'header = "PRIVATE-TOKEN: %s"\n' "$token" \
+      | curl -K - ${curl_args[@]+"${curl_args[@]}"} "$url" 2>/dev/null
+    return $?
+  fi
+
+  if command -v curl >/dev/null 2>&1; then
+    if curl ${curl_args[@]+"${curl_args[@]}"} "$url" 2>/dev/null; then
+      return 0
+    fi
+  fi
+
+  if command -v glab >/dev/null 2>&1; then
+    if [ -n "$out_file" ]; then
+      glab api --hostname "$api_host" "$api_path" >"$out_file" 2>/dev/null && [ -s "$out_file" ] && return 0
+      rm -f "$out_file"
+      return 1
+    else
+      glab api --hostname "$api_host" "$api_path" 2>/dev/null
+      return $?
+    fi
+  fi
+  return 1
+}
+
 # Attempt to download a published GitLab Release / generic package binary.
 # Returns 0 on success (binary placed at $TMP_WORK/$BINARY), 1 to fall back to git+go build.
 try_download_release() {
-  local arch="$1" host proj enc_proj tag pkg_base asset out sums
-  command -v curl >/dev/null 2>&1 || return 1
+  local arch="$1" scheme host api_host proj enc_proj tag pkg_path asset out sums stripped
   case "$REPO_URL" in
-    https://*/*.git|http://*/*.git) ;;
-    https://*/*|http://*/*) ;;
+    https://*/*/*)
+      scheme="https"
+      stripped="${REPO_URL#https://}"
+      host="${stripped%%/*}"
+      host="${host#*@}"
+      api_host="${host%%:*}"
+      proj="${stripped#*/}" ;;
+    http://*/*/*)
+      scheme="http"
+      stripped="${REPO_URL#http://}"
+      host="${stripped%%/*}"
+      host="${host#*@}"
+      api_host="${host%%:*}"
+      proj="${stripped#*/}" ;;
+    ssh://*/*/*)
+      scheme="https"
+      stripped="${REPO_URL#ssh://}"
+      host="${stripped%%/*}"
+      host="${host#*@}"
+      host="${host%%:*}"
+      api_host="$host"
+      proj="${stripped#*/}" ;;
+    *@*:*/*)
+      scheme="https"
+      host="${REPO_URL%%:*}"
+      host="${host#*@}"
+      api_host="$host"
+      proj="${REPO_URL#*:}" ;;
     *) return 1 ;;
   esac
-  # Parse https://host/group/project(.git) into host and URL-encoded project path.
-  local stripped="${REPO_URL#http://}"
-  local scheme="http"
-  case "$REPO_URL" in
-    https://*) scheme="https"; stripped="${REPO_URL#https://}" ;;
-  esac
-  host="${scheme}://${stripped%%/*}"
-  proj="${stripped#*/}"
+  proj="${proj%/}"
   proj="${proj%.git}"
-  [ -n "$proj" ] && [ "$proj" != "$stripped" ] || return 1
+  [ -n "$host" ] && [ -n "$proj" ] || return 1
+  local base_url="${scheme}://${host}"
   enc_proj="$(printf '%s' "$proj" | sed 's|/|%2F|g')"
 
   tag="$VERSION"
   if [ "$tag" = "latest" ]; then
     # Resolve latest release tag from GitLab API; fail fast if private/unpublished.
     local rel_json
-    rel_json="$(curl -fsSL --connect-timeout 5 --max-time 15 \
-      "${host}/api/v4/projects/${enc_proj}/releases/permalink/latest" 2>/dev/null)" || return 1
+    rel_json="$(gitlab_api_get "$base_url" "$api_host" "projects/${enc_proj}/releases/permalink/latest" 15)" || return 1
     tag="$(printf '%s' "$rel_json" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p' | head -n 1)"
     [ -n "$tag" ] || return 1
   fi
 
   asset="${BINARY}-${OS}-${arch}"
-  pkg_base="${host}/api/v4/projects/${enc_proj}/packages/generic/${BINARY}/${tag}"
+  pkg_path="projects/${enc_proj}/packages/generic/${BINARY}/${tag}"
   out="$TMP_WORK/$asset"
   sums="$TMP_WORK/SHA256SUMS"
 
-  curl -fsSL --connect-timeout 5 --max-time 60 -o "$out" "${pkg_base}/${asset}" 2>/dev/null || return 1
-  if curl -fsSL --connect-timeout 5 --max-time 15 -o "$sums" "${pkg_base}/SHA256SUMS" 2>/dev/null; then
+  gitlab_api_get "$base_url" "$api_host" "${pkg_path}/${asset}" 60 "$out" || return 1
+  if gitlab_api_get "$base_url" "$api_host" "${pkg_path}/SHA256SUMS" 15 "$sums"; then
     verify_sha256 "$sums" "$asset" "$TMP_WORK" || {
       log "warn   SHA256 verification failed for ${asset}; falling back to source build"
       rm -f "$out" "$sums"
@@ -196,7 +283,7 @@ try_download_release() {
   fi
   chmod 0755 "$out"
   mv "$out" "$TMP_WORK/$BINARY"
-  log "fetch  ${asset} (${tag}) from ${host}"
+  log "fetch  ${asset} (${tag}) from ${base_url}"
   return 0
 }
 
