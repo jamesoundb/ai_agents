@@ -23,7 +23,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-DEFAULT_TAG = "ai-agents-local"          # .gitlab-ci.yml: variables.RUNNER_TAG
+DEFAULT_TAG = "ai-agents-local"          # project CI/CD variable RUNNER_TAG (overrides .gitlab-ci.yml default)
 # Every job image comes from Google's Docker Hub mirror (.gitlab-ci.yml PYTHON_IMAGE, BASH32_IMAGE);
 # the runner refuses any other image, so a branch cannot run an arbitrary image on this machine.
 ALLOWED_IMAGES = ["mirror.gcr.io/library/*"]
