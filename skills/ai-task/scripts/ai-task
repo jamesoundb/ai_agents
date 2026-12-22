@@ -231,32 +231,7 @@ discover_all_workspaces() {  # discover_all_workspaces [rescan=0|1]: prints uniq
 
   # 3. Full scan (empty/missing registry or --rescan): walk up from CWD + down from CWD/HOME, then save registry.
   local discovered
-  discovered="$({
-    local d="$here" home_p="" r
-    while :; do
-      [ -d "$d/.ai/ai_work_logs" ] && echo "$d"
-      [ "$d" = "/" ] && break
-      d="$(dirname "$d")"
-    done
-    if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
-      home_p="$(cd -P "$HOME" && pwd -P)"
-    fi
-    local roots=()
-    if [ -n "$home_p" ]; then
-      case "$here/" in
-        "$home_p/"*) roots+=("$home_p") ;;
-        *)
-          [ "$here" != "/" ] && roots+=("$here")
-          roots+=("$home_p")
-          ;;
-      esac
-    elif [ "$here" != "/" ]; then
-      roots+=("$here")
-    fi
-    for r in ${roots[@]+"${roots[@]}"}; do
-      scan_root "$r"
-    done
-  } | sort -u)"
+  discovered="$(_scan_cwd_and_home "$here" | sort -u)"
 
   if [ -n "$discovered" ]; then
     write_registry_list "$reg" "$discovered"
@@ -264,6 +239,34 @@ discover_all_workspaces() {  # discover_all_workspaces [rescan=0|1]: prints uniq
   elif [ "$rescan" = 1 ] && [ -f "$reg" ]; then
     write_registry_list "$reg" ""
   fi
+}
+
+# Helper kept outside $(...) so bash 3.2 (macOS) does not choke on `case` inside command substitution.
+_scan_cwd_and_home() {
+  local here="$1" d="$1" home_p="" r
+  while :; do
+    [ -d "$d/.ai/ai_work_logs" ] && echo "$d"
+    [ "$d" = "/" ] && break
+    d="$(dirname "$d")"
+  done
+  if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+    home_p="$(cd -P "$HOME" && pwd -P)"
+  fi
+  local roots=()
+  if [ -n "$home_p" ]; then
+    case "$here/" in
+      "$home_p/"*) roots+=("$home_p") ;;
+      *)
+        [ "$here" != "/" ] && roots+=("$here")
+        roots+=("$home_p")
+        ;;
+    esac
+  elif [ "$here" != "/" ]; then
+    roots+=("$here")
+  fi
+  for r in ${roots[@]+"${roots[@]}"}; do
+    scan_root "$r"
+  done
 }
 
 # ---- helpers --------------------------------------------------------------------------------------

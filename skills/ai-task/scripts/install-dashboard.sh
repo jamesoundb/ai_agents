@@ -316,6 +316,11 @@ write_fallback_launcher() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+SERVE_ONLY=0
+if [ "${1:-}" = "--serve-only" ]; then
+  SERVE_ONLY=1
+fi
+
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -x "$APP_DIR/ai-task-dashboard" ]; then
   BIN="$APP_DIR/ai-task-dashboard"
@@ -352,6 +357,10 @@ if ! is_ready; then
     sleep 0.2
     i=$((i + 1))
   done
+fi
+
+if [ "$SERVE_ONLY" = 1 ]; then
+  exit 0
 fi
 
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -416,6 +425,217 @@ write_fallback_svg() {
 EOF
 }
 
+# Build a macOS .icns icon from assets/ai-task-dashboard.icns or PNGs via sips + iconutil.
+build_macos_icns() {
+  local src="$1" dst="$2"
+  if [ -n "$src" ] && [ -f "$src/assets/${BINARY}.icns" ]; then
+    cp "$src/assets/${BINARY}.icns" "$dst"
+    return 0
+  fi
+  local src_png="" sz
+  for sz in 512 256 128; do
+    if [ -n "$src" ] && [ -f "$src/assets/${BINARY}-${sz}.png" ]; then
+      src_png="$src/assets/${BINARY}-${sz}.png"
+      break
+    fi
+  done
+  [ -n "$src_png" ] || return 1
+  command -v sips >/dev/null 2>&1 || return 1
+  command -v iconutil >/dev/null 2>&1 || return 1
+
+  local iconset="$TMP_WORK/${BINARY}.iconset"
+  rm -rf "$iconset"
+  mkdir -p "$iconset"
+  sips -z 16 16     "$src_png" --out "$iconset/icon_16x16.png"      >/dev/null 2>&1 || return 1
+  sips -z 32 32     "$src_png" --out "$iconset/icon_16x16@2x.png"   >/dev/null 2>&1 || return 1
+  sips -z 32 32     "$src_png" --out "$iconset/icon_32x32.png"      >/dev/null 2>&1 || return 1
+  sips -z 64 64     "$src_png" --out "$iconset/icon_32x32@2x.png"   >/dev/null 2>&1 || return 1
+  sips -z 128 128   "$src_png" --out "$iconset/icon_128x128.png"    >/dev/null 2>&1 || return 1
+  sips -z 256 256   "$src_png" --out "$iconset/icon_128x128@2x.png" >/dev/null 2>&1 || return 1
+  sips -z 256 256   "$src_png" --out "$iconset/icon_256x256.png"    >/dev/null 2>&1 || return 1
+  sips -z 512 512   "$src_png" --out "$iconset/icon_256x256@2x.png" >/dev/null 2>&1 || return 1
+  sips -z 512 512   "$src_png" --out "$iconset/icon_512x512.png"    >/dev/null 2>&1 || return 1
+  sips -z 1024 1024 "$src_png" --out "$iconset/icon_512x512@2x.png" >/dev/null 2>&1 || return 1
+  iconutil -c icns "$iconset" -o "$dst" >/dev/null 2>&1 || return 1
+  [ -f "$dst" ]
+}
+
+# Compile a native Cocoa + WKWebView wrapper so macOS Dock, Cmd+Tab, and menu bar use this .app
+# and its .icns icon instead of delegating to Google Chrome.app.
+build_macos_webview_binary() {
+  local dst="$1"
+  command -v swiftc >/dev/null 2>&1 || return 1
+  local swift_src="$TMP_WORK/main.swift"
+  cat > "$swift_src" <<'SWIFT'
+import Cocoa
+import WebKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+    var window: NSWindow!
+    var webView: WKWebView!
+
+    private func resolvePort() -> String {
+        let env = ProcessInfo.processInfo.environment
+        if let p = env["AI_TASK_DASHBOARD_PORT"], !p.isEmpty { return p }
+        if let p = env["PORT"], !p.isEmpty { return p }
+        let xdg = env["XDG_CONFIG_HOME"] ?? (NSHomeDirectory() + "/.config")
+        let envFile = xdg + "/ai-task-dashboard/env"
+        if let content = try? String(contentsOfFile: envFile, encoding: .utf8) {
+            for rawLine in content.components(separatedBy: .newlines) {
+                var line = rawLine.trimmingCharacters(in: .whitespaces)
+                if line.isEmpty || line.hasPrefix("#") { continue }
+                if line.hasPrefix("export ") {
+                    line = String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+                }
+                guard let eq = line.firstIndex(of: "=") else { continue }
+                let key = line[..<eq].trimmingCharacters(in: .whitespaces)
+                var val = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if (val.hasPrefix("\"") && val.hasSuffix("\"")) || (val.hasPrefix("'") && val.hasSuffix("'")) {
+                    val = String(val.dropFirst().dropLast())
+                }
+                if (key == "AI_TASK_DASHBOARD_PORT" || key == "PORT"), !val.isEmpty {
+                    return val
+                }
+            }
+        }
+        return "8095"
+    }
+
+    private func ensureServerRunning() {
+        let fallback = NSHomeDirectory() + "/.local/bin/ai-task-dashboard-launch.sh"
+        let launcher = (Bundle.main.object(forInfoDictionaryKey: "AITaskLauncherPath") as? String) ?? fallback
+        guard FileManager.default.isExecutableFile(atPath: launcher) else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: launcher)
+        proc.arguments = ["--serve-only"]
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {}
+    }
+
+    private func setupMenus() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit AI Task Dashboard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        let viewMenuItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Reload", action: #selector(reloadPage), keyEquivalent: "r")
+        viewMenu.addItem(withTitle: "Actual Size", action: #selector(zoomReset), keyEquivalent: "0")
+        viewMenu.addItem(withTitle: "Zoom In", action: #selector(zoomIn), keyEquivalent: "+")
+        viewMenu.addItem(withTitle: "Zoom Out", action: #selector(zoomOut), keyEquivalent: "-")
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func reloadPage() { webView.reload() }
+    @objc private func zoomReset() { webView.pageZoom = 1.0 }
+    @objc private func zoomIn() { webView.pageZoom = min(2.0, webView.pageZoom + 0.1) }
+    @objc private func zoomOut() { webView.pageZoom = max(0.5, webView.pageZoom - 0.1) }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        ensureServerRunning()
+        NSApp.setActivationPolicy(.regular)
+        setupMenus()
+
+        let config = WKWebViewConfiguration()
+        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "AI Task Dashboard"
+        window.center()
+        window.setFrameAutosaveName("AITaskDashboardWindow")
+        window.contentView = webView
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        let port = resolvePort()
+        if let url = URL(string: "http://127.0.0.1:\(port)") {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { window.makeKeyAndOrderFront(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return true
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url {
+            let scheme = (url.scheme ?? "").lowercased()
+            let host = (url.host ?? "").lowercased()
+            let isLocalHTTP = (scheme == "http" || scheme == "https") && (host == "127.0.0.1" || host == "localhost")
+            if !isLocalHTTP && scheme != "about" {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+        completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
+SWIFT
+  swiftc -O -framework Cocoa -framework WebKit "$swift_src" -o "$dst" >/dev/null 2>&1 || return 1
+  chmod 0755 "$dst"
+}
+
 install_desktop() {
   local src="$1"
   mkdir -p "$BIN_DIR"
@@ -465,21 +685,31 @@ EOF
     fi
   elif [ "$OS" = darwin ]; then
     mkdir -p "$MACOS_APP/Contents/MacOS" "$MACOS_APP/Contents/Resources"
-    cat > "$MACOS_APP/Contents/MacOS/${APP_NAME}" <<EOF
+    local app_exec="$MACOS_APP/Contents/MacOS/${APP_NAME}"
+    if build_macos_webview_binary "$app_exec"; then
+      log "native macOS WKWebView app compiled (Dock icon enabled)"
+    else
+      cat > "$app_exec" <<EOF
 #!/usr/bin/env bash
 exec "${LAUNCHER_DST}"
 EOF
-    chmod 0755 "$MACOS_APP/Contents/MacOS/${APP_NAME}"
+      chmod 0755 "$app_exec"
+    fi
     local icon_plist=""
-    if [ -n "$src" ] && [ -f "$src/assets/${BINARY}.icns" ]; then
-      cp "$src/assets/${BINARY}.icns" "$MACOS_APP/Contents/Resources/${BINARY}.icns"
-      icon_plist="<key>CFBundleIconFile</key><string>${BINARY}.icns</string>"
+    if build_macos_icns "$src" "$MACOS_APP/Contents/Resources/${BINARY}.icns"; then
+      icon_plist="<key>CFBundleIconFile</key><string>${BINARY}</string>"
+      log "icon   $(tilde "$MACOS_APP/Contents/Resources/${BINARY}.icns")"
     fi
     cat > "$MACOS_APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleExecutable</key><string>${APP_NAME}</string><key>CFBundleIdentifier</key><string>local.${BINARY}</string><key>CFBundleName</key><string>${APP_NAME}</string><key>CFBundlePackageType</key><string>APPL</string>${icon_plist}</dict></plist>
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>${APP_NAME}</string><key>CFBundleIdentifier</key><string>local.${BINARY}</string><key>CFBundleName</key><string>${APP_NAME}</string><key>CFBundlePackageType</key><string>APPL</string><key>AITaskLauncherPath</key><string>${LAUNCHER_DST}</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>${icon_plist}</dict></plist>
 EOF
+    touch "$MACOS_APP" 2>/dev/null || true
+    local lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    if [ -x "$lsreg" ]; then
+      "$lsreg" -f "$MACOS_APP" >/dev/null 2>&1 || true
+    fi
     log "app    $(tilde "$MACOS_APP")"
   fi
 }

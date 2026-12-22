@@ -388,7 +388,57 @@ ok "install-dashboard.sh --no-desktop installs binary only" \
 
 DH_MAC="$T/dash-home-mac"; mkdir -p "$DH_MAC"
 ok "install-dashboard.sh creates macOS .app bundle and uninstalls it" \
-  "HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -x '$DH_MAC/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard' && grep -q 'local.ai-task-dashboard' '$DH_MAC/Applications/AI Task Dashboard.app/Contents/Info.plist' && HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --uninstall && test ! -e '$DH_MAC/Applications/AI Task Dashboard.app' && test ! -e '$DH_MAC/.local/bin/ai-task-dashboard'"
+  "HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -x '$DH_MAC/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard' && grep -q 'local.ai-task-dashboard' '$DH_MAC/Applications/AI Task Dashboard.app/Contents/Info.plist' && grep -q 'NSAllowsLocalNetworking' '$DH_MAC/Applications/AI Task Dashboard.app/Contents/Info.plist' && HOME='$DH_MAC' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --uninstall && test ! -e '$DH_MAC/Applications/AI Task Dashboard.app' && test ! -e '$DH_MAC/.local/bin/ai-task-dashboard'"
+
+# Mock macOS tools (sips, iconutil, swiftc) to test .icns generation + native WKWebView compilation.
+MOCK_MAC_BIN="$T/mock-mac-bin"; mkdir -p "$MOCK_MAC_BIN"
+cat > "$MOCK_MAC_BIN/sips" <<'MOCKSIPS'
+#!/usr/bin/env sh
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$out" ] && printf 'PNG' > "$out"
+MOCKSIPS
+cat > "$MOCK_MAC_BIN/iconutil" <<'MOCKICON'
+#!/usr/bin/env sh
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$out" ] && printf 'ICNS' > "$out"
+MOCKICON
+cat > "$MOCK_MAC_BIN/swiftc" <<'MOCKSWIFTC'
+#!/usr/bin/env sh
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$out" ] && printf '#!/usr/bin/env sh\necho "mock native webview"\n' > "$out"
+MOCKSWIFTC
+chmod +x "$MOCK_MAC_BIN/sips" "$MOCK_MAC_BIN/iconutil" "$MOCK_MAC_BIN/swiftc"
+
+DH_MAC2="$T/dash-home-mac-native"; mkdir -p "$DH_MAC2"
+ok "install-dashboard.sh builds macOS .icns and compiles native WKWebView app when tools exist" \
+  "PATH='$MOCK_MAC_BIN:$PATH' HOME='$DH_MAC2' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -f '$DH_MAC2/Applications/AI Task Dashboard.app/Contents/Resources/ai-task-dashboard.icns' && grep -q '<key>CFBundleIconFile</key><string>ai-task-dashboard</string>' '$DH_MAC2/Applications/AI Task Dashboard.app/Contents/Info.plist' && grep -q 'mock native webview' '$DH_MAC2/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard'"
+
+# When swiftc fails, install-dashboard.sh falls back to the bash launcher while keeping the .icns icon.
+MOCK_MAC_NOSWIFT="$T/mock-mac-noswift"; mkdir -p "$MOCK_MAC_NOSWIFT"
+cp "$MOCK_MAC_BIN/sips" "$MOCK_MAC_BIN/iconutil" "$MOCK_MAC_NOSWIFT/"
+printf '#!/usr/bin/env sh\nexit 1\n' > "$MOCK_MAC_NOSWIFT/swiftc"
+chmod +x "$MOCK_MAC_NOSWIFT/swiftc"
+DH_MAC3="$T/dash-home-mac-fallback"; mkdir -p "$DH_MAC3"
+ok "install-dashboard.sh falls back to bash launcher with .icns when swiftc fails" \
+  "PATH='$MOCK_MAC_NOSWIFT:$PATH' HOME='$DH_MAC3' AI_TASK_DASHBOARD_OS=darwin '$DASH_INST' --from '$MOCK_DASH' && test -f '$DH_MAC3/Applications/AI Task Dashboard.app/Contents/Resources/ai-task-dashboard.icns' && grep -q 'exec.*ai-task-dashboard-launch.sh' '$DH_MAC3/Applications/AI Task Dashboard.app/Contents/MacOS/AI Task Dashboard'"
 
 # Sibling-repo auto-detection and authenticated private release download (mocked curl, no network).
 MOCK_BIN="$T/mock-bin"; mkdir -p "$MOCK_BIN"
@@ -480,6 +530,11 @@ NO_GIT="$T/no-git-dash"; mkdir -p "$NO_GIT"
 cp "$DASH_INST" "$NO_GIT/install-dashboard.sh"
 ok "install-dashboard.sh falls back to default repo outside a git checkout" \
   "rm -f '$T/curl4.log' '$T/hdr4.log' && PATH='$MOCK_BIN:$PATH' MOCK_CURL_LOG='$T/curl4.log' MOCK_CURL_HDR='$T/hdr4.log' HOME='$DH_SIB' AI_TASK_DASHBOARD_OS=linux AI_TASK_DASHBOARD_ARCH=amd64 '$NO_GIT/install-dashboard.sh' --no-desktop --force && grep -qx 'https://gitlab.com/api/v4/projects/jamesoundb%2Fai-task-dashboard/releases/permalink/latest' '$T/curl4.log'"
+
+# Regression: ai-task status all --rescan with no AI_TASK_SEARCH_ROOT must work on bash 3.2 (macOS).
+RESCAN_HOME="$T/rescan-home"; mkdir -p "$RESCAN_HOME/ws/.ai/ai_work_logs"
+ok "ai-task status all --rescan works without AI_TASK_SEARCH_ROOT (bash 3.2 safe)" \
+  "err=\"\$(cd '$RESCAN_HOME' && env -u AI_TASK_SEARCH_ROOT HOME='$RESCAN_HOME' XDG_CONFIG_HOME='$RESCAN_HOME/.config' '$TOOL' status all --rescan 2>&1 >/dev/null)\" && [ -z \"\$err\" ] && grep -qxF '$RESCAN_HOME/ws' '$RESCAN_HOME/.config/ai-task/workspaces'"
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
