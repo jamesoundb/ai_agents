@@ -56,6 +56,7 @@ ai-task explain <slug|id>          concise summary of a task from its instructio
 ai-task list [repo]                every task, newest first, optionally only those touching a repo
 ai-task close <slug|id> [--force]  remove worktrees, archive the instructions, mark the log done;
                                    refuses to lose work
+ai-task reopen <slug|id>           reopen a closed task: restore instructions, worklog and worktrees
 
 Workspace: $AI_WORKSPACE, or the current directory or nearest parent with .ai/ai_work_logs/.
 EOF
@@ -340,7 +341,7 @@ set_field() {  # set_field <file> <key> <value>: replace the first "<key>:" line
   # (that would change the file's permissions). The value comes through the environment, so
   # awk does not interpret backslashes in it.
   local tmp; tmp="$(mktemp "${TMPDIR:-/tmp}/ai-task.XXXXXX")"
-  K="$2" V="$3" awk '!done && index($0, ENVIRON["K"] ":") == 1 { print ENVIRON["K"] ": " ENVIRON["V"]; done = 1; next } { print }' "$1" > "$tmp"
+  K="$2" V="$3" awk '!done && index($0, ENVIRON["K"] ":") == 1 { print (ENVIRON["V"] == "" ? ENVIRON["K"] ":" : ENVIRON["K"] ": " ENVIRON["V"]); done = 1; next } { print }' "$1" > "$tmp"
   cat "$tmp" > "$1"; rm -f "$tmp"
 }
 unbracket() { sed 's/[][,]//g'; }                           # "[a, b]" -> "a b" (stdin)
@@ -1004,6 +1005,106 @@ cmd_close() {
   [ "$inside" = 0 ] || note "this session's directory no longer exists; continue from $ROOT"
 }
 
+cmd_reopen() {
+  use_workspace
+  [ $# -eq 1 ] || die "reopen needs one slug or id"
+  local key="$1" id="" log="" f st cand_id
+  local closed_matches=() open_matches=()
+
+  if [ -f "$LOGS/$key.md" ]; then
+    st="$(field "$LOGS/$key.md" status)"
+    if [ "$st" = open ] || [ -f "$TREES/$key/CLAUDE.md" ]; then
+      die "task $key is already open"
+    fi
+    id="$key"
+    log="$LOGS/$key.md"
+  else
+    for f in "$LOGS"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$key.md"; do
+      [ -f "$f" ] || continue
+      cand_id="$(basename "$f" .md)"
+      st="$(field "$f" status)"
+      if [ "$st" = open ] || [ -f "$TREES/$cand_id/CLAUDE.md" ]; then
+        open_matches+=("$cand_id")
+      else
+        closed_matches+=("$cand_id")
+      fi
+    done
+    if [ "${#closed_matches[@]}" -eq 0 ]; then
+      if [ "${#open_matches[@]}" -gt 0 ]; then
+        die "task ${open_matches[0]} is already open"
+      fi
+      die "no closed task '$key'"
+    elif [ "${#closed_matches[@]}" -gt 1 ]; then
+      die "multiple closed tasks match '$key': ${closed_matches[*]}; pass the full task id"
+    fi
+    id="${closed_matches[0]}"
+    log="$LOGS/$id.md"
+  fi
+
+  local slug="${id:11}"
+  local existing_open; existing_open="$(find_task "$slug")"
+  if [ -n "$existing_open" ] && [ "$existing_open" != "$id" ]; then
+    die "cannot reopen $id: task $existing_open is already open with slug '$slug'"
+  fi
+
+  local dir="$TREES/$id" brief="$INSTR/$slug.md" archived="$ARCHIVE/$id.md"
+  if [ -f "$archived" ] && [ -f "$brief" ] && ! cmp -s "$archived" "$brief"; then
+    die "cannot restore $archived: $brief already exists and differs"
+  fi
+
+  mkdir -p "$dir" "$DOCS/$id"
+
+  if [ -f "$archived" ]; then
+    mv "$archived" "$brief"
+    set_field "$log" instructions ".ai/instructions/$slug.md"
+  elif [ -f "$brief" ]; then
+    set_field "$log" instructions ".ai/instructions/$slug.md"
+  fi
+
+  local repos branch r base
+  repos="$(field "$log" repos | unbracket)"
+  branch="$(field "$log" branch)"
+  if [ -n "$repos" ] && [ -z "$branch" ]; then
+    branch="feature/$slug"
+    set_field "$log" branch "$branch"
+  fi
+
+  for r in $repos; do
+    if [ ! -e "$ROOT/$r/.git" ]; then
+      note "$r: clone not found in $ROOT; skipping worktree"
+      continue
+    fi
+    if [ -e "$dir/$r/.git" ]; then
+      note "$r: already in this task"
+      continue
+    fi
+    sync_repo "$r"
+    if git -C "$ROOT/$r" show-ref --verify --quiet "refs/heads/$branch"; then
+      git -C "$ROOT/$r" worktree add --quiet "$dir/$r" "$branch"
+    elif git -C "$ROOT/$r" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+      git -C "$ROOT/$r" worktree add --quiet -b "$branch" "$dir/$r" "origin/$branch"
+    else
+      base="$(default_branch "$ROOT/$r")"
+      git -C "$ROOT/$r" worktree add --quiet --no-track -b "$branch" "$dir/$r" "origin/$base"
+    fi
+    ensure_reference "$r"
+    copy_identity "$r"
+  done
+
+  set_field "$log" status "open"
+  set_field "$log" closed ""
+  printf '## %s\n\nreopened\n\n' "$(now)" >> "$log"
+  write_context "$dir" "$id"
+  write_index
+  ai_commit "reopen: $id"
+  note "task $id reopened"
+  local instr_rel; instr_rel="$(field "$log" instructions)"
+  echo "  instructions:      ${instr_rel:+$ROOT/$instr_rel}"
+  echo "  checkouts:         $dir"
+  echo "  worklog:           $log"
+  echo "  docs:              $DOCS/$id/"
+}
+
 case "${1:-}" in
   init)   shift; cmd_init "$@" ;;
   clone)  shift; cmd_clone "$@" ;;
@@ -1014,5 +1115,6 @@ case "${1:-}" in
   explain) shift; cmd_explain "$@" ;;
   list)    shift; cmd_list "$@" ;;
   close)  shift; cmd_close "$@" ;;
+  reopen) shift; cmd_reopen "$@" ;;
   *) usage; [ $# -eq 0 ] || exit 1 ;;
 esac

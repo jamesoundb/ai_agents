@@ -298,6 +298,65 @@ ok "config file AI_TASK_SEARCH_ROOT expands ~ and limits discovery" \
 ok "explicit env AI_TASK_SEARCH_ROOT overrides config file" \
   "cd '$T/outside' && out=\$(HOME='$CFG_HOME' AI_TASK_SEARCH_ROOT='$CFG_HOME/ignored' '$TOOL' status all open) && printf '%s\n' \"\$out\" | grep -q '$D-cfg-three' && ! printf '%s\n' \"\$out\" | grep -q '$D-cfg-one'"
 
+# ---- reopen ---------------------------------------------------------------------------------------
+ok "usage mentions reopen" "'$TOOL' | grep -q 'ai-task reopen'"
+no "reopen errors with no arguments" "cd '$W' && $A reopen"
+ok "reopen errors clearly on unknown task" "cd '$W' && ! $A reopen does-not-exist 2>/dev/null && $A reopen does-not-exist 2>&1 | grep -q \"no closed task 'does-not-exist'\""
+ok "reopen rejects already-open task" "cd '$W' && ! $A reopen rev 2>/dev/null && $A reopen rev 2>&1 | grep -q 'already open'"
+ok "reopen rejects already-open task by id" "cd '$W' && ! $A reopen $D-rev 2>/dev/null && $A reopen $D-rev 2>&1 | grep -q 'already open'"
+
+# Conflict check: existing different instructions file refuses cleanly without mutating state
+printf '# Different instructions\n' > "$W/.ai/instructions/first.md"
+ok "reopen refuses when instructions file exists and differs" \
+  "cd '$W' && ! $A reopen first 2>/dev/null && $A reopen first 2>&1 | grep -q 'already exists and differs' && grep -q '^status: done' '$W/.ai/ai_work_logs/$D-first.md' && test ! -f '$W/.tasks/$D-first/CLAUDE.md'"
+rm -f "$W/.ai/instructions/first.md"
+
+# Reopen closed task 'first' by slug (local branch was deleted on close; origin/feature/first exists)
+ok "reopen closed task by slug" "cd '$W' && $A reopen first"
+ok "reopen restores archived instructions" "test -f '$W/.ai/instructions/first.md' && test ! -e '$W/.ai/instructions/archive/$D-first.md'"
+ok "reopen updates worklog front matter to open and clears closed date" \
+  "grep -q '^status: open' '$W/.ai/ai_work_logs/$D-first.md' && grep -q '^closed:$' '$W/.ai/ai_work_logs/$D-first.md' && grep -q '^instructions: .ai/instructions/first.md$' '$W/.ai/ai_work_logs/$D-first.md'"
+ok "reopen appends timestamped reopened note" \
+  "grep -q '^reopened$' '$W/.ai/ai_work_logs/$D-first.md' && cd '$W' && $A explain first | grep -q 'reopened'"
+ok "reopen updates INDEX.md to open" "grep -q '| open | \[$D-first\]' '$W/.ai/ai_work_logs/INDEX.md'"
+ok "reopen recreates worktree on feature/first from origin with previous commits" \
+  "test -f '$W/.tasks/$D-first/demo/.git' && [ \"\$(git -C '$W/.tasks/$D-first/demo' branch --show-current)\" = feature/first ] && test -f '$W/.tasks/$D-first/demo/f'"
+ok "reopen regenerates task CLAUDE.md and GEMINI.md" \
+  "test -f '$W/.tasks/$D-first/CLAUDE.md' && test -L '$W/.tasks/$D-first/GEMINI.md' && grep -q '\.ai/instructions/first\.md' '$W/.tasks/$D-first/CLAUDE.md'"
+ok "reopen task appears in status" "cd '$W' && $A status | grep -q '^$D-first$'"
+ok "reopened task can be closed again" "cd '$W' && $A close first"
+ok "re-closed task is marked done again" "grep -q '^status: done' '$W/.ai/ai_work_logs/$D-first.md' && test -f '$W/.ai/instructions/archive/$D-first.md'"
+
+# Reopen by full ID when both local and remote feature branches were deleted (creates from default branch)
+git --git-dir="$T/demo.git" branch -D feature/first >/dev/null 2>&1
+ok "reopen by full id recreates branch from default branch when deleted on remote" \
+  "cd '$W' && $A reopen $D-first && [ \"\$(git -C '$W/.tasks/$D-first/demo' branch --show-current)\" = feature/first ] && ! git -C '$W/.tasks/$D-first/demo' rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1"
+ok "re-close after recreating branch from default" "cd '$W' && $A close $D-first"
+
+# Reopen when local branch still exists (force-closed task 'solo' kept its local branch)
+ok "reopen reuses surviving local branch" \
+  "cd '$W' && $A reopen solo && [ \"\$(git -C '$W/.tasks/$D-solo/demo' branch --show-current)\" = feature/solo ]"
+ok "close reopened solo with --force" "cd '$W' && $A close solo --force"
+
+# Ambiguous closed slug across multiple dates requires full task ID
+printf -- '---\nid: 2025-01-01-dup\ntitle: "Dup one"\nstatus: done\ncreated: 2025-01-01 10:00 UTC\nclosed: 2025-01-01 11:00 UTC\ninstructions: .ai/instructions/archive/2025-01-01-dup.md\nbranch:\nrepos: []\n---\n# Dup one\n\n## 2025-01-01 10:30 UTC\n\ndone\n\n' > "$W/.ai/ai_work_logs/2025-01-01-dup.md"
+printf -- '---\nid: 2025-01-02-dup\ntitle: "Dup two"\nstatus: done\ncreated: 2025-01-02 10:00 UTC\nclosed: 2025-01-02 11:00 UTC\ninstructions: .ai/instructions/archive/2025-01-02-dup.md\nbranch:\nrepos: []\n---\n# Dup two\n\n## 2025-01-02 10:30 UTC\n\ndone\n\n' > "$W/.ai/ai_work_logs/2025-01-02-dup.md"
+printf '# Dup one\n' > "$W/.ai/instructions/archive/2025-01-01-dup.md"
+printf '# Dup two\n' > "$W/.ai/instructions/archive/2025-01-02-dup.md"
+ok "reopen rejects ambiguous closed slug and asks for full id" \
+  "cd '$W' && ! $A reopen dup 2>/dev/null && $A reopen dup 2>&1 | grep -q 'multiple closed tasks match'"
+ok "reopen succeeds with full id for ambiguous slug" \
+  "cd '$W' && $A reopen 2025-01-01-dup && grep -q '^status: open' '$W/.ai/ai_work_logs/2025-01-01-dup.md' && test -f '$W/.ai/instructions/dup.md'"
+ok "reopen rejects second task when same slug is already open" \
+  "cd '$W' && ! $A reopen 2025-01-02-dup 2>/dev/null && $A reopen 2025-01-02-dup 2>&1 | grep -q 'already open with slug'"
+ok "close reopened ambiguous task" "cd '$W' && $A close 2025-01-01-dup"
+
+# Reopen with a missing repo clone skips worktree cleanly instead of failing
+printf -- '---\nid: 2025-01-03-missing-repo\ntitle: "Missing repo"\nstatus: closed\ncreated: 2025-01-03 10:00 UTC\nclosed: 2025-01-03 11:00 UTC\ninstructions: .ai/instructions/archive/2025-01-03-missing-repo.md\nbranch: feature/missing-repo\nrepos: [ghost-repo]\n---\n# Missing repo\n\n## 2025-01-03 10:30 UTC\n\ndone\n\n' > "$W/.ai/ai_work_logs/2025-01-03-missing-repo.md"
+ok "reopen handles status: closed and missing repo clone gracefully" \
+  "cd '$W' && out=\$($A reopen 2025-01-03-missing-repo) && printf '%s\n' \"\$out\" | grep -q 'ghost-repo: clone not found' && grep -q '^status: open' '$W/.ai/ai_work_logs/2025-01-03-missing-repo.md' && test -f '$W/.tasks/2025-01-03-missing-repo/CLAUDE.md'"
+ok "close reopened missing-repo task" "cd '$W' && $A close 2025-01-03-missing-repo"
+
 # ---- install-dashboard.sh -------------------------------------------------------------------------
 DASH_INST="$HERE/../scripts/install-dashboard.sh"
 no "install-dashboard.sh uses no GNU-only commands" "grep -v '^[[:space:]]*#' '$DASH_INST' | grep -E 'sed -i|readlink -f|mapfile|readarray|\\\\\\+'"
