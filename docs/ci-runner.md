@@ -12,7 +12,8 @@ compute minutes on gitlab.com's free plan (where running out fails every job wit
 - **Scope:** a project runner for this project only (locked, so it can't be assigned to another
   project). It takes only jobs tagged `ai-agents-local`, never untagged ones.
 - **Executor:** Docker. Containers are unprivileged, the host's Docker socket isn't mounted, and
-  only `mirror.gcr.io/library/*` images are allowed (the pinned `PYTHON_IMAGE` and `BASH32_IMAGE`).
+  only `mirror.gcr.io/library/*` (the pinned `PYTHON_IMAGE` and `BASH32_IMAGE`) and
+  `registry.gitlab.com/security-products/*` (GitLab Secret Detection and SAST) images are allowed.
 - **Seccomp:** Docker's default profile for the daemon's version, plus `unshare(2)`. With it,
   `tools/ci/setup_check.sh` case 2 (an offline build under `unshare -rn`) runs as it does on shared
   runners. No capability is added: a mount namespace without a user namespace is still refused.
