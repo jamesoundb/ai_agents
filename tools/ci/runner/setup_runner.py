@@ -24,9 +24,10 @@ from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DEFAULT_TAG = "ai-agents-local"          # project CI/CD variable RUNNER_TAG (overrides .gitlab-ci.yml default)
-# Every job image comes from Google's Docker Hub mirror (.gitlab-ci.yml PYTHON_IMAGE, BASH32_IMAGE);
-# the runner refuses any other image, so a branch cannot run an arbitrary image on this machine.
-ALLOWED_IMAGES = ["mirror.gcr.io/library/*"]
+# Job images come from Google's Docker Hub mirror (.gitlab-ci.yml PYTHON_IMAGE, BASH32_IMAGE) and
+# GitLab's official security-products registry (Secret Detection, SAST); the runner refuses any
+# other image, so a branch cannot run an arbitrary image on this machine.
+ALLOWED_IMAGES = ["mirror.gcr.io/library/*", "registry.gitlab.com/security-products/*"]
 # Docker's own default profile, for the daemon's version: the job containers get exactly Docker's
 # syscall filter plus one rule (see seccomp_profile).
 MOBY_PROFILE = "https://raw.githubusercontent.com/moby/moby/v{version}/profiles/seccomp/default.json"

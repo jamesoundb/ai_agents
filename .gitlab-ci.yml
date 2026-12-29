@@ -10,6 +10,10 @@ workflow:
       when: never
     - if: $CI_COMMIT_BRANCH                              # main, and branches without an MR yet
 
+include:
+  - template: Security/Secret-Detection.gitlab-ci.yml
+  - template: Security/SAST.gitlab-ci.yml
+
 stages: [check, test, release]
 
 variables:
@@ -21,7 +25,7 @@ variables:
   # installs it from Debian (see default.before_script).
   # Pinned by digest, so a re-pushed tag cannot change what CI runs. To update a pin:
   # docker buildx imagetools inspect <image>:<tag>, then copy the top-level Digest line.
-  PYTHON_IMAGE: mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+  PYTHON_IMAGE: mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
   # bash 3.2 (what macOS ships) on Alpine's BusyBox tools: ai-task must run on a stock Mac, so its
   # tests also run here (job ai-task-portable). Same mirror, pinning and scan as above.
   BASH32_IMAGE: mirror.gcr.io/library/bash:3.2@sha256:c96e207d53f6a1cd1758e53319fb534940b0715547f0db50b498e36db743015a
@@ -38,6 +42,10 @@ variables:
   # instead and avoid spending shared-runner compute minutes, set an unprotected project CI/CD variable
   # RUNNER_TAG to ai-agents-local (it overrides this default, MR pipelines included).
   RUNNER_TAG: saas-linux-small-amd64
+  # Run GitLab's Secret Detection and SAST templates on merge request pipelines (matching workflow:rules).
+  AST_ENABLE_MR_PIPELINES: "true"
+  # Synthetic mix.exs fixtures under skills/dungeon-map/tests/org/ are not real Elixir projects.
+  SAST_EXCLUDED_ANALYZERS: "sobelow"
 
 default:
   tags: [$RUNNER_TAG]
@@ -49,21 +57,20 @@ default:
   retry:
     max: 2
     when: [runner_system_failure, scheduler_failure, api_failure]
-  # git from Debian's security-patched archive (the slim image has none). Jobs that set their own
-  # before_script start it with *git-install.
-  # Until PYTHON_IMAGE moves to a rebuilt digest: Debian's libpam 1.5.2-6+deb12u3 (CVE-2025-6020),
-  # libzstd1 1.5.4+dfsg2-5+deb12u1 (CVE-2026-124851), zlib1g 1:1.2.13.dfsg-1+deb12u1
-  # (CVE-2026-85091), glibc 2.36-9+deb12u15 (CVE-2026-136270), util-linux 2.38.1-5+deb12u4
-  # (CVE-2026-53613) and shadow 1:4.13.1+dfsg1-0+deb12u1 (CVE-2026-150246) fix the image's CVEs
-  # (all accepted in .trivyignore until 2026-12-26); --only-upgrade adds nothing the image lacks.
-  # Every Python package a job installs comes from tools/ci/requirements-ci.txt: exact versions, every
-  # wheel's SHA-256. pip download verifies them into /tmp/wheels (wheels only, PIP_ONLY_BINARY); after
-  # that pip may install only from there (PIP_NO_INDEX), so the jobs' own installs and the ones the
-  # skills' run.sh scripts make get those files or fail. (pip ignores hashes in a constraints file, so PIP_CONSTRAINT cannot do this.)
-  # /tmp/wheels is not cached: a cached wheel could be swapped between jobs; pip's download cache can
-  # be, since pip download checks every file it takes from it.
+
+# Base setup for Python jobs (kept out of top-level `default:` so included security templates and
+# layered company CI templates do not inherit apt-get/pip commands on non-Debian images).
+# git from Debian's security-patched archive (the slim image has none). Jobs that set their own
+# before_script start it with *git-install.
+# Every Python package a job installs comes from tools/ci/requirements-ci.txt: exact versions, every
+# wheel's SHA-256. pip download verifies them into /tmp/wheels (wheels only, PIP_ONLY_BINARY); after
+# that pip may install only from there (PIP_NO_INDEX), so the jobs' own installs and the ones the
+# skills' run.sh scripts make get those files or fail. (pip ignores hashes in a constraints file, so PIP_CONSTRAINT cannot do this.)
+# /tmp/wheels is not cached: a cached wheel could be swapped between jobs; pip's download cache can
+# be, since pip download checks every file it takes from it.
+.python-base:
   before_script:
-    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null && apt-get install -y -qq --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g libc-bin libc6 bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra login passwd >/dev/null
+    - &git-install apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
     - &pip-lock pip download --quiet --require-hashes -r tools/ci/requirements-ci.txt -d /tmp/wheels && export PIP_NO_INDEX=1 PIP_FIND_LINKS=/tmp/wheels
 
 # tree-sitter for code-graph/terraform-review/k8s-manifest-review, installed into the image's python3,
@@ -195,6 +202,7 @@ ai-task-portable:
 
 install-check:
   stage: test
+  extends: .python-base
   script:
     - tools/ci/install_check.sh              # project + user scope installs into temp dirs, uninstall
 
@@ -221,6 +229,7 @@ engine-setup:
 
 release-notes:
   stage: release
+  extends: .python-base
   rules:
     - if: $CI_COMMIT_TAG =~ $RELEASE_TAG_RE
   variables:
@@ -235,6 +244,7 @@ release-notes:
 
 release:
   stage: release
+  extends: .python-base
   rules:
     - if: $CI_COMMIT_TAG =~ $RELEASE_TAG_RE
   # Only release a tag whose checks all passed; release-notes also supplies the notes file.

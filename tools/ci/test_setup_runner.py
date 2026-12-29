@@ -90,7 +90,10 @@ class SetupRunnerTest(unittest.TestCase):
         self.setup_runner()
         config = self.read(self.home, "config.toml")
         self.assertIn("privileged = false", config)
-        self.assertIn('allowed_images = ["mirror.gcr.io/library/*"]', config)
+        self.assertIn(
+            'allowed_images = ["mirror.gcr.io/library/*", "registry.gitlab.com/security-products/*"]',
+            config,
+        )
         self.assertNotIn("docker.sock", config)
         seccomp = os.path.join(self.home, "seccomp-userns.json")
         self.assertIn(f'security_opt = ["seccomp={seccomp}"]', config)
