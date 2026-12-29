@@ -2,37 +2,12 @@
 # reports it again and the image-scan job fails, so every exception gets looked at again.
 # Format: one ID per line, optionally `exp:YYYY-MM-DD`.
 
-# PYTHON_IMAGE (mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:935c3c5b1235..., debian
-# 12.15) has no rebuilt digest with these Debian security fixes as of 2026-12-12 (the latest tag,
-# sha256:44cf1793efa7..., was built 2026-11-24 and carries the same five CVEs):
-# - CVE-2025-6020: libpam-modules / -modules-bin / -runtime / libpam0g 1.5.2-6+deb12u2 (fixed in
-#   deb12u3), directory traversal in pam_namespace. CI runs no PAM sessions.
-# - CVE-2026-124851: libzstd1 1.5.4+dfsg2-5 (fixed in +deb12u1), info disclosure via uninitialized
-#   buffer.
-# - CVE-2026-85091: zlib1g 1:1.2.13.dfsg-1 (fixed in +deb12u1), heap buffer overflow in gz_vacate().
-# - CVE-2026-136270: libc-bin / libc6 2.36-9+deb12u14 (fixed in deb12u15), privilege escalation in
-#   AT_SECURE setuid programs via OUTPUT_CHARSET. Ephemeral CI containers run as root with no
-#   unprivileged local users or setuid escalation boundary.
-# - CVE-2026-53613: util-linux / mount / bsdutils / libblkid1 / libmount1 / libsmartcols1 /
-#   libuuid1 / util-linux-extra 2.38.1-5+deb12u3 (fixed in deb12u4), TOCTOU in mount. CI never runs
-#   mount.
-# - CVE-2026-150246: login / passwd 1:4.13+dfsg1-1+deb12u2 (fixed in 1:4.13.1+dfsg1-0+deb12u1),
-#   shadow-utils prefix symlink race via AccountsService.
-# Every job upgrades all of these packages at start (default.before_script, *git-install), so what
-# the jobs run on is fixed; the entries only cover the image as pulled. Decided by Jim on
-# 2026-12-12 (updated 2026-12-16). Remove these entries when PYTHON_IMAGE moves to a rebuilt digest.
-CVE-2025-6020 exp:2026-12-26
-CVE-2026-124851 exp:2026-12-26
-CVE-2026-85091 exp:2026-12-26
-CVE-2026-136270 exp:2026-12-26
-CVE-2026-53613 exp:2026-12-26
-CVE-2026-150246 exp:2026-12-26
-
 # BASH32_IMAGE (mirror.gcr.io/library/bash:3.2@sha256:c96e207d53f6..., alpine 3.25.0) has no
-# rebuilt digest with this Alpine security fix as of 2026-12-18 (the latest tag,
-# sha256:cf0cad9724a4..., still ships busybox-1.38.0-r9):
+# rebuilt digest with this Alpine security fix as of 2026-12-29 (the latest tag,
+# sha256:cf0cad9724a4..., alpine 3.25.1, still ships busybox-1.38.0-r9):
 # - CVE-2026-124747: busybox / busybox-binsh / ssl_client 1.38.0-r9 (fixed in 1.38.0-r12), heap
 #   buffer overflow in wget FTP resume. CI never runs wget FTP, and ai-task-portable upgrades
 #   busybox, busybox-binsh and ssl_client at job start, so the job runs on the fixed packages.
-# Decided by Jim on 2026-12-18. Remove this entry when BASH32_IMAGE moves to a rebuilt digest.
-CVE-2026-124747 exp:2026-12-26
+# Decided by Jim on 2026-12-18 (renewed 2026-12-29). Remove this entry when BASH32_IMAGE moves to a
+# rebuilt digest.
+CVE-2026-124747 exp:2027-01-12
