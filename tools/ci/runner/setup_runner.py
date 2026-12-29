@@ -80,7 +80,11 @@ def seccomp_profile(base_file):
             profile = json.load(f)
     else:
         version = run(["docker", "version", "--format", "{{.Server.Version}}"]).strip()
-        with urllib.request.urlopen(MOBY_PROFILE.format(version=version), timeout=30) as r:
+        url = MOBY_PROFILE.format(version=urllib.parse.quote(version, safe=""))
+        if urllib.parse.urlparse(url).scheme != "https":
+            die(f"unsupported URL scheme: {url}")
+        # nosemgrep: bandit.B310-1 -- scheme validated to https
+        with urllib.request.urlopen(url, timeout=30) as r:
             profile = json.load(r)
     if profile.get("defaultAction") != "SCMP_ACT_ERRNO" or not profile.get("syscalls"):
         die("the base seccomp profile is not Docker's default (defaultAction SCMP_ACT_ERRNO)")

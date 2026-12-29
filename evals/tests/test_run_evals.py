@@ -74,9 +74,9 @@ class ClaudeTmpdir(unittest.TestCase):
     def test_antigravity_forwards_model_flag(self):
         seen = {}
 
-        def fake_call(cmd):
+        def fake_run(cmd, **kw):
             seen["cmd"] = cmd
-            return 0
+            return mock.Mock(returncode=0)
 
         argv = [
             "run_evals.py",
@@ -90,7 +90,7 @@ class ClaudeTmpdir(unittest.TestCase):
             "gemini-4-hydrogen-low",
         ]
         with mock.patch.object(sys, "argv", argv), \
-                mock.patch.object(run_evals.subprocess, "call", side_effect=fake_call):
+                mock.patch.object(run_evals.subprocess, "run", side_effect=fake_run):
             rc = run_evals.main()
         self.assertEqual(rc, 0)
         self.assertIn("--model", seen["cmd"])

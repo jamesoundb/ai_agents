@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -26,12 +27,16 @@ def main() -> int:
         notes = f.read()
 
     url = f"{os.environ['CI_API_V4_URL']}/projects/{os.environ['CI_PROJECT_ID']}/releases"
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        print(f"create_release: unsupported URL scheme in CI_API_V4_URL: {url}", file=sys.stderr)
+        return 2
     body = json.dumps({"tag_name": tag, "name": tag, "description": notes}).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "JOB-TOKEN": os.environ["CI_JOB_TOKEN"],
         "Content-Type": "application/json",
     })
     try:
+        # nosemgrep: bandit.B310-1 -- scheme validated to http/https
         with urllib.request.urlopen(req, timeout=60) as resp:
             release = json.load(resp)
     except urllib.error.HTTPError as e:

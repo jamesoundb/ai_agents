@@ -583,16 +583,13 @@ def cmd_search(args: argparse.Namespace) -> int:
     q = args.query.strip().lower()
     tokens = [t for t in re.split(r"[\s_-]+", q) if t]
 
-    sql = "SELECT name, kind, subcategory, description, importable, formats_json FROM entries WHERE 1=1"
-    params: list[Any] = []
-    if args.kind != "all":
-        sql += " AND kind = ?"
-        params.append(args.kind)
-    if args.subcategory:
-        sql += " AND lower(subcategory) LIKE ?"
-        params.append(f"%{args.subcategory.lower()}%")
-
-    rows = conn.execute(sql, params).fetchall()
+    kind_filter = None if args.kind == "all" else args.kind
+    sub_filter = f"%{args.subcategory.lower()}%" if args.subcategory else None
+    rows = conn.execute(
+        "SELECT name, kind, subcategory, description, importable, formats_json FROM entries "
+        "WHERE (? IS NULL OR kind = ?) AND (? IS NULL OR lower(subcategory) LIKE ?)",
+        (kind_filter, kind_filter, sub_filter, sub_filter),
+    ).fetchall()
     conn.close()
 
     scored: list[tuple[int, sqlite3.Row]] = []

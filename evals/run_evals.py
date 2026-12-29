@@ -225,7 +225,8 @@ def main():
         fwd += (["--runs", str(args.runs)] if args.runs else [])
         fwd += (["--model", args.model] if args.model else [])
         fwd += (["--keep-temp"] if args.keep_temp else [])
-        return subprocess.call([sys.executable, os.path.join(HERE, "run_agy.py"), *fwd, *rest])
+        cmd = [sys.executable, os.path.join(HERE, "run_agy.py"), *fwd, *rest]
+        return subprocess.run(cmd, check=False).returncode
     return run_claude(args, rest)
 
 
