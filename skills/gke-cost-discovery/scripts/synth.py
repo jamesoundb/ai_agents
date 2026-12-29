@@ -22,7 +22,7 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--days", type=int, default=14)
     a = ap.parse_args(argv)
-    random.seed(a.seed)
+    rng = random.Random(a.seed)  # nosemgrep: bandit.B311 -- deterministic seeded synthetic test data
     os.makedirs(a.out, exist_ok=True)
     now = datetime.now(timezone.utc)
     days = a.days
@@ -59,10 +59,10 @@ def main(argv=None):
                      "status": {"phase": phase, "startTime": (now - timedelta(hours=age_h)).strftime("%Y-%m-%dT%H:%M:%SZ")}})
     for i in range(8):
         pod("teamcity-agents", f"tc-agent-unit-{i}", f"gke-ci-build-agents-{i % 6 + 1}",
-            [{"name": "agent", "resources": {"requests": {"cpu": "4", "memory": "16Gi"}, "limits": {"cpu": "16", "memory": "16Gi"}}}], age_h=random.uniform(0.2, 1.5))
+            [{"name": "agent", "resources": {"requests": {"cpu": "4", "memory": "16Gi"}, "limits": {"cpu": "16", "memory": "16Gi"}}}], age_h=rng.uniform(0.2, 1.5))  # nosemgrep: bandit.B311
     for i in range(3):
         pod("teamcity-agents", f"tc-agent-integration-{i}", f"gke-ci-build-agents-{i + 1}",
-            [{"name": "agent", "resources": {"requests": {"cpu": "8", "memory": "32Gi"}, "limits": {"cpu": "8", "memory": "32Gi"}}}], age_h=random.uniform(0.5, 2))
+            [{"name": "agent", "resources": {"requests": {"cpu": "8", "memory": "32Gi"}, "limits": {"cpu": "8", "memory": "32Gi"}}}], age_h=rng.uniform(0.5, 2))  # nosemgrep: bandit.B311
     pod("teamcity-agents", "tc-agent-nolimits-0", "gke-ci-build-agents-6", [{"name": "agent", "resources": {}}])
     for i in range(5):
         pod("test-envs", f"api-pr-{100 + i}-0", f"gke-ci-test-envs-{i + 1}",
@@ -93,8 +93,8 @@ def main(argv=None):
                 "points": [{"interval": {"endTime": (now - timedelta(hours=h)).isoformat()}, "value": {"doubleValue": v}} for h, v in enumerate(values)]}
     def wl(ns, ctl, cont, req_c, req_m_gib, util_c, util_m, present):
         n = int(hours * present)
-        return (ts({"namespace_name": ns, "container_name": cont}, [max(0.01, random.gauss(util_c, util_c * 0.15)) for _ in range(n)], {"top_level_controller_name": ctl}),
-                ts({"namespace_name": ns, "container_name": cont}, [max(0.01, random.gauss(util_m, util_m * 0.1)) for _ in range(n)], {"top_level_controller_name": ctl}),
+        return (ts({"namespace_name": ns, "container_name": cont}, [max(0.01, rng.gauss(util_c, util_c * 0.15)) for _ in range(n)], {"top_level_controller_name": ctl}),
+                ts({"namespace_name": ns, "container_name": cont}, [max(0.01, rng.gauss(util_m, util_m * 0.1)) for _ in range(n)], {"top_level_controller_name": ctl}),
                 ts({"namespace_name": ns, "container_name": cont}, [req_c] * n, {"top_level_controller_name": ctl}),
                 ts({"namespace_name": ns, "container_name": cont}, [req_m_gib * 1024 ** 3] * n, {"top_level_controller_name": ctl}))
     W = [wl("teamcity-agents", "tc-agent-unit", "agent", 4, 16, 0.18, 0.22, 0.9), wl("teamcity-agents", "tc-agent-integration", "agent", 8, 32, 0.35, 0.30, 0.6),
@@ -120,7 +120,7 @@ def main(argv=None):
     # autoscaler visibility logs
     logs = []
     for i in range(40):
-        logs.append({"jsonPayload": {"noDecisionStatus": {"noScaleDown": {"nodes": [{"node": {"name": f"gke-ci-build-agents-{i % 6 + 1}"}, "reason": {"messageId": random.choice(["no.scale.down.node.pod.not.backed.by.controller", "no.scale.down.node.minimal.resource.limits.exceeded", "no.scale.down.node.pod.kube.system.unmovable", "no.scale.down.node.no.place.to.move.pods"])}}]}}}})
+        logs.append({"jsonPayload": {"noDecisionStatus": {"noScaleDown": {"nodes": [{"node": {"name": f"gke-ci-build-agents-{i % 6 + 1}"}, "reason": {"messageId": rng.choice(["no.scale.down.node.pod.not.backed.by.controller", "no.scale.down.node.minimal.resource.limits.exceeded", "no.scale.down.node.pod.kube.system.unmovable", "no.scale.down.node.no.place.to.move.pods"])}}]}}}})  # nosemgrep: bandit.B311
     for i in range(25):
         logs.append({"jsonPayload": {"decision": {"scaleUp" if i % 2 else "scaleDown": {}}}})
     json.dump(logs, open(f"{a.out}/autoscaler_logs.json", "w"))
@@ -132,10 +132,10 @@ def main(argv=None):
     for d in range(days):
         day = now - timedelta(days=d)
         for name, dur, per_day in bts:
-            for _ in range(int(per_day) + (1 if random.random() < per_day % 1 else 0)):
-                st = day.replace(hour=random.randint(8, 18), minute=random.randint(0, 59))
-                qd = st - timedelta(minutes=random.randint(0, 12))
-                fi = st + timedelta(minutes=random.gauss(dur, dur * 0.2))
+            for _ in range(int(per_day) + (1 if rng.random() < per_day % 1 else 0)):  # nosemgrep: bandit.B311
+                st = day.replace(hour=rng.randint(8, 18), minute=rng.randint(0, 59))  # nosemgrep: bandit.B311
+                qd = st - timedelta(minutes=rng.randint(0, 12))  # nosemgrep: bandit.B311
+                fi = st + timedelta(minutes=rng.gauss(dur, dur * 0.2))
                 fmt = "%Y%m%dT%H%M%S%z"
                 builds.append({"id": bid, "buildTypeId": name, "status": "SUCCESS", "queuedDate": qd.strftime(fmt), "startDate": st.strftime(fmt), "finishDate": fi.strftime(fmt), "agent": {"name": "k8s-agent"}})
                 bid += 1

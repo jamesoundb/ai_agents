@@ -1668,6 +1668,14 @@ def jvm_finish(ctx):
     return prov, req
 
 
+def _parse_xml(text):
+    """Parse XML text safely, rejecting DOCTYPE/ENTITY declarations."""
+    if re.search(r"<!(?:DOCTYPE|ENTITY)\b", text, re.IGNORECASE):
+        raise ET.ParseError("DOCTYPE/ENTITY declarations are not allowed")
+    # nosemgrep: bandit.B314 -- DOCTYPE/ENTITY rejected above; stdlib Expat disables external entities
+    return ET.fromstring(text)
+
+
 # ---- Maven
 def maven_model(poms, ctx):
     """Coordinates with ${property} resolved through the parent chain inside the repository
@@ -1676,7 +1684,7 @@ def maven_model(poms, ctx):
     info = {}
     for path, text in poms.items():
         try:
-            root = _strip_ns(ET.fromstring(text))
+            root = _strip_ns(_parse_xml(text))
         except ET.ParseError:
             continue
         par = root.find("parent")
@@ -2213,7 +2221,7 @@ def x_msbuild(path, text, ctx):
     GlobalPackageReference required, PackageId (else AssemblyName, else the file name) provided,
     a ProjectReference that leaves the repository required as the sibling repository."""
     try:
-        root = _strip_ns(ET.fromstring(text))
+        root = _strip_ns(_parse_xml(text))
     except ET.ParseError:
         return [], []
     prov, req = [], []
@@ -4122,9 +4130,12 @@ def build_graph(t, provider, host, org, cache=None, jobs=8, max_files=MAX_FILES,
                 r["language"] = lang
             if r.get("topics") is None:
                 r["topics"] = json.loads(orow[5] or "[]")
-            for table, cols in (("provides", 3), ("requires", 7), ("gaps", 5)):
-                db.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * cols)})",
-                               odb.execute(f"SELECT * FROM {table} WHERE repo=?", (path,)))
+            db.executemany("INSERT INTO provides VALUES (?,?,?)",
+                           odb.execute("SELECT * FROM provides WHERE repo=?", (path,)))
+            db.executemany("INSERT INTO requires VALUES (?,?,?,?,?,?,?)",
+                           odb.execute("SELECT * FROM requires WHERE repo=?", (path,)))
+            db.executemany("INSERT INTO gaps VALUES (?,?,?,?,?)",
+                           odb.execute("SELECT * FROM gaps WHERE repo=?", (path,)))
             stats["reused"] += 1
         else:
             provides, requires, readme, files, note, gaps = res

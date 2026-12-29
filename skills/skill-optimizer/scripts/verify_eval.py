@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -30,9 +31,12 @@ NOT_CASES = {"fixtures", "scaffold", "tests", "__pycache__"}
 
 
 def _http_json(url: str, payload: dict[str, Any] | None = None, timeout: float = 2.0) -> dict[str, Any]:
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"unsupported URL scheme: {url}")
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers)
+    # nosemgrep: bandit.B310-1 -- scheme validated to http/https
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 

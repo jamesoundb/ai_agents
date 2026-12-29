@@ -1948,11 +1948,18 @@ class Graph:
     def events(self, ids, warnings_only=True):
         if not ids:
             return []
-        q = ",".join("?" * len(ids))
-        sql = f"SELECT obj, type, reason, message, count, last FROM events WHERE obj IN ({q})"
+        ids_json = json.dumps(list(ids))
         if warnings_only:
-            sql += " AND type='Warning'"
-        return list(self.db.execute(sql + " ORDER BY last DESC", list(ids)))
+            return list(self.db.execute(
+                "SELECT obj, type, reason, message, count, last FROM events "
+                "WHERE obj IN (SELECT value FROM json_each(?)) AND type='Warning' ORDER BY last DESC",
+                (ids_json,),
+            ))
+        return list(self.db.execute(
+            "SELECT obj, type, reason, message, count, last FROM events "
+            "WHERE obj IN (SELECT value FROM json_each(?)) ORDER BY last DESC",
+            (ids_json,),
+        ))
 
     def owners(self, i):
         return [s for s, t, _ in self.inn.get(i, []) if t == "owns"]

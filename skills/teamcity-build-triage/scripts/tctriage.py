@@ -46,12 +46,19 @@ CLASSES = [
 FLAKY_HINTS = [r"Connection reset by peer", r"timed out", r"flaky", r"retry"]
 
 
+def _validate_http_url(url):
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        sys.exit(f"TEAMCITY_URL must use http:// or https:// (got: {url})")
+
+
 def api(path, fields=None):
     url, token = os.environ.get("TEAMCITY_URL"), os.environ.get("TEAMCITY_TOKEN")
     if not url or not token:
         sys.exit("TEAMCITY_URL and TEAMCITY_TOKEN are required for REST access; or pass --build-json/--log")
+    _validate_http_url(url)
     q = f"{url.rstrip('/')}{path}" + (("&" if "?" in path else "?") + "fields=" + urllib.parse.quote(fields) if fields else "")
     req = urllib.request.Request(q, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+    # nosemgrep: bandit.B310-1 -- scheme validated to http/https
     with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310
         data = r.read().decode("utf-8", "replace")
     return data
@@ -65,7 +72,9 @@ def fetch_build(build_id):
     except Exception:  # noqa: BLE001
         pass
     url, token = os.environ["TEAMCITY_URL"].rstrip("/"), os.environ["TEAMCITY_TOKEN"]
+    _validate_http_url(url)
     req = urllib.request.Request(f"{url}/downloadBuildLog.html?buildId={build_id}", headers={"Authorization": f"Bearer {token}"})
+    # nosemgrep: bandit.B310-1 -- scheme validated to http/https
     with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310
         log = r.read().decode("utf-8", "replace")
     return b, log, tests

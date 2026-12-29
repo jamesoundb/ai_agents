@@ -46,6 +46,8 @@ variables:
   AST_ENABLE_MR_PIPELINES: "true"
   # Synthetic mix.exs fixtures under skills/dungeon-map/tests/org/ are not real Elixir projects.
   SAST_EXCLUDED_ANALYZERS: "sobelow"
+  # Exclude Helm Go-template YAML fixtures under evals/fixtures/ from SAST syntax warnings.
+  SAST_EXCLUDED_PATHS: "spec, test, tests, tmp, evals/fixtures/**"
 
 default:
   tags: [$RUNNER_TAG]
@@ -224,6 +226,71 @@ engine-setup:
     # run.sh --setup from an empty cache (venv, grammars), offline use when user namespaces exist,
     # uv when installed, the one-line message without write access, install.sh running the set-up
     - tools/ci/setup_check.sh
+
+# Expose security scan reports as downloadable artifacts so security-gate can inspect them.
+semgrep-sast:
+  artifacts:
+    paths: [gl-sast-report.json]
+    when: always
+
+secret_detection:
+  artifacts:
+    paths: [gl-secret-detection-report.json]
+    when: always
+
+# Blocking security gate: prints every SAST / Secret Detection finding to the job log and fails
+# the pipeline if any vulnerability is present (preventing MR merge until 0 findings remain).
+security-gate:
+  stage: test
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: on_success
+  needs:
+    - job: semgrep-sast
+      artifacts: true
+    - job: secret_detection
+      artifacts: true
+  script:
+    - |
+      python3 - <<'PY'
+      import json, os, sys
+
+      reports = [
+          ("SAST (semgrep-sast)", "gl-sast-report.json"),
+          ("Secret Detection (secret_detection)", "gl-secret-detection-report.json"),
+      ]
+      total = 0
+      missing = []
+      for label, path in reports:
+          if not os.path.exists(path):
+              missing.append(f"{label}: missing {path}")
+              continue
+          with open(path, encoding="utf-8") as f:
+              data = json.load(f)
+          vulns = data.get("vulnerabilities", [])
+          print(f"=== {label}: {len(vulns)} finding(s) ===")
+          for v in vulns:
+              sev = (v.get("severity") or "Unknown").upper()
+              loc = v.get("location") or {}
+              file_path = loc.get("file") or "<unknown>"
+              line = loc.get("start_line")
+              where = f"{file_path}:{line}" if line is not None else file_path
+              name = v.get("name") or v.get("message") or "Vulnerability"
+              ids = [i.get("value") for i in (v.get("identifiers") or []) if i.get("value")]
+              rule_id = ids[0] if ids else (v.get("id") or "unknown")
+              print(f"  [{sev}] {where} — {name} ({rule_id})")
+          total += len(vulns)
+
+      if missing:
+          for m in missing:
+              print(f"ERROR: {m}", file=sys.stderr)
+          sys.exit(1)
+      if total > 0:
+          print(f"\nSecurity gate FAILED: {total} vulnerability(ies) found.", file=sys.stderr)
+          sys.exit(1)
+      print("\nSecurity gate PASSED: 0 vulnerabilities found.")
+      PY
 
 # ---------------------------------------------------------------- release (tags only)
 

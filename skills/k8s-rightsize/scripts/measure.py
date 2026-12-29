@@ -73,7 +73,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     sel = ["-l", a.selector] if a.selector else []
     samples = defaultdict(lambda: {"cpu": [], "mem": []})
-    requests, owners = {}, {}
+    pod_requests, owners = {}, {}
     t_end = time.time() + a.duration
     n = 0
     print(f"sampling namespace {a.namespace} every {a.interval}s for {a.duration}s ...", file=sys.stderr)
@@ -85,7 +85,7 @@ def main(argv=None):
                 owners[pname] = owner_name(p)
                 for c in p["spec"].get("containers", []):
                     req = (c.get("resources") or {}).get("requests") or {}
-                    requests[(pname, c["name"])] = (cpu(req["cpu"]) if "cpu" in req else None, mem(req["memory"]) if "memory" in req else None)
+                    pod_requests[(pname, c["name"])] = (cpu(req["cpu"]) if "cpu" in req else None, mem(req["memory"]) if "memory" in req else None)
             top = k(["top", "pods", "-n", a.namespace, "--containers", "--no-headers"] + sel, a.context)
             for line in top.splitlines():
                 parts = line.split()
@@ -99,7 +99,7 @@ def main(argv=None):
         time.sleep(a.interval)
     rows = {}
     for (pname, cname), s in samples.items():
-        rc, rm = requests.get((pname, cname), (None, None))
+        rc, rm = pod_requests.get((pname, cname), (None, None))
         wl = owners.get(pname, pname)
         key = (wl, cname)
         r = rows.setdefault(key, {"namespace": a.namespace, "workload": wl, "container": cname, "req_cpu": rc or 0.0, "req_mem_gib": (rm or 0) / GIB,

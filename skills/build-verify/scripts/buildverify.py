@@ -620,11 +620,18 @@ def resolve_python_locks(res, repo_dir, lockfiles):
         res.ran.append(f"{f} ({n} packages)")
 
 
+def _urlopen_http(url, timeout=20):
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"unsupported URL scheme: {url}")
+    # nosemgrep: bandit.B310-1 -- scheme validated to http/https
+    return urllib.request.urlopen(url, timeout=timeout)
+
+
 def pypi_project_urls(name, version):
     """Code-host repositories a PyPI release names as its source (the index's JSON API, read-only)."""
     try:
-        with urllib.request.urlopen(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json",
-                                    timeout=20) as r:
+        url = f"https://pypi.org/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
+        with _urlopen_http(url, timeout=20) as r:
             info = json.load(r).get("info") or {}
     except (OSError, ValueError):
         return set()
@@ -1701,7 +1708,7 @@ class Submodules:
         if not key and not self.m.internal("git", ident):
             return None, None, ""  # third party: its submodules are not the org's
         self.tmp = self.tmp or tempfile.mkdtemp(prefix="build-verify-git-")
-        dest = os.path.join(self.tmp, hashlib.sha1(url.encode()).hexdigest()[:12] + ".git")
+        dest = os.path.join(self.tmp, hashlib.sha256(url.encode()).hexdigest()[:12] + ".git")
         if not os.path.isdir(dest):
             rc, _, err = git(["clone", "--bare", "--filter=blob:none", "--quiet", url, dest], self.tmp)
             if rc:
@@ -2058,7 +2065,7 @@ def public_meta_repos(f):
         else:
             try:
                 url = f"https://registry.npmjs.org/{name.replace('/', '%2f')}/{ver or 'latest'}"
-                with urllib.request.urlopen(url, timeout=20) as r:
+                with _urlopen_http(url, timeout=20) as r:
                     repo = json.load(r).get("repository") or {}
                 repo = repo.get("url", "") if isinstance(repo, dict) else str(repo)
                 g = dm.git_ident(re.sub(r"^github:", "https://github.com/", repo)) if repo else None

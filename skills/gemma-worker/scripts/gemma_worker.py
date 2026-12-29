@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -88,10 +89,13 @@ def find_task_id(ws: Path, key: str) -> str | None:
 
 
 def http_json(url: str, payload: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise GemmaError(f"unsupported URL scheme: {url}")
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
+        # nosemgrep: bandit.B310-1 -- scheme validated to http/https
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return json.loads(raw)

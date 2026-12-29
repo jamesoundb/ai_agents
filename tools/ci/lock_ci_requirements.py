@@ -14,6 +14,7 @@ To move a version: edit LOCKS, run this script, commit it and the files it write
 import json
 import os
 import sys
+import urllib.parse
 import urllib.request
 
 # Every package a CI job installs, transitive dependencies included (tree-sitter-language-pack
@@ -37,7 +38,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def hashes(name, version):
-    with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=60) as r:
+    url = f"https://pypi.org/pypi/{urllib.parse.quote(name)}/{urllib.parse.quote(version)}/json"
+    if urllib.parse.urlparse(url).scheme != "https":
+        sys.exit(f"unsupported URL scheme: {url}")
+    # nosemgrep: bandit.B310-1 -- scheme validated to https
+    with urllib.request.urlopen(url, timeout=60) as r:
         files = json.load(r)["urls"]
     if not files:
         sys.exit(f"{name}=={version}: PyPI lists no files")
