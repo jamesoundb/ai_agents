@@ -3346,7 +3346,7 @@ def cmd_skeleton(args):
 # Graph build + linking
 # ----------------------------------------------------------------------------------------------
 def file_hash(data):
-    return hashlib.sha1(data).hexdigest()
+    return hashlib.sha256(data).hexdigest()
 
 
 def legacy_graph_note(graph_path):
@@ -3833,10 +3833,10 @@ def git_stamp(root_dir, includes, excludes, out_path=None, keep_dirs=None):
         status = git("-c", "core.quotepath=off", "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", ".")
     except (OSError, subprocess.CalledProcessError):
         return None
-    h = hashlib.sha1()
+    h = hashlib.sha256()
     try:
         with open(os.path.abspath(__file__), "rb") as f:
-            engine = hashlib.sha1(f.read()).hexdigest()   # a changed engine must re-link even at the same GRAPH_VERSION
+            engine = hashlib.sha256(f.read()).hexdigest()   # a changed engine must re-link even at the same GRAPH_VERSION
     except OSError:
         engine = ""
     h.update(f"{GRAPH_VERSION}|{engine}|{head}|{sorted(includes or [])}|{sorted(excludes or [])}|{sorted(keep_dirs or [])}|{root_dir}\n".encode())
@@ -3852,7 +3852,7 @@ def git_stamp(root_dir, includes, excludes, out_path=None, keep_dirs=None):
         h.update(line.encode() + b"\n")
         try:
             with open(ap, "rb") as f:
-                h.update(hashlib.sha1(f.read()).digest())
+                h.update(hashlib.sha256(f.read()).digest())
         except OSError:
             h.update(b"-")
     return h.hexdigest()
@@ -4147,7 +4147,7 @@ def _build_graph(root_dir, out_path, includes, excludes, full=False, quiet=False
     old = None
     try:
         with open(os.path.abspath(__file__), "rb") as f:
-            engine_hash = hashlib.sha1(f.read()).hexdigest()
+            engine_hash = hashlib.sha256(f.read()).hexdigest()
     except OSError:
         engine_hash = ""
     if not full and os.path.exists(out_path):
@@ -4648,7 +4648,7 @@ def link_graph(root_dir, files, tf_modules, prev=None, jobs=None):
         """Hash of everything pass 1 bound for `rel` (its imports, namespaces, re-export links). A
         file whose bindings moved -- a new module now shadows an external one, tsconfig paths
         changed -- cannot reuse its call edges, and neither can anything that followed its re-exports."""
-        return hashlib.sha1(json.dumps([
+        return hashlib.sha256(json.dumps([
             sorted(imports_of.get(rel, ())),
             sorted((k, sorted(v)) for k, v in ns_repo.get(rel, {}).items()),
             sorted(ns_ext.get(rel, ())),
@@ -6469,6 +6469,21 @@ def _row_to_edge(r):
 
 _EDGE_SELECT = "SELECT src,dst,type,line,confidence,name,why FROM edges"
 _EDGE_SELECT_V8 = "SELECT src,dst,type,line,confidence,name,NULL FROM edges"   # a graph from before the `why` column
+_EDGE_BY_COL = {
+    (True, "src"): "SELECT src,dst,type,line,confidence,name,why FROM edges WHERE src=?",
+    (True, "dst"): "SELECT src,dst,type,line,confidence,name,why FROM edges WHERE dst=?",
+    (False, "src"): "SELECT src,dst,type,line,confidence,name,NULL FROM edges WHERE src=?",
+    (False, "dst"): "SELECT src,dst,type,line,confidence,name,NULL FROM edges WHERE dst=?",
+}
+_CALL_EDGES_BY_NAME = {
+    True: "SELECT src,dst,type,line,confidence,name,why FROM edges WHERE name=? AND type='calls'",
+    False: "SELECT src,dst,type,line,confidence,name,NULL FROM edges WHERE name=? AND type='calls'",
+}
+_HISTOGRAM_SQL = {
+    ("nodes", "kind"): "SELECT kind, COUNT(*) FROM nodes GROUP BY kind",
+    ("edges", "type"): "SELECT type, COUNT(*) FROM edges GROUP BY type",
+    ("edges", "confidence"): "SELECT confidence, COUNT(*) FROM edges GROUP BY confidence",
+}
 
 
 def replace_with_retry(src, dst, attempts=10, delay=0.15):
@@ -6553,7 +6568,11 @@ class NodeView:
     def get(self, nid, default=None):
         if nid in self._c:
             return self._c[nid]
-        r = self.s.con.execute(_NODE_SELECT + " WHERE id=?", (nid,)).fetchone()
+        r = self.s.con.execute(
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE id=?",
+            (nid,),
+        ).fetchone()
         n = _row_to_node(r) if r else None
         self._c[nid] = n
         return n if n is not None else default
@@ -6572,7 +6591,10 @@ class AdjView:
     """`g.out[src]` / `g.inc[dst]`: the edges on one node, fetched by index."""
 
     def __init__(self, store, column):
+        if column not in ("src", "dst"):
+            raise ValueError(f"unsupported edge column: {column}")
         self.s, self.col = store, column
+        self._sql = _EDGE_BY_COL[(store.has_why, column)]
         self._c = {}
 
     def __getitem__(self, key):
@@ -6580,7 +6602,7 @@ class AdjView:
 
     def get(self, key, default=None):
         if key not in self._c:
-            rows = self.s.con.execute(f"{self.s.edge_select} WHERE {self.col}=?", (key,)).fetchall()
+            rows = self.s.con.execute(self._sql, (key,)).fetchall()
             self._c[key] = [_row_to_edge(r) for r in rows]
         return self._c[key] or (default if default is not None else [])
 
@@ -6618,7 +6640,8 @@ class Store:
         self.con.execute("PRAGMA query_only=ON")
         self._meta, self._parsed = {}, None
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(edges)")}
-        self.edge_select = _EDGE_SELECT if "why" in cols else _EDGE_SELECT_V8
+        self.has_why = "why" in cols
+        self.edge_select = _EDGE_SELECT if self.has_why else _EDGE_SELECT_V8
 
     def meta(self, key):
         if key not in self._meta:
@@ -6626,25 +6649,41 @@ class Store:
             self._meta[key] = json.loads(r[0]) if r and r[0] is not None else None
         return self._meta[key]
 
-    def iter_nodes(self, where="", params=()):
-        for r in self.con.execute(_NODE_SELECT + (" " + where if where else ""), params):
+    def iter_nodes(self):
+        for r in self.con.execute(_NODE_SELECT):
             yield _row_to_node(r)
 
-    def iter_edges(self, where="", params=()):
-        for r in self.con.execute(self.edge_select + (" " + where if where else ""), params):
+    def iter_edges(self):
+        for r in self.con.execute(self.edge_select):
+            yield _row_to_edge(r)
+
+    def call_edges_named(self, name):
+        for r in self.con.execute(_CALL_EDGES_BY_NAME[self.has_why], (name,)):
             yield _row_to_edge(r)
 
     def by_name(self, lowered):
-        rows = self.con.execute(_NODE_SELECT + " WHERE lname=? OR lqname=?", (lowered, lowered)).fetchall()
+        rows = self.con.execute(
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE lname=? OR lqname=?",
+            (lowered, lowered),
+        ).fetchall()
         out = [_row_to_node(r) for r in rows]
         # A qualified name the caller wrote without its namespace: `OpKernel::Compute` is stored as
         # `tensorflow.OpKernel.Compute`. Match on the suffix here rather than letting resolve() fall
         # through to a substring scan, which materialised all 443k nodes (673 MB) on TensorFlow.
         if not out and "." in lowered:
-            rows = self.con.execute(_NODE_SELECT + " WHERE lqname LIKE ?", ("%." + lowered,)).fetchall()
+            rows = self.con.execute(
+                "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+                "FROM nodes WHERE lqname LIKE ?",
+                ("%." + lowered,),
+            ).fetchall()
             out = [_row_to_node(r) for r in rows]
         # file nodes are also addressable by path
-        rows = self.con.execute(_NODE_SELECT + " WHERE kind='file' AND lower(file)=?", (lowered,)).fetchall()
+        rows = self.con.execute(
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE kind='file' AND lower(file)=?",
+            (lowered,),
+        ).fetchall()
         seen = {n["id"] for n in out}
         return out + [n for n in (_row_to_node(r) for r in rows) if n["id"] not in seen]
 
@@ -6653,25 +6692,38 @@ class Store:
         list of every node in the graph to find a handful of matches."""
         pat = f"%{ql}%"
         rows = self.con.execute(
-            _NODE_SELECT + " WHERE lqname LIKE ? OR lower(file) LIKE ? LIMIT ?",
-            (pat, pat, limit)).fetchall()
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE lqname LIKE ? OR lower(file) LIKE ? LIMIT ?",
+            (pat, pat, limit),
+        ).fetchall()
         return [_row_to_node(r) for r in rows]
 
     def kind_histogram(self, table, column):
         """{value: count} for one column, counted in SQL."""
-        assert table in ("nodes", "edges") and column in ("kind", "type", "confidence")
-        return dict(sorted(self.con.execute(
-            f"SELECT {column}, COUNT(*) FROM {table} GROUP BY {column}")))
+        sql = _HISTOGRAM_SQL.get((table, column))
+        if sql is None:
+            raise ValueError(f"unsupported histogram target: {table}.{column}")
+        return dict(sorted(self.con.execute(sql)))
 
     def nodes_of_kind(self, kinds, names=None):
         """Nodes of the given kinds, optionally restricted to a set of names. Both columns are
         indexed, so this replaces a pass over every node in the graph."""
-        q = _NODE_SELECT + " WHERE kind IN (" + ",".join("?" * len(kinds)) + ")"
-        params = list(kinds)
+        kinds_json = json.dumps(list(kinds))
         if names:
-            q += " AND lname IN (" + ",".join("?" * len(names)) + ")"
-            params += [n.lower() for n in names]
-        return [_row_to_node(r) for r in self.con.execute(q, params)]
+            names_json = json.dumps([n.lower() for n in names])
+            rows = self.con.execute(
+                "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+                "FROM nodes WHERE kind IN (SELECT value FROM json_each(?)) "
+                "AND lname IN (SELECT value FROM json_each(?))",
+                (kinds_json, names_json),
+            )
+        else:
+            rows = self.con.execute(
+                "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+                "FROM nodes WHERE kind IN (SELECT value FROM json_each(?))",
+                (kinds_json,),
+            )
+        return [_row_to_node(r) for r in rows]
 
     def degree_counts(self):
         """(indegree, outdegree) per node id, aggregated in SQL.
@@ -6679,9 +6731,10 @@ class Store:
         The fast path for a plain `overview`: with no --no-tests or --lang filter nothing is
         decided per edge, so there is no reason to hand 1.43M rows to Python. GROUP BY returns
         ~108k and ~210k rows instead."""
-        base = "FROM edges WHERE type != 'contains' AND confidence != 'ambiguous' GROUP BY "
-        indeg = {r[0]: r[1] for r in self.con.execute("SELECT dst, COUNT(*) " + base + "dst")}
-        outdeg = {r[0]: r[1] for r in self.con.execute("SELECT src, COUNT(*) " + base + "src")}
+        indeg = {r[0]: r[1] for r in self.con.execute(
+            "SELECT dst, COUNT(*) FROM edges WHERE type != 'contains' AND confidence != 'ambiguous' GROUP BY dst")}
+        outdeg = {r[0]: r[1] for r in self.con.execute(
+            "SELECT src, COUNT(*) FROM edges WHERE type != 'contains' AND confidence != 'ambiguous' GROUP BY src")}
         return indeg, outdeg
 
     def ranking_edges(self):
@@ -6708,9 +6761,11 @@ class Store:
             batch = list(want)
             for i in range(0, len(batch), 500):
                 chunk = batch[i:i + 500]
-                q = ("SELECT id,kind,qname,file,parent FROM nodes WHERE id IN ("
-                     + ",".join("?" * len(chunk)) + ")")
-                for r in self.con.execute(q, chunk):
+                for r in self.con.execute(
+                    "SELECT id,kind,qname,file,parent FROM nodes "
+                    "WHERE id IN (SELECT value FROM json_each(?))",
+                    (json.dumps(chunk),),
+                ):
                     meta[r[0]] = {"id": r[0], "kind": r[1], "qname": r[2], "file": r[3], "parent": r[4]}
             want = {m["parent"] for m in meta.values() if m["parent"] and m["parent"] not in meta}
             rounds += 1
@@ -6722,7 +6777,10 @@ class Store:
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
             rows = self.con.execute(
-                _NODE_SELECT + " WHERE id IN (" + ",".join("?" * len(chunk)) + ")", chunk).fetchall()
+                "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+                "FROM nodes WHERE id IN (SELECT value FROM json_each(?))",
+                (json.dumps(chunk),),
+            ).fetchall()
             for r in rows:
                 n = _row_to_node(r)
                 out[n["id"]] = n
@@ -6732,14 +6790,19 @@ class Store:
         """Like `substring`, but also matches the bare name -- what `find` searches."""
         pat = f"%{ql}%"
         rows = self.con.execute(
-            _NODE_SELECT + " WHERE lname LIKE ? OR lqname LIKE ? OR lower(file) LIKE ? LIMIT ?",
-            (pat, pat, pat, limit)).fetchall()
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE lname LIKE ? OR lqname LIKE ? OR lower(file) LIKE ? LIMIT ?",
+            (pat, pat, pat, limit),
+        ).fetchall()
         return [_row_to_node(r) for r in rows]
 
     def kotlin_methods(self):
         """Methods declared in Kotlin files -- the only candidates for extension-method cards."""
-        return list(self.iter_nodes(
-            "WHERE kind='method' AND (file LIKE '%.kt' OR file LIKE '%.kts')"))
+        rows = self.con.execute(
+            "SELECT id,kind,name,qname,file,line,end_line,signature,annotations,parent,extra "
+            "FROM nodes WHERE kind='method' AND (file LIKE '%.kt' OR file LIKE '%.kts')"
+        )
+        return [_row_to_node(r) for r in rows]
 
     def resolved_lines_for(self, src_ids):
         """{(src, line, name)} for the edges leaving `src_ids` -- used to tell which of a file's
@@ -6748,8 +6811,11 @@ class Store:
         out = set()
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
-            q = "SELECT src,line,name FROM edges WHERE src IN (" + ",".join("?" * len(chunk)) + ")"
-            out.update((r[0], r[1], r[2]) for r in self.con.execute(q, chunk))
+            rows = self.con.execute(
+                "SELECT src,line,name FROM edges WHERE src IN (SELECT value FROM json_each(?))",
+                (json.dumps(chunk),),
+            )
+            out.update((r[0], r[1], r[2]) for r in rows)
         return out
 
     def inbound_files(self, dst_ids):
@@ -6759,10 +6825,13 @@ class Store:
         ids = list(dst_ids)
         for i in range(0, len(ids), 500):          # stay under SQLite's variable limit
             chunk = ids[i:i + 500]
-            q = ("SELECT e.dst, n.file, COUNT(*) FROM edges e JOIN nodes n ON n.id = e.src "
-                 "WHERE e.type != 'contains' AND e.confidence != 'ambiguous' AND e.dst IN ("
-                 + ",".join("?" * len(chunk)) + ") GROUP BY e.dst, n.file")
-            for dst, f, c in self.con.execute(q, chunk):
+            rows = self.con.execute(
+                "SELECT e.dst, n.file, COUNT(*) FROM edges e JOIN nodes n ON n.id = e.src "
+                "WHERE e.type != 'contains' AND e.confidence != 'ambiguous' "
+                "AND e.dst IN (SELECT value FROM json_each(?)) GROUP BY e.dst, n.file",
+                (json.dumps(chunk),),
+            )
+            for dst, f, c in rows:
                 out[dst][f] += c
         return out
 
@@ -6774,9 +6843,11 @@ class Store:
         total = 0
         for i in range(0, len(ids), 500):          # stay under SQLite's variable limit
             chunk = ids[i:i + 500]
-            q = ("SELECT COUNT(*) FROM edges WHERE confidence='ambiguous' AND dst IN ("
-                 + ",".join("?" * len(chunk)) + ")")
-            total += self.con.execute(q, chunk).fetchone()[0]
+            total += self.con.execute(
+                "SELECT COUNT(*) FROM edges WHERE confidence='ambiguous' "
+                "AND dst IN (SELECT value FROM json_each(?))",
+                (json.dumps(chunk),),
+            ).fetchone()[0]
         return total
 
     def count_ambiguous_from(self, src_ids):
@@ -6785,9 +6856,11 @@ class Store:
         total = 0
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
-            q = ("SELECT COUNT(*) FROM edges WHERE confidence='ambiguous' AND src IN ("
-                 + ",".join("?" * len(chunk)) + ")")
-            total += self.con.execute(q, chunk).fetchone()[0]
+            total += self.con.execute(
+                "SELECT COUNT(*) FROM edges WHERE confidence='ambiguous' "
+                "AND src IN (SELECT value FROM json_each(?))",
+                (json.dumps(chunk),),
+            ).fetchone()[0]
         return total
 
     def file_langs(self):
@@ -6956,7 +7029,7 @@ def refresh_if_stale(graph_path):
         # unknown), but it must not go stale silently either -- say so once the engine has changed.
         try:
             with open(os.path.abspath(__file__), "rb") as f:
-                engine = hashlib.sha1(f.read()).hexdigest()
+                engine = hashlib.sha256(f.read()).hexdigest()
             st = Store(graph_path)
             built_by = st.meta("engine")
             st.close()
@@ -7465,7 +7538,7 @@ def other_calls(g, n, contract, include_ambiguous, no_tests):
     if not name:
         return {}
     sites = defaultdict(list)                            # (src, line) -> its edges named `name`
-    for e in g.store.iter_edges("WHERE name=? AND type='calls'", (name,)):
+    for e in g.store.call_edges_named(name):
         sites[(e["src"], e.get("line"))].append(e)
     groups = defaultdict(list)
 
