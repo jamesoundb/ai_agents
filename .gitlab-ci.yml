@@ -229,6 +229,9 @@ engine-setup:
 
 # Expose security scan reports as downloadable artifacts so security-gate can inspect them.
 semgrep-sast:
+  variables:
+    # Increase per-rule/per-file timeout from 5s default so large Python scripts finish scanning.
+    SAST_SCANNER_ALLOWED_CLI_OPTS: "--timeout 30"
   artifacts:
     paths: [gl-sast-report.json]
     when: always
